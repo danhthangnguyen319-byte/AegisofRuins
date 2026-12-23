@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ARENA, BOSS, ENCOUNTER_FX, MINIONS, PLAYER, STAGES } from './config.js';
+import { ARENA, BOSS, ENCOUNTER_FX, MINIONS, PLAYER, STAGES, getBossEvolutionSpec, getBossRewardCoins } from './config.js';
 import { normalizeAngle, pointInSector, pointInOrientedBox, resolveCircleObstacles } from './combat.js';
 
 const _pillarOut = { x: 0, z: 0, hitIndex: -1 };
@@ -217,6 +217,8 @@ export class Boss {
     this.isBoss = true;
     this.hitRadius = BOSS.hitRadius;
     this.chestHeight = BOSS.chestHeight;
+    this.bossEvoScale = 1.0;
+    this.bossEvoSpec = getBossEvolutionSpec(0);
     this.rewardCoins = MINIONS.bossRewardCoins;
 
     // Gameplay state
@@ -254,6 +256,17 @@ export class Boss {
     this.waveOrigin = { x: 0, z: 0 };
     this.waveHitPlayer = false;
 
+    // Pooled hazard states (4 chiêu Boss tiến hóa)
+    this.spikePool = [];
+    this.spikeWaveHitApplied = false;
+    this.meteorZoneCenter = { x: 0, z: 0 };
+    this.meteorPool = [];
+    this.halfWaveActive = false;
+    this.phantomLanes = [
+      { ox: 0, oz: 0, yaw: 0, ex: 0, ez: 0 },
+      { ox: 0, oz: 0, yaw: 0, ex: 0, ez: 0 },
+    ];
+
     // Xung gầm chuyển pha 2 (chỉ để hiệu ứng, không gây sát thương)
     this.roarPulseScale = 0;
 
@@ -264,10 +277,24 @@ export class Boss {
     this.stepPhase = 0;
     this.lastStepSign = 1;
     this.parts = {};
+    this.evoParts = {
+      spikes: [],
+      swordTrim: null,
+      halo: null,
+      horns: [],
+      capeSegments: [],
+      capeRoot: null,
+      dualCore: null,
+      wings: null,
+      baseAura: null,
+      crown: null,
+      grandAura: null,
+    };
 
     this._buildModel();
     this._buildMinionModels();
     this._buildTelegraphs();
+    this._buildHazardPools();
     this._buildShockwave();
     this._buildPortal();
     this._buildContactShadow();
@@ -626,6 +653,212 @@ export class Boss {
       1,
     );
     this._addMesh(weapon, fullerGeo, coreGlow, false, false);
+
+    // === CÁC CHI TIẾT TIẾN HÓA BOSS THEO MỐC MÀN (TẠO SẴN 1 LẦN, CHỈ BẬT/TẮT) ===
+    // Màn 5+: Gai vai phụ & viền đồng dày hơn trên đại kiếm
+    const extraSpikeGeo = new THREE.ConeGeometry(0.16, 0.92, 5);
+    for (const side of [-1, 1]) {
+      const spA = this._addMesh(torso, extraSpikeGeo, bronze);
+      spA.position.set(side * 1.98, 2.26, -0.22);
+      spA.rotation.set(-0.34, 0, -side * 0.68);
+      spA.visible = false;
+      const spB = this._addMesh(torso, extraSpikeGeo, silverEdge);
+      spB.position.set(side * 1.82, 2.02, 0.34);
+      spB.rotation.set(0.32, 0, -side * 0.56);
+      spB.visible = false;
+      this.evoParts.spikes.push(spA, spB);
+    }
+
+    const swordTrimGrp = new THREE.Group();
+    const swordTrimGeo = createExtrudedShape(
+      [[-0.58, 1.24], [0.58, 1.24], [0.66, 2.1], [0.46, 5.35], [0, 6.62], [-0.46, 5.35], [-0.66, 2.1]],
+      0.06,
+      0.05,
+      0.04,
+      1,
+    );
+    this._addMesh(swordTrimGrp, swordTrimGeo, bronze);
+    swordTrimGrp.visible = false;
+    weapon.add(swordTrimGrp);
+    this.evoParts.swordTrim = swordTrimGrp;
+
+    // Màn 10+: Vòng cổ ngữ mảnh xoay sau lưng & cặp sừng dài sắc hơn
+    const haloGrp = new THREE.Group();
+    haloGrp.position.set(0, 1.82, -1.16);
+    this._addMesh(haloGrp, new THREE.TorusGeometry(1.72, 0.042, 6, 36), bronze, false, false);
+    const haloNodeGeo = new THREE.OctahedronGeometry(0.11, 0);
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const node = this._addMesh(haloGrp, haloNodeGeo, coreGlow, false, false);
+      node.position.set(Math.cos(a) * 1.72, Math.sin(a) * 1.72, 0);
+    }
+    haloGrp.visible = false;
+    torso.add(haloGrp);
+    this.evoParts.halo = haloGrp;
+
+    for (const side of [-1, 1]) {
+      const longHorn = this._addMesh(head, createSweptHornGeometry(side, 1.38), coreGlow, true, false);
+      longHorn.position.set(0, 0.06, -0.06);
+      longHorn.visible = false;
+      this.evoParts.horns.push(longHorn);
+    }
+
+    // Màn 15+: Áo choàng giáp rách viền vàng bay nhẹ & lõi ngực kép phát sáng mạnh
+    const capeRoot = new THREE.Group();
+    capeRoot.position.set(0, 1.94, -0.82);
+    torso.add(capeRoot);
+    this.evoParts.capeRoot = capeRoot;
+    const capeRed = this._regMat(
+      { color: 0x6f1622, roughness: 0.56, metalness: 0.24, envMapIntensity: 0.48 },
+      { color: 0x881d2b },
+    );
+    const capeWidths = [1.45, 1.62, 1.78];
+    let capeParent = capeRoot;
+    for (let i = 0; i < capeWidths.length; i++) {
+      const segPivot = new THREE.Group();
+      segPivot.position.set(0, i === 0 ? 0 : -1.04, i === 0 ? 0 : -0.05);
+      const w = capeWidths[i];
+      const segGeo = i === 2
+        ? createExtrudedShape(
+            [[-w, 0], [w, 0], [w * 0.92, -1.12], [w * 0.42, -0.78], [0, -1.24], [-w * 0.42, -0.78], [-w * 0.92, -1.12]],
+            0.05,
+            0.015,
+            0.02,
+            1,
+          )
+        : createExtrudedShape([[-w, 0], [w, 0], [w * 1.06, -1.08], [-w * 1.06, -1.08]], 0.05, 0.015, 0.02, 1);
+      this._addMesh(segPivot, segGeo, capeRed);
+      const trimW = w * 1.03;
+      const trimH = i === 2 ? 0.14 : 1.06;
+      const trimSeg = this._addMesh(
+        segPivot,
+        createExtrudedShape([[-trimW, -0.02], [-trimW + 0.12, -0.02], [-trimW + 0.1, -trimH], [-trimW - 0.02, -trimH]], 0.07, 0.01, 0.01, 1),
+        bronze,
+      );
+      trimSeg.position.z = -0.01;
+      const trimSegR = this._addMesh(
+        segPivot,
+        createExtrudedShape([[trimW - 0.12, -0.02], [trimW, -0.02], [trimW + 0.02, -trimH], [trimW - 0.1, -trimH]], 0.07, 0.01, 0.01, 1),
+        bronze,
+      );
+      trimSegR.position.z = -0.01;
+      segPivot.rotation.x = i === 0 ? 0.24 : 0.12;
+      capeParent.add(segPivot);
+      this.evoParts.capeSegments.push(segPivot);
+      capeParent = segPivot;
+    }
+    capeRoot.visible = false;
+
+    const dualCore = new THREE.Group();
+    dualCore.position.set(0, 1.12, 0.96);
+    const twinCoreGeo = new THREE.OctahedronGeometry(0.18, 0);
+    for (const side of [-1, 1]) {
+      const orb = this._addMesh(dualCore, twinCoreGeo, coreGlow, false, false);
+      orb.position.set(side * 0.56, 0, 0.06);
+    }
+    this._addMesh(dualCore, new THREE.TorusGeometry(0.72, 0.045, 6, 12), coreGlow, false, false);
+    dualCore.visible = false;
+    torso.add(dualCore);
+    this.evoParts.dualCore = dualCore;
+
+    // Màn 20+: Đôi cánh năng lượng bán trong suốt & hào quang chân đế
+    this.evoWingMat = new THREE.MeshBasicMaterial({
+      color: 0xffa62b,
+      transparent: true,
+      opacity: 0.42,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const wingsGrp = new THREE.Group();
+    wingsGrp.position.set(0, 1.68, -0.78);
+    const wingBladeGeo = createExtrudedShape(
+      [[0, 0], [1.9, 1.35], [2.95, 1.75], [2.25, 0.65], [1.35, -0.15], [0.45, -0.55]],
+      0.04,
+      0.01,
+      0.01,
+      1,
+    );
+    const wingSubGeo = createExtrudedShape(
+      [[0, -0.2], [1.45, 0.45], [2.35, 0.2], [1.45, -0.55], [0.35, -0.72]],
+      0.035,
+      0.01,
+      0.01,
+      1,
+    );
+    for (const side of [-1, 1]) {
+      const wSide = new THREE.Group();
+      const upperW = new THREE.Mesh(wingBladeGeo, this.evoWingMat);
+      upperW.scale.x = side;
+      upperW.rotation.y = side * -0.28;
+      const lowerW = new THREE.Mesh(wingSubGeo, this.evoWingMat);
+      lowerW.scale.x = side;
+      lowerW.rotation.y = side * -0.22;
+      wSide.add(upperW, lowerW);
+      wingsGrp.add(wSide);
+    }
+    wingsGrp.visible = false;
+    torso.add(wingsGrp);
+    this.evoParts.wings = wingsGrp;
+
+    this.evoAuraMat = new THREE.MeshBasicMaterial({
+      color: 0xffa62b,
+      transparent: true,
+      opacity: 0.56,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+    const baseAuraGrp = new THREE.Group();
+    baseAuraGrp.position.y = 0.05;
+    const baseRingGeo = new THREE.RingGeometry(2.55, 2.9, 36);
+    baseRingGeo.rotateX(-Math.PI / 2);
+    baseAuraGrp.add(new THREE.Mesh(baseRingGeo, this.evoAuraMat));
+    const tickGeo = new THREE.PlaneGeometry(0.18, 0.48);
+    tickGeo.rotateX(-Math.PI / 2);
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const tick = new THREE.Mesh(tickGeo, this.evoAuraMat);
+      tick.position.set(Math.sin(a) * 2.74, 0.01, Math.cos(a) * 2.74);
+      tick.rotation.y = a;
+      baseAuraGrp.add(tick);
+    }
+    baseAuraGrp.visible = false;
+    this.bodyGroup.add(baseAuraGrp);
+    this.evoParts.baseAura = baseAuraGrp;
+
+    // Màn 25: Vương miện vàng rực 3 đỉnh & hào quang kép uy nghi
+    const grandCrown = new THREE.Group();
+    grandCrown.position.set(0, 0.58, 0.26);
+    const crownBandGeo = createExtrudedShape(
+      [[-0.58, 0], [-0.46, 0.44], [-0.34, 0.88], [-0.14, 0.42], [0, 1.18], [0.14, 0.42], [0.34, 0.88], [0.46, 0.44], [0.58, 0]],
+      0.22,
+      0.04,
+      0.05,
+      1,
+    );
+    this._addMesh(grandCrown, crownBandGeo, bronze);
+    const crownJewel = this._addMesh(grandCrown, new THREE.OctahedronGeometry(0.17, 0), coreGlow, false, false);
+    crownJewel.position.set(0, 0.46, 0.16);
+    grandCrown.visible = false;
+    head.add(grandCrown);
+    this.evoParts.crown = grandCrown;
+
+    const grandAuraGrp = new THREE.Group();
+    grandAuraGrp.position.y = 0.07;
+    const outerAuraGeo = new THREE.RingGeometry(3.25, 3.58, 44);
+    outerAuraGeo.rotateX(-Math.PI / 2);
+    grandAuraGrp.add(new THREE.Mesh(outerAuraGeo, this.evoAuraMat));
+    const pillarAuraGeo = new THREE.CylinderGeometry(2.75, 2.95, 1.85, 24, 1, true);
+    const pillarAuraMesh = new THREE.Mesh(pillarAuraGeo, this.evoWingMat);
+    pillarAuraMesh.position.y = 0.92;
+    grandAuraGrp.add(pillarAuraMesh);
+    grandAuraGrp.visible = false;
+    this.bodyGroup.add(grandAuraGrp);
+    this.evoParts.grandAura = grandAuraGrp;
   }
 
   _buildMinionModels() {
@@ -1006,6 +1239,274 @@ export class Boss {
 
     this.slamGroup.add(circleBase, this.slamFill, circleRim);
     this.telegraphRoot.add(this.slamGroup);
+
+    // 4. Báo đòn 3 dải gai đá rẽ nhánh (Màn 5+)
+    const sp = BOSS.attacks.spikes;
+    this.spikesGroup = new THREE.Group();
+    this.spikesGroup.position.y = 0.035;
+    this.spikeLaneFills = [];
+    const spLen = sp.laneLength;
+    const spW = sp.laneWidth;
+    const spBaseGeo = new THREE.PlaneGeometry(spW, spLen);
+    spBaseGeo.rotateX(-Math.PI / 2);
+    spBaseGeo.translate(0, 0, spLen / 2);
+    const spFillGeo = new THREE.PlaneGeometry(spW * 0.92, spLen);
+    spFillGeo.rotateX(-Math.PI / 2);
+    spFillGeo.translate(0, 0, spLen / 2);
+    const spEdgeGeo = new THREE.PlaneGeometry(0.11, spLen);
+    spEdgeGeo.rotateX(-Math.PI / 2);
+    spEdgeGeo.translate(0, 0, spLen / 2);
+    const spreadRad = THREE.MathUtils.degToRad(sp.spreadDeg);
+
+    for (const dirSign of [-1, 0, 1]) {
+      const branch = new THREE.Group();
+      branch.rotation.y = dirSign * spreadRad;
+      branch.add(new THREE.Mesh(spBaseGeo, this.telegraphLaneBaseMat));
+      const fill = new THREE.Mesh(spFillGeo, this.telegraphFillMat);
+      fill.position.y = 0.006;
+      const eL = new THREE.Mesh(spEdgeGeo, this.telegraphBorderMat);
+      eL.position.set(-spW / 2, 0.01, 0);
+      const eR = new THREE.Mesh(spEdgeGeo, this.telegraphBorderMat);
+      eR.position.set(spW / 2, 0.01, 0);
+      branch.add(fill, eL, eR);
+      this.spikesGroup.add(branch);
+      this.spikeLaneFills.push(fill);
+    }
+    this.spikesGroup.visible = false;
+    this.telegraphRoot.add(this.spikesGroup);
+
+    // 5. Báo đòn quét nửa sân 180 độ (Màn 15+)
+    const ha = BOSS.attacks.half_arena;
+    const haHalfArc = THREE.MathUtils.degToRad(ha.arcDeg) / 2;
+    const haGeo = new THREE.CircleGeometry(ha.radius, 44, Math.PI / 2 - haHalfArc, haHalfArc * 2);
+    haGeo.rotateX(-Math.PI / 2);
+    haGeo.rotateY(Math.PI);
+
+    this.halfArenaGroup = new THREE.Group();
+    this.halfArenaGroup.position.y = 0.036;
+    const haBase = new THREE.Mesh(haGeo, this.telegraphBaseMat);
+    this.halfArenaFill = new THREE.Mesh(haGeo.clone(), this.telegraphFillMat);
+    this.halfArenaFill.position.y = 0.006;
+    const haRimGeo = new THREE.RingGeometry(ha.radius - 0.22, ha.radius, 44, 1, Math.PI / 2 - haHalfArc, haHalfArc * 2);
+    haRimGeo.rotateX(-Math.PI / 2);
+    haRimGeo.rotateY(Math.PI);
+    const haRim = new THREE.Mesh(haRimGeo, this.telegraphBorderMat);
+    haRim.position.y = 0.01;
+    this.halfArenaGroup.add(haBase, this.halfArenaFill, haRim);
+    this.halfArenaGroup.visible = false;
+    this.telegraphRoot.add(this.halfArenaGroup);
+  }
+
+  _buildHazardPools() {
+    this.hazardRoot = new THREE.Group();
+    this.hazardRoot.visible = false;
+    this.scene.add(this.hazardRoot);
+
+    this.hazardStoneMat = new THREE.MeshLambertMaterial({ color: 0x5d564f });
+    this.hazardSpikeGlowMat = new THREE.MeshBasicMaterial({ color: 0xff5a2f });
+    this.hazardMeteorMat = new THREE.MeshBasicMaterial({ color: 0xf97316 });
+    this.hazardMeteorGlowMat = new THREE.MeshBasicMaterial({
+      color: 0xff3b2f,
+      transparent: true,
+      opacity: 0.72,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.hazardWaveWallMat = new THREE.MeshBasicMaterial({
+      color: 0xff4d24,
+      transparent: true,
+      opacity: 0.68,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    this.hazardPhantomMat = new THREE.MeshBasicMaterial({
+      color: 0xef4444,
+      transparent: true,
+      opacity: 0.54,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+
+    // 1. Bể 18 gai đá trồi từ mặt đất (3 dải × 6 gai)
+    const spikeConeGeo = new THREE.ConeGeometry(0.54, 2.55, 5);
+    spikeConeGeo.translate(0, 1.25, 0);
+    const spikeBaseGeo = new THREE.CylinderGeometry(0.72, 0.92, 0.28, 6);
+    spikeBaseGeo.translate(0, 0.14, 0);
+    const spikeCoreGeo = new THREE.ConeGeometry(0.26, 2.0, 5);
+    spikeCoreGeo.translate(0, 1.05, 0);
+
+    for (let i = 0; i < 18; i++) {
+      const grp = new THREE.Group();
+      const rock = new THREE.Mesh(spikeConeGeo, this.hazardStoneMat);
+      const base = new THREE.Mesh(spikeBaseGeo, this.hazardStoneMat);
+      const glow = new THREE.Mesh(spikeCoreGeo, this.hazardSpikeGlowMat);
+      glow.position.z = 0.08;
+      grp.add(base, rock, glow);
+      grp.visible = false;
+      this.hazardRoot.add(grp);
+      this.spikePool.push({
+        group: grp,
+        active: false,
+        erupted: false,
+        delay: 0,
+        life: 0,
+        maxLife: 0.58,
+        x: 0,
+        z: 0,
+        hitApplied: false,
+      });
+    }
+
+    // 2. Vòng báo vùng & 4 thiên thạch rơi (Màn 10+)
+    const mt = BOSS.attacks.meteors;
+    this.meteorZoneGroup = new THREE.Group();
+    this.meteorZoneGroup.position.y = 0.036;
+    const mzGeo = new THREE.CircleGeometry(mt.zoneRadius, 40);
+    mzGeo.rotateX(-Math.PI / 2);
+    const mzRimGeo = new THREE.RingGeometry(mt.zoneRadius - 0.2, mt.zoneRadius, 40);
+    mzRimGeo.rotateX(-Math.PI / 2);
+    this.meteorZoneFill = new THREE.Mesh(mzGeo.clone(), this.telegraphFillMat);
+    this.meteorZoneFill.position.y = 0.006;
+    this.meteorZoneGroup.add(
+      new THREE.Mesh(mzGeo, this.telegraphBaseMat),
+      this.meteorZoneFill,
+      new THREE.Mesh(mzRimGeo, this.telegraphBorderMat),
+    );
+    this.meteorZoneGroup.visible = false;
+    this.hazardRoot.add(this.meteorZoneGroup);
+
+    const dropRingGeo = new THREE.RingGeometry(mt.meteorRadius - 0.16, mt.meteorRadius, 28);
+    dropRingGeo.rotateX(-Math.PI / 2);
+    const dropFillGeo = new THREE.CircleGeometry(mt.meteorRadius, 28);
+    dropFillGeo.rotateX(-Math.PI / 2);
+    const rockGeo = new THREE.DodecahedronGeometry(0.95, 0);
+    const auraGeo = new THREE.SphereGeometry(1.22, 10, 8);
+
+    for (let i = 0; i < mt.count; i++) {
+      const ringGrp = new THREE.Group();
+      ringGrp.position.y = 0.044;
+      const fill = new THREE.Mesh(dropFillGeo, this.telegraphFillMat);
+      ringGrp.add(new THREE.Mesh(dropRingGeo, this.telegraphBorderMat), fill);
+      ringGrp.visible = false;
+
+      const meteorGrp = new THREE.Group();
+      meteorGrp.add(new THREE.Mesh(rockGeo, this.hazardMeteorMat), new THREE.Mesh(auraGeo, this.hazardMeteorGlowMat));
+      meteorGrp.visible = false;
+
+      this.hazardRoot.add(ringGrp, meteorGrp);
+      this.meteorPool.push({
+        ringGroup: ringGrp,
+        ringFill: fill,
+        meteorGroup: meteorGrp,
+        active: false,
+        delay: 0,
+        dropTimer: 0,
+        impactTimer: 0,
+        hitApplied: false,
+        x: 0,
+        z: 0,
+      });
+    }
+
+    // 3. Sóng quét nửa sân cao ngang ngực (Màn 15+)
+    const ha = BOSS.attacks.half_arena;
+    const haArc = THREE.MathUtils.degToRad(ha.arcDeg);
+    const waveWallGeo = new THREE.CylinderGeometry(1.0, 1.0, 2.5, 32, 1, true, -haArc / 2, haArc);
+    this.halfWaveMesh = new THREE.Mesh(waveWallGeo, this.hazardWaveWallMat);
+    this.halfWaveMesh.position.y = 1.25;
+    this.halfWaveMesh.visible = false;
+    this.hazardRoot.add(this.halfWaveMesh);
+
+    // 4. 2 phân thân mờ + 2 dải báo cắt chéo (Màn 20+)
+    const ph = BOSS.attacks.phantoms;
+    const phLaneBaseGeo = new THREE.PlaneGeometry(ph.laneWidth, ph.laneLength);
+    phLaneBaseGeo.rotateX(-Math.PI / 2);
+    phLaneBaseGeo.translate(0, 0, ph.laneLength / 2);
+    const phLaneFillGeo = new THREE.PlaneGeometry(ph.laneWidth * 0.92, ph.laneLength);
+    phLaneFillGeo.rotateX(-Math.PI / 2);
+    phLaneFillGeo.translate(0, 0, ph.laneLength / 2);
+    const phEdgeGeo = new THREE.PlaneGeometry(0.12, ph.laneLength);
+    phEdgeGeo.rotateX(-Math.PI / 2);
+    phEdgeGeo.translate(0, 0, ph.laneLength / 2);
+
+    this.phantomLaneGroups = [];
+    this.phantomLaneFills = [];
+    this.phantomActors = [];
+
+    for (let i = 0; i < 2; i++) {
+      const lGrp = new THREE.Group();
+      lGrp.position.y = 0.038;
+      const fill = new THREE.Mesh(phLaneFillGeo, this.telegraphFillMat);
+      fill.position.y = 0.006;
+      const eL = new THREE.Mesh(phEdgeGeo, this.telegraphBorderMat);
+      eL.position.set(-ph.laneWidth / 2, 0.01, 0);
+      const eR = new THREE.Mesh(phEdgeGeo, this.telegraphBorderMat);
+      eR.position.set(ph.laneWidth / 2, 0.01, 0);
+      lGrp.add(new THREE.Mesh(phLaneBaseGeo, this.telegraphLaneBaseMat), fill, eL, eR);
+      lGrp.visible = false;
+      this.hazardRoot.add(lGrp);
+      this.phantomLaneGroups.push(lGrp);
+      this.phantomLaneFills.push(fill);
+
+      const actor = new THREE.Group();
+      const torsoP = new THREE.Mesh(createExtrudedShape([[-1.1, 1.5], [1.1, 1.5], [0.7, 0], [-0.7, 0]], 0.9, 0.06, 0.06, 1), this.hazardPhantomMat);
+      torsoP.position.y = 1.9;
+      const headP = new THREE.Mesh(new THREE.OctahedronGeometry(0.48, 0), this.hazardPhantomMat);
+      headP.position.y = 3.85;
+      const swordP = new THREE.Mesh(createExtrudedShape([[-0.28, 0], [0.28, 0], [0.18, 4.2], [0, 5.1], [-0.18, 4.2]], 0.12, 0.02, 0.02, 1), this.hazardPhantomMat);
+      swordP.position.set(1.25, 2.1, 0.5);
+      swordP.rotation.x = Math.PI / 2 - 0.18;
+      actor.add(torsoP, headP, swordP);
+      actor.visible = false;
+      this.hazardRoot.add(actor);
+      this.phantomActors.push(actor);
+    }
+  }
+
+  _clearHazards() {
+    this.spikeWaveHitApplied = false;
+    for (const s of this.spikePool) {
+      s.active = false;
+      s.erupted = false;
+      s.hitApplied = false;
+      s.group.visible = false;
+    }
+    if (this.meteorZoneGroup) this.meteorZoneGroup.visible = false;
+    for (const m of this.meteorPool) {
+      m.active = false;
+      m.hitApplied = false;
+      m.impactTimer = 0;
+      m.ringGroup.visible = false;
+      m.meteorGroup.visible = false;
+    }
+    this.halfWaveActive = false;
+    if (this.halfWaveMesh) this.halfWaveMesh.visible = false;
+    if (this.phantomLaneGroups) {
+      for (const lg of this.phantomLaneGroups) lg.visible = false;
+    }
+    if (this.phantomActors) {
+      for (const a of this.phantomActors) a.visible = false;
+    }
+    if (this.hazardRoot) this.hazardRoot.visible = false;
+  }
+
+  _applyEvolutionVisuals(stageIndex) {
+    const evo = getBossEvolutionSpec(stageIndex);
+    this.bossEvoSpec = evo;
+    this.bossEvoScale = evo.scale;
+    if (!this.evoParts) return;
+
+    for (const sp of this.evoParts.spikes) sp.visible = evo.hasSpikes;
+    if (this.evoParts.swordTrim) this.evoParts.swordTrim.visible = evo.hasSpikes;
+    if (this.evoParts.halo) this.evoParts.halo.visible = evo.hasHaloAndHorns;
+    for (const hr of this.evoParts.horns) hr.visible = evo.hasHaloAndHorns;
+    if (this.evoParts.capeRoot) this.evoParts.capeRoot.visible = evo.hasCapeAndDualCore;
+    if (this.evoParts.dualCore) this.evoParts.dualCore.visible = evo.hasCapeAndDualCore;
+    if (this.evoParts.wings) this.evoParts.wings.visible = evo.hasWingsAndBaseAura;
+    if (this.evoParts.baseAura) this.evoParts.baseAura.visible = evo.hasWingsAndBaseAura;
+    if (this.evoParts.crown) this.evoParts.crown.visible = evo.hasCrownAndGrandAura;
+    if (this.evoParts.grandAura) this.evoParts.grandAura.visible = evo.hasCrownAndGrandAura;
   }
 
   _buildShockwave() {
@@ -1085,8 +1586,8 @@ export class Boss {
 
   _applyCorePalette() {
     const isP2 = this.phase === 2 && this.isBoss;
-    const p1Color = this.stageCfg?.id === 2 ? 0x2dd4bf : this.stageCfg?.id === 3 ? 0xc084fc : 0xffa62b;
-    const p1Emissive = this.stageCfg?.id === 2 ? 0x0d9488 : this.stageCfg?.id === 3 ? 0x7e22ce : 0xd95800;
+    const p1Color = this.stageCfg?.accentHex ?? 0xffa62b;
+    const p1Emissive = this.stageCfg?.portalHex ?? 0xd95800;
     const colorHex = isP2 ? 0xc81d4e : p1Color;
     const emissiveHex = isP2 ? 0x8b2cf5 : p1Emissive;
     const intensity = isP2 ? 2.9 : 2.2;
@@ -1105,6 +1606,8 @@ export class Boss {
     }
     this.waveMat.color.setHex(isP2 ? 0xc81d4e : p1Emissive);
     this.waveBandMat.color.setHex(isP2 ? 0x8b2cf5 : p1Color);
+    if (this.evoWingMat) this.evoWingMat.color.setHex(isP2 ? 0xc026d3 : p1Color);
+    if (this.evoAuraMat) this.evoAuraMat.color.setHex(isP2 ? 0xa855f7 : p1Color);
     if (this.telegraphBaseMat) {
       this.telegraphBaseMat.color.setHex(isP2 ? 0xd8a8ff : 0xffffff);
       this.telegraphLaneBaseMat.color.setHex(isP2 ? 0xd8a8ff : 0xffffff);
@@ -1162,6 +1665,10 @@ export class Boss {
     const tMul = this.stageCfg?.telegraphMul ?? 1.0;
     if (this.entityType === 'melee') return MINIONS.melee.telegraphDuration * tMul;
     if (this.entityType === 'charger') return MINIONS.charger.telegraphDuration * tMul;
+    const spec = BOSS.attacks[this.currentAttack];
+    if (spec?.telegraphDuration) {
+      return spec.telegraphDuration * (this.phase === 2 ? 0.86 : 1.0) * tMul;
+    }
     return (this.phase === 2 ? BOSS.telegraphDuration.p2 : BOSS.telegraphDuration.p1) * tMul;
   }
 
@@ -1185,6 +1692,7 @@ export class Boss {
       this.maxHp = Math.max(20, Math.round(m.maxHp * this.stageCfg.hpMul));
       this.hitRadius = m.hitRadius;
       this.chestHeight = m.chestHeight;
+      this.bossEvoScale = 1.0;
       this.rewardCoins = m.rewardCoins;
       this.attackOrder = ['sweep'];
       this.currentAttack = 'sweep';
@@ -1196,27 +1704,36 @@ export class Boss {
       this.maxHp = Math.max(20, Math.round(c.maxHp * this.stageCfg.hpMul));
       this.hitRadius = c.hitRadius;
       this.chestHeight = c.chestHeight;
+      this.bossEvoScale = 1.0;
       this.rewardCoins = c.rewardCoins;
       this.attackOrder = ['charge'];
       this.currentAttack = 'charge';
       this.activeBody = this.chargerGroup;
       this.contactShadow.scale.set(0.46, 1, 0.46);
     } else {
+      this._applyEvolutionVisuals(this.stageIndex);
       this.name = this.stageCfg.bossName;
       this.maxHp = this.stageCfg.bossMaxHp;
-      this.hitRadius = BOSS.hitRadius;
-      this.chestHeight = BOSS.chestHeight;
-      this.rewardCoins = MINIONS.bossRewardCoins;
-      this.attackOrder = ['sweep', 'charge', 'slam'];
+      this.hitRadius = BOSS.hitRadius * this.bossEvoScale;
+      this.chestHeight = BOSS.chestHeight * this.bossEvoScale;
+      this.rewardCoins = getBossRewardCoins(this.stageIndex);
+
+      // Cộng dồn 4 chiêu mới từ Màn 5, 10, 15, 20 trong khi vẫn giữ các chiêu cũ
+      const order = ['sweep', 'charge', 'slam'];
+      if (this.stageIndex >= 4) order.push('spikes');
+      if (this.stageIndex >= 9) order.push('meteors');
+      if (this.stageIndex >= 14) order.push('half_arena');
+      if (this.stageIndex >= 19) order.push('phantoms');
+      this.attackOrder = order;
       this.currentAttack = 'sweep';
       this.activeBody = this.bodyGroup;
-      this.contactShadow.scale.set(1, 1, 1);
+      this.contactShadow.scale.set(this.bossEvoScale, 1, this.bossEvoScale);
     }
 
     this.bodyGroup.visible = this.isBoss;
     this.meleeGroup.visible = this.entityType === 'melee';
     this.chargerGroup.visible = this.entityType === 'charger';
-    this.bodyGroup.scale.set(1, 1, 1);
+    this.bodyGroup.scale.setScalar(this.isBoss ? this.bossEvoScale : 1);
     this.meleeGroup.scale.set(1, 1, 1);
     this.chargerGroup.scale.set(1, 1, 1);
     this.bodyGroup.position.set(0, 0, 0);
@@ -1246,10 +1763,17 @@ export class Boss {
     this.waveMesh.visible = false;
     this.waveBand.visible = false;
     this.telegraphRoot.visible = false;
+    this._clearHazards();
     this.roarMesh.visible = false;
     this.roarPulseScale = 0;
     this.stunTimer = 0;
     this.stunDuration = 1.5;
+    this.slowTimer = 0;
+    this.slowFactor = 0;
+    this.burnTicksRemaining = 0;
+    this.burnTickInterval = 1.0;
+    this.burnTickAccum = 0;
+    this.burnTickDamage = 0;
     this.flashTimer = 0;
 
     this._applyCorePalette();
@@ -1264,10 +1788,13 @@ export class Boss {
     this.dissolving = true;
     this.dissolveTimer = 0;
     this.telegraphRoot.visible = false;
+    this._clearHazards();
     this.waveActive = false;
     this.waveMesh.visible = false;
     this.waveBand.visible = false;
-    sound?.playDissolve?.();
+    if (!this.isBoss) {
+      sound?.playDissolve?.(false);
+    }
     particles?.spawnSparks(this.x, this.chestHeight * 0.75, this.z, this.isBoss ? 28 : 16, 0xbae6fd);
     particles?.spawnDust(this.x, this.z, this.isBoss ? 14 : 8);
   }
@@ -1277,7 +1804,9 @@ export class Boss {
     this.dissolveTimer += rawDt;
     const p = Math.min(1, this.dissolveTimer / ENCOUNTER_FX.dissolveDuration);
     const shrink = Math.max(0.01, 1 - p * p);
-    this.activeBody.scale.set(shrink, shrink * (1 + p * 0.25), shrink);
+    const baseScale = this.isBoss ? this.bossEvoScale : 1.0;
+    const s = shrink * baseScale;
+    this.activeBody.scale.set(s, s * (1 + p * 0.25), s);
     this.activeBody.position.y = p * 0.45;
     this.contactShadow.scale.multiplyScalar(0.94);
 
@@ -1323,9 +1852,44 @@ export class Boss {
     this.stunTimer = duration;
     this.stunDuration = duration;
     this.telegraphRoot.visible = false;
+    this._clearHazards();
     this.attackHitApplied = true;
     this.chainRemaining = 0;
     this.triggerFlash(0.14);
+  }
+
+  applySlow(factor = 0.35, duration = 3.5) {
+    if (this.state === 'DEAD' || this.dissolving) return;
+    this.slowFactor = Math.max(this.slowTimer > 0 ? this.slowFactor : 0, Math.min(0.65, factor));
+    this.slowTimer = Math.max(this.slowTimer, duration);
+  }
+
+  applyBurn(ticks = 3, tickDamage = 12, totalDuration = 3.0) {
+    if (this.state === 'DEAD' || this.dissolving) return;
+    const n = Math.max(1, Math.floor(ticks));
+    this.burnTicksRemaining = n;
+    this.burnTickDamage = Math.max(1, Math.round(tickDamage));
+    this.burnTickInterval = Math.max(0.25, totalDuration / n);
+    this.burnTickAccum = 0;
+  }
+
+  applyKnockback(dirX, dirZ, dist = 4.0, pillars = null) {
+    if (this.state === 'DEAD' || this.dissolving) return;
+    const d = Math.hypot(dirX, dirZ) || 1;
+    const push = this.isBoss ? dist * 0.65 : dist;
+    this.x += (dirX / d) * push;
+    this.z += (dirZ / d) * push;
+    if (pillars) {
+      resolveCircleObstacles(this.x, this.z, this.hitRadius * 0.82, pillars, _pillarOut);
+      this.x = _pillarOut.x;
+      this.z = _pillarOut.z;
+    }
+    const r = Math.hypot(this.x, this.z);
+    if (r > ARENA.bossMaxRadius) {
+      this.x *= ARENA.bossMaxRadius / r;
+      this.z *= ARENA.bossMaxRadius / r;
+    }
+    this.group.position.set(this.x, 0, this.z);
   }
 
   triggerFlash(duration = 0.09) {
@@ -1360,6 +1924,7 @@ export class Boss {
       this.state = 'DEAD';
       this.stateTimer = 0;
       this.telegraphRoot.visible = false;
+      this._clearHazards();
       this.waveActive = false;
       this.waveMesh.visible = false;
       this.waveBand.visible = false;
@@ -1373,6 +1938,7 @@ export class Boss {
       this.state = 'PHASE2';
       this.stateTimer = 0;
       this.telegraphRoot.visible = false;
+      this._clearHazards();
       this.waveActive = false;
       this.waveMesh.visible = false;
       this.waveBand.visible = false;
@@ -1392,7 +1958,8 @@ export class Boss {
     return id;
   }
 
-  _showTelegraph(attackId) {
+  _showTelegraph(attackId, playerPos = null) {
+    this._clearHazards();
     this.telegraphRoot.visible = true;
     this.telegraphOrigin.x = this.x;
     this.telegraphOrigin.z = this.z;
@@ -1404,22 +1971,151 @@ export class Boss {
     this.sectorGroup.visible = attackId === 'sweep';
     this.laneGroup.visible = attackId === 'charge';
     this.slamGroup.visible = attackId === 'slam';
+    if (this.spikesGroup) this.spikesGroup.visible = attackId === 'spikes';
+    if (this.halfArenaGroup) this.halfArenaGroup.visible = attackId === 'half_arena';
 
     const spec = this.getCurrentAttackSpec();
     if (attackId === 'sweep' && spec) {
       const s = spec.radius / BOSS.attacks.sweep.radius;
       this.sectorGroup.scale.set(s, 1, s);
       this.sectorFill.scale.set(0.01, 1, 0.01);
-    }
-    if (attackId === 'charge' && spec) {
+    } else if (attackId === 'charge' && spec) {
       const sx = spec.width / BOSS.attacks.charge.width;
       const sz = spec.length / BOSS.attacks.charge.length;
       this.laneGroup.scale.set(sx, 1, sz);
       this.laneFill.scale.set(1, 1, 0.01);
-    }
-    if (attackId === 'slam') {
+    } else if (attackId === 'slam') {
       this.slamGroup.scale.set(1, 1, 1);
       this.slamFill.scale.set(0.01, 1, 0.01);
+    } else if (attackId === 'spikes') {
+      for (const f of this.spikeLaneFills) f.scale.set(1, 1, 0.01);
+    } else if (attackId === 'half_arena') {
+      this.halfArenaFill.scale.set(0.01, 1, 0.01);
+    } else if (attackId === 'meteors') {
+      this.telegraphRoot.visible = false;
+      this.hazardRoot.visible = true;
+      let tx = playerPos ? playerPos.x : this.x + Math.sin(this.yaw) * 6.5;
+      let tz = playerPos ? playerPos.z : this.z + Math.cos(this.yaw) * 6.5;
+      const maxZoneCenter = Math.max(4, ARENA.bossMaxRadius - 3.5);
+      const r = Math.hypot(tx, tz);
+      if (r > maxZoneCenter) {
+        tx *= maxZoneCenter / r;
+        tz *= maxZoneCenter / r;
+      }
+      this.meteorZoneCenter.x = tx;
+      this.meteorZoneCenter.z = tz;
+      this.meteorZoneGroup.position.set(tx, 0.036, tz);
+      this.meteorZoneGroup.visible = true;
+      this.meteorZoneFill.scale.set(0.01, 1, 0.01);
+    } else if (attackId === 'phantoms') {
+      this.telegraphRoot.visible = false;
+      this.hazardRoot.visible = true;
+      const ph = BOSS.attacks.phantoms;
+      let tx = playerPos ? playerPos.x : this.x + Math.sin(this.yaw) * 7.5;
+      let tz = playerPos ? playerPos.z : this.z + Math.cos(this.yaw) * 7.5;
+      const tr = Math.hypot(tx, tz);
+      if (tr > ARENA.bossMaxRadius - 2.5) {
+        tx *= (ARENA.bossMaxRadius - 2.5) / tr;
+        tz *= (ARENA.bossMaxRadius - 2.5) / tr;
+      }
+      const halfLen = ph.laneLength * 0.5;
+      for (let i = 0; i < 2; i++) {
+        const sideAngle = this.yaw + (i === 0 ? -0.56 : 0.56);
+        const dirX = Math.sin(sideAngle);
+        const dirZ = Math.cos(sideAngle);
+        const ox = tx - dirX * halfLen;
+        const oz = tz - dirZ * halfLen;
+        const ex = tx + dirX * halfLen;
+        const ez = tz + dirZ * halfLen;
+        this.phantomLanes[i] = { ox, oz, yaw: sideAngle, ex, ez };
+        this.phantomLaneGroups[i].position.set(ox, 0.038, oz);
+        this.phantomLaneGroups[i].rotation.y = sideAngle;
+        this.phantomLaneGroups[i].visible = true;
+        this.phantomLaneFills[i].scale.set(1, 1, 0.01);
+
+        const actor = this.phantomActors[i];
+        actor.position.set(ox, 0, oz);
+        actor.rotation.y = sideAngle;
+        actor.scale.setScalar(this.bossEvoScale * 0.92);
+        actor.visible = true;
+      }
+    }
+  }
+
+  checkHazardDanger(px, pz, playerRadius, pad = 0) {
+    const spec = this.getCurrentAttackSpec();
+    const dmgMul = this.stageCfg?.dmgMul ?? 1.0;
+
+    // 1. Gai đá trồi mặt đất
+    if (!this.spikeWaveHitApplied) {
+      const spSpec = BOSS.attacks.spikes;
+      for (const s of this.spikePool) {
+        if (!s.active || !s.erupted || s.hitApplied) continue;
+        if (Math.hypot(px - s.x, pz - s.z) <= 1.08 + playerRadius + pad) {
+          return {
+            tag: 'spikes',
+            damage: Math.max(1, Math.round(spSpec.damage * dmgMul)),
+            shake: spSpec.shake * 0.72,
+          };
+        }
+      }
+    }
+
+    // 2. Thiên thạch nổ khi chạm đất
+    const mtSpec = BOSS.attacks.meteors;
+    for (let i = 0; i < this.meteorPool.length; i++) {
+      const m = this.meteorPool[i];
+      if (!m.active || m.impactTimer <= 0 || m.hitApplied) continue;
+      if (Math.hypot(px - m.x, pz - m.z) <= mtSpec.meteorRadius + playerRadius + pad) {
+        return {
+          tag: `meteor_${i}`,
+          damage: Math.max(1, Math.round(mtSpec.damage * dmgMul)),
+          shake: mtSpec.shake,
+        };
+      }
+    }
+
+    // 3. Quét nửa sân 180 độ
+    if (this.state === 'ATTACK' && !this.attackHitApplied && this.currentAttack === 'half_arena' && spec) {
+      if (this.stateTimer >= spec.activeStart && this.stateTimer <= spec.activeEnd) {
+        const halfArc = THREE.MathUtils.degToRad(spec.arcDeg) / 2;
+        if (pointInSector(px, pz, this.telegraphOrigin.x, this.telegraphOrigin.z, this.telegraphYaw, halfArc, spec.radius, playerRadius + pad)) {
+          return {
+            tag: 'half_arena',
+            damage: spec.damage,
+            shake: spec.shake,
+          };
+        }
+      }
+    }
+
+    // 4. Hai phân thân chém cắt chéo
+    if (this.state === 'ATTACK' && !this.attackHitApplied && this.currentAttack === 'phantoms' && spec) {
+      if (this.stateTimer >= spec.activeStart && this.stateTimer <= spec.activeEnd) {
+        for (const lane of this.phantomLanes) {
+          if (pointInOrientedBox(px, pz, lane.ox, lane.oz, lane.yaw, spec.laneLength, spec.laneWidth, playerRadius + pad)) {
+            return {
+              tag: 'phantoms',
+              damage: spec.damage,
+              shake: spec.shake,
+            };
+          }
+        }
+      }
+    }
+
+    return null;
+  }
+
+  consumeHazardHit(tag) {
+    if (tag === 'spikes') {
+      this.spikeWaveHitApplied = true;
+      for (const s of this.spikePool) s.hitApplied = true;
+    } else if (tag?.startsWith('meteor_')) {
+      const idx = Number(tag.slice(7));
+      if (this.meteorPool[idx]) this.meteorPool[idx].hitApplied = true;
+    } else if (tag === 'half_arena' || tag === 'phantoms') {
+      this.attackHitApplied = true;
     }
   }
 
@@ -1459,6 +2155,25 @@ export class Boss {
         if (this.currentAttack === 'slam') {
           return Math.hypot(px - this.telegraphOrigin.x, pz - this.telegraphOrigin.z) <= spec.telegraphRadius + pad;
         }
+        if (this.currentAttack === 'spikes') {
+          const spreadRad = THREE.MathUtils.degToRad(spec.spreadDeg);
+          for (const dirSign of [-1, 0, 1]) {
+            if (pointInOrientedBox(px, pz, this.telegraphOrigin.x, this.telegraphOrigin.z, this.telegraphYaw + dirSign * spreadRad, spec.laneLength, spec.laneWidth, pad)) {
+              return true;
+            }
+          }
+        }
+        if (this.currentAttack === 'meteors') {
+          return Math.hypot(px - this.meteorZoneCenter.x, pz - this.meteorZoneCenter.z) <= spec.zoneRadius + pad;
+        }
+        if (this.currentAttack === 'half_arena') {
+          return pointInSector(px, pz, this.telegraphOrigin.x, this.telegraphOrigin.z, this.telegraphYaw, THREE.MathUtils.degToRad(spec.arcDeg) / 2, spec.radius, pad);
+        }
+        if (this.currentAttack === 'phantoms') {
+          for (const lane of this.phantomLanes) {
+            if (pointInOrientedBox(px, pz, lane.ox, lane.oz, lane.yaw, spec.laneLength, spec.laneWidth, pad)) return true;
+          }
+        }
       }
     }
 
@@ -1469,6 +2184,10 @@ export class Boss {
       if (this.currentAttack === 'charge') {
         return pointInOrientedBox(px, pz, this.chargeStart.x, this.chargeStart.z, this.telegraphYaw, spec.length, spec.width, pad);
       }
+    }
+
+    if (this.checkHazardDanger(px, pz, playerRadius, PLAYER.perfectDodge.windowPad)) {
+      return true;
     }
 
     // Hoặc đang ngay sát sóng vòng tròn đang lao tới
@@ -1488,20 +2207,185 @@ export class Boss {
     this.parts.core.rotation.y += rawDt * 1.1;
     if (this.parts.coreRingOuter) this.parts.coreRingOuter.rotation.z += rawDt * 0.75;
     if (this.parts.coreRingInner) this.parts.coreRingInner.rotation.z -= rawDt * 1.15;
+    this._updateEvolutionAnims(rawDt, t);
     this.parts.rightArm.rotation.set(-0.22, 0, -0.14);
     this.parts.leftArm.rotation.set(0.1 + Math.sin(t) * 0.04, 0, 0.14);
   }
 
-  update(simDt, rawDt, playerPos, sound, particles, onImpactShake, pillars = null) {
+  _updateEvolutionAnims(dt, timeSec) {
+    if (!this.isBoss || !this.evoParts) return;
+    if (this.evoParts.halo?.visible) {
+      this.evoParts.halo.rotation.z += dt * (this.phase === 2 ? 0.95 : 0.45);
+    }
+    if (this.evoParts.dualCore?.visible) {
+      this.evoParts.dualCore.rotation.z -= dt * (this.phase === 2 ? 2.4 : 1.15);
+    }
+    if (this.evoParts.capeRoot?.visible && this.evoParts.capeSegments.length) {
+      for (let i = 0; i < this.evoParts.capeSegments.length; i++) {
+        this.evoParts.capeSegments[i].rotation.x = (i === 0 ? 0.22 : 0.11) + Math.sin(timeSec * 3.1 + i * 0.9) * 0.09;
+      }
+    }
+    if (this.evoParts.wings?.visible) {
+      const flap = Math.sin(timeSec * 2.5) * 0.08;
+      this.evoParts.wings.rotation.x = flap;
+    }
+    if (this.evoParts.baseAura?.visible) {
+      this.evoParts.baseAura.rotation.y += dt * 0.65;
+    }
+    if (this.evoParts.grandAura?.visible) {
+      this.evoParts.grandAura.rotation.y -= dt * 0.85;
+    }
+  }
+
+  _updateHazards(simDt, playerPos, sound, particles, onImpactShake) {
+    if (!this.hazardRoot?.visible) return;
+    let anyActive = false;
+
+    // 1. Gai đá nhô tuần tự & thụt xuống
+    for (const s of this.spikePool) {
+      if (!s.active) continue;
+      anyActive = true;
+      if (s.delay > 0) {
+        s.delay -= simDt;
+        if (s.delay <= 0) {
+          s.erupted = true;
+          s.life = s.maxLife;
+          s.group.position.set(s.x, 0, s.z);
+          s.group.scale.set(1, 0.08, 1);
+          s.group.visible = true;
+          particles?.spawnDust(s.x, s.z, 3);
+        }
+      } else {
+        s.life -= simDt;
+        const elapsed = s.maxLife - s.life;
+        let hScale = 1.0;
+        if (elapsed < 0.11) {
+          hScale = 0.12 + (elapsed / 0.11) * 0.95;
+        } else if (s.life < 0.16) {
+          hScale = Math.max(0.05, s.life / 0.16);
+        }
+        s.group.scale.set(1, hScale, 1);
+        if (s.life <= 0) {
+          s.active = false;
+          s.erupted = false;
+          s.group.visible = false;
+        }
+      }
+    }
+
+    // 2. Thiên thạch rơi từ trên cao vào vòng cảnh báo
+    const mtSpec = BOSS.attacks.meteors;
+    for (const m of this.meteorPool) {
+      if (!m.active) continue;
+      anyActive = true;
+      if (m.delay > 0) {
+        m.delay -= simDt;
+        if (m.delay <= 0) {
+          m.dropTimer = mtSpec.dropLeadTime;
+          m.ringGroup.position.set(m.x, 0.044, m.z);
+          m.ringGroup.visible = true;
+          m.ringFill.scale.set(0.05, 1, 0.05);
+          m.meteorGroup.position.set(m.x, 15.5, m.z);
+          m.meteorGroup.visible = true;
+        }
+      } else if (m.dropTimer > 0) {
+        m.dropTimer -= simDt;
+        const p = Math.min(1, 1 - m.dropTimer / mtSpec.dropLeadTime);
+        m.ringFill.scale.set(Math.max(0.05, p), 1, Math.max(0.05, p));
+        m.meteorGroup.position.y = THREE.MathUtils.lerp(15.5, 0.75, p * p);
+        m.meteorGroup.rotation.x += simDt * 6.5;
+        m.meteorGroup.rotation.y += simDt * 4.5;
+        if (m.dropTimer <= 0) {
+          m.ringGroup.visible = false;
+          m.meteorGroup.visible = false;
+          m.impactTimer = 0.18;
+          sound?.playBossMeteorDrop?.();
+          onImpactShake?.(mtSpec.shake * 0.65);
+          particles?.spawnDust(m.x, m.z, 10);
+          particles?.spawnSparks(m.x, 0.6, m.z, 14, 0xf97316);
+        }
+      } else if (m.impactTimer > 0) {
+        m.impactTimer -= simDt;
+        if (m.impactTimer <= 0) {
+          m.active = false;
+        }
+      }
+    }
+
+    // 3. Sóng quét nửa sân 180 độ
+    if (this.halfWaveActive) {
+      anyActive = true;
+      const spec = BOSS.attacks.half_arena;
+      const p = Math.min(1, this.stateTimer / spec.duration);
+      const r = THREE.MathUtils.lerp(2.0, spec.radius, p);
+      this.halfWaveMesh.position.set(this.telegraphOrigin.x, 1.25, this.telegraphOrigin.z);
+      this.halfWaveMesh.rotation.y = this.telegraphYaw;
+      this.halfWaveMesh.scale.set(r, 1, r);
+      this.hazardWaveWallMat.opacity = Math.max(0, (1 - p * 0.75) * 0.72);
+      if (this.state !== 'ATTACK' || this.currentAttack !== 'half_arena' || p >= 1) {
+        this.halfWaveActive = false;
+        this.halfWaveMesh.visible = false;
+      }
+    }
+
+    // 4. Hai phân thân lao chém
+    if (this.state === 'ATTACK' && this.currentAttack === 'phantoms') {
+      anyActive = true;
+      const spec = BOSS.attacks.phantoms;
+      const p = Math.min(1, this.stateTimer / spec.duration);
+      const eased = 1 - Math.pow(1 - p, 2);
+      for (let i = 0; i < 2; i++) {
+        const lane = this.phantomLanes[i];
+        const actor = this.phantomActors[i];
+        actor.visible = true;
+        actor.position.set(
+          THREE.MathUtils.lerp(lane.ox, lane.ex, eased),
+          0,
+          THREE.MathUtils.lerp(lane.oz, lane.ez, eased),
+        );
+        if (Math.random() < 0.45) {
+          particles?.spawnSparks(actor.position.x, 1.2, actor.position.z, 2, 0xef4444);
+        }
+      }
+    }
+
+    if (!anyActive && this.state !== 'TELEGRAPH') {
+      this.hazardRoot.visible = false;
+    }
+  }
+
+  update(simDt, rawDt, playerPos, sound, particles, onImpactShake, pillars = null, onStatusDamage = null, onPhase2 = null) {
     if (this.flashTimer > 0) {
       this.flashTimer = Math.max(0, this.flashTimer - rawDt);
       if (this.flashTimer === 0) this._applyFlashVisual(false);
     }
 
-    this.parts.core.rotation.y += simDt * (this.phase === 2 ? 3.2 : 1.4);
-    this.parts.core.rotation.x += simDt * 0.8;
-    if (this.parts.coreRingOuter) this.parts.coreRingOuter.rotation.z += simDt * (this.phase === 2 ? 2.4 : 0.9);
-    if (this.parts.coreRingInner) this.parts.coreRingInner.rotation.z -= simDt * (this.phase === 2 ? 3.1 : 1.35);
+    if (this.slowTimer > 0) {
+      this.slowTimer = Math.max(0, this.slowTimer - simDt);
+      if (this.slowTimer === 0) this.slowFactor = 0;
+    }
+
+    if (this.burnTicksRemaining > 0 && this.state !== 'DEAD' && !this.dissolving) {
+      this.burnTickAccum += simDt;
+      if (this.burnTickAccum >= this.burnTickInterval) {
+        this.burnTickAccum -= this.burnTickInterval;
+        this.burnTicksRemaining -= 1;
+        this.takeDamage(this.burnTickDamage, sound, onPhase2);
+        sound?.playBurnTick?.();
+        particles?.spawnSparks(this.x, this.chestHeight * 0.72, this.z, 8, 0xf97316);
+        onStatusDamage?.(this.x, this.chestHeight + 0.3, this.z, this.burnTickDamage, 'heavy');
+        if (this.state === 'DEAD') return;
+      }
+    }
+
+    const slowMul = this.slowTimer > 0 ? Math.max(0.4, 1 - this.slowFactor) : 1.0;
+    const bodyDt = simDt * slowMul;
+
+    this.parts.core.rotation.y += bodyDt * (this.phase === 2 ? 3.2 : 1.4);
+    this.parts.core.rotation.x += bodyDt * 0.8;
+    if (this.parts.coreRingOuter) this.parts.coreRingOuter.rotation.z += bodyDt * (this.phase === 2 ? 2.4 : 0.9);
+    if (this.parts.coreRingInner) this.parts.coreRingInner.rotation.z -= bodyDt * (this.phase === 2 ? 3.1 : 1.35);
+    this._updateEvolutionAnims(bodyDt, performance.now() * 0.0018);
 
     // Cập nhật sóng vòng tròn mở rộng (độc lập với trạng thái boss để lan hết mép đấu trường)
     if (this.waveActive) {
@@ -1522,6 +2406,8 @@ export class Boss {
       }
     }
 
+    this._updateHazards(simDt, playerPos, sound, particles, onImpactShake);
+
     // Xung gầm chuyển pha 2
     if (this.roarMesh.visible) {
       this.roarPulseScale += rawDt * 22;
@@ -1531,18 +2417,19 @@ export class Boss {
       if (this.roarPulseScale >= 16) this.roarMesh.visible = false;
     }
 
-    this.stateTimer += simDt;
+    if (this.state === 'DEAD') {
+      return;
+    }
+
+    // Giữ thời gian stun theo simDt thực để choáng 0.5s / 1.5s / 2.0s chính xác, còn các state di chuyển/đánh chịu ảnh hưởng làm chậm
+    this.stateTimer += this.state === 'STUNNED' ? simDt : bodyDt;
     const isP2 = this.phase === 2;
     const dx = playerPos.x - this.x;
     const dz = playerPos.z - this.z;
     const dist = Math.hypot(dx, dz);
     const angleToPlayer = Math.atan2(dx, dz);
 
-    if (this.state === 'DEAD') {
-      return;
-    }
-
-    const sMul = this.stageCfg?.speedMul ?? 1.0;
+    const sMul = (this.stageCfg?.speedMul ?? 1.0) * slowMul;
 
     if (this.state === 'STUNNED') {
       this.stunTimer -= simDt;
@@ -1560,7 +2447,7 @@ export class Boss {
       }
     } else if (this.state === 'PHASE2') {
       const t = this.stateTimer / BOSS.phaseTransitionDuration;
-      this.yaw = dampAngle(this.yaw, angleToPlayer, 4.0, simDt);
+      this.yaw = dampAngle(this.yaw, angleToPlayer, 4.0, bodyDt);
       this.parts.torso.rotation.set(-0.26 * Math.sin(Math.min(1, t) * Math.PI), 0, 0);
       this.parts.leftArm.rotation.set(-1.35 * Math.sin(Math.min(1, t) * Math.PI), 0, 0.55);
       this.parts.rightArm.rotation.set(-1.35 * Math.sin(Math.min(1, t) * Math.PI), 0, -0.55);
@@ -1571,10 +2458,10 @@ export class Boss {
         this.chainRemaining = 1; // Pha 2 nối tiếp 2 chiêu
       }
     } else if (this.state === 'IDLE') {
-      const turnSpd = this.isBoss
+      const turnSpd = (this.isBoss
         ? (isP2 ? BOSS.turnSpeed.p2 : BOSS.turnSpeed.p1)
-        : (this.entityType === 'melee' ? MINIONS.melee.turnSpeed : MINIONS.charger.turnSpeed);
-      this.yaw = dampAngle(this.yaw, angleToPlayer, turnSpd, simDt);
+        : (this.entityType === 'melee' ? MINIONS.melee.turnSpeed : MINIONS.charger.turnSpeed)) * slowMul;
+      this.yaw = dampAngle(this.yaw, angleToPlayer, turnSpd, bodyDt);
       const dur = this.isBoss
         ? (isP2 ? BOSS.idleDuration.p2 : BOSS.idleDuration.p1)
         : (this.entityType === 'melee' ? MINIONS.melee.idleDuration : MINIONS.charger.idleDuration);
@@ -1590,10 +2477,10 @@ export class Boss {
         : (this.entityType === 'melee' ? MINIONS.melee.moveSpeed : MINIONS.charger.moveSpeed);
       const speed = baseSpeed * sMul;
       const spec = this.getCurrentAttackSpec();
-      const turnSpd = this.isBoss
+      const turnSpd = (this.isBoss
         ? (isP2 ? BOSS.turnSpeed.p2 : BOSS.turnSpeed.p1)
-        : (this.entityType === 'melee' ? MINIONS.melee.turnSpeed : MINIONS.charger.turnSpeed);
-      this.yaw = dampAngle(this.yaw, angleToPlayer, turnSpd, simDt);
+        : (this.entityType === 'melee' ? MINIONS.melee.turnSpeed : MINIONS.charger.turnSpeed)) * slowMul;
+      this.yaw = dampAngle(this.yaw, angleToPlayer, turnSpd, bodyDt);
 
       // Bước tiến về phía người chơi
       const moveAngle = this.yaw;
@@ -1617,7 +2504,7 @@ export class Boss {
         this.stateTimer = 0;
         this.attackHitApplied = false;
         this.slamWaveSpawned = false;
-        this._showTelegraph(this.currentAttack);
+        this._showTelegraph(this.currentAttack, playerPos);
         sound?.playBossTelegraph(this.currentAttack);
       }
     } else if (this.state === 'TELEGRAPH') {
@@ -1634,6 +2521,18 @@ export class Boss {
       } else if (this.currentAttack === 'slam') {
         const s = Math.max(0.02, prog);
         this.slamFill.scale.set(s, 1, s);
+      } else if (this.currentAttack === 'spikes') {
+        const s = Math.max(0.02, prog);
+        for (const f of this.spikeLaneFills) f.scale.set(1, 1, s);
+      } else if (this.currentAttack === 'meteors') {
+        const s = Math.max(0.02, prog);
+        this.meteorZoneFill.scale.set(s, 1, s);
+      } else if (this.currentAttack === 'half_arena') {
+        const s = Math.max(0.02, prog);
+        this.halfArenaFill.scale.set(s, 1, s);
+      } else if (this.currentAttack === 'phantoms') {
+        const s = Math.max(0.02, prog);
+        for (const f of this.phantomLaneFills) f.scale.set(1, 1, s);
       }
 
       if (this.isBoss) {
@@ -1667,6 +2566,67 @@ export class Boss {
           sound?.playBossCharge();
         } else if (this.currentAttack === 'sweep') {
           sound?.playBossSweep();
+        } else if (this.currentAttack === 'spikes') {
+          const sp = BOSS.attacks.spikes;
+          const spreadRad = THREE.MathUtils.degToRad(sp.spreadDeg);
+          this.hazardRoot.visible = true;
+          this.spikeWaveHitApplied = false;
+          let idx = 0;
+          for (const dirSign of [-1, 0, 1]) {
+            const ang = this.telegraphYaw + dirSign * spreadRad;
+            const dxL = Math.sin(ang);
+            const dzL = Math.cos(ang);
+            for (let step = 0; step < sp.spikesPerLine; step++) {
+              const s = this.spikePool[idx++];
+              if (!s) continue;
+              s.active = true;
+              s.erupted = false;
+              s.hitApplied = false;
+              s.delay = step * sp.stepInterval;
+              const d = 2.0 + step * 2.45;
+              s.x = this.telegraphOrigin.x + dxL * d;
+              s.z = this.telegraphOrigin.z + dzL * d;
+            }
+          }
+          sound?.playBossSpikes?.();
+          onImpactShake?.(sp.shake * 0.55);
+        } else if (this.currentAttack === 'meteors') {
+          const mt = BOSS.attacks.meteors;
+          this.meteorZoneGroup.visible = false;
+          this.hazardRoot.visible = true;
+          for (let i = 0; i < this.meteorPool.length; i++) {
+            const m = this.meteorPool[i];
+            m.active = true;
+            m.hitApplied = false;
+            m.impactTimer = 0;
+            m.dropTimer = 0;
+            m.delay = 0.04 + i * 0.2;
+            if (i === 0) {
+              m.x = playerPos.x;
+              m.z = playerPos.z;
+            } else {
+              const a = (i * 2.094) + Math.random() * 0.65;
+              const rad = 2.2 + Math.random() * (mt.zoneRadius - 2.6);
+              m.x = this.meteorZoneCenter.x + Math.sin(a) * rad;
+              m.z = this.meteorZoneCenter.z + Math.cos(a) * rad;
+            }
+            const mr = Math.hypot(m.x, m.z);
+            if (mr > ARENA.bossMaxRadius - 1.2) {
+              m.x *= (ARENA.bossMaxRadius - 1.2) / mr;
+              m.z *= (ARENA.bossMaxRadius - 1.2) / mr;
+            }
+          }
+        } else if (this.currentAttack === 'half_arena') {
+          this.hazardRoot.visible = true;
+          this.halfWaveActive = true;
+          this.halfWaveMesh.visible = true;
+          this.halfWaveMesh.scale.set(2.0, 1, 2.0);
+          sound?.playBossHalfArena?.();
+          onImpactShake?.(BOSS.attacks.half_arena.shake * 0.72);
+        } else if (this.currentAttack === 'phantoms') {
+          for (const lg of this.phantomLaneGroups) lg.visible = false;
+          sound?.playBossPhantoms?.();
+          onImpactShake?.(BOSS.attacks.phantoms.shake * 0.5);
         }
       }
     } else if (this.state === 'ATTACK') {
@@ -1696,6 +2656,9 @@ export class Boss {
       }
 
       if (this.stateTimer >= spec.duration) {
+        if (this.currentAttack === 'phantoms') {
+          for (const a of this.phantomActors) a.visible = false;
+        }
         if (this.isBoss) this.coreMatEntry.std.emissiveIntensity = isP2 ? 3.2 : 2.3;
         if (this.chainRemaining > 0 && isP2 && this.isBoss) {
           // Pha 2 nối tiếp chiêu thứ 2 với khoảng xoay mặt ngắn
@@ -1716,7 +2679,7 @@ export class Boss {
         this.stateTimer = 0;
         this.attackHitApplied = false;
         this.slamWaveSpawned = false;
-        this._showTelegraph(this.currentAttack);
+        this._showTelegraph(this.currentAttack, playerPos);
         sound?.playBossTelegraph(this.currentAttack);
       }
     } else if (this.state === 'RECOVER') {
@@ -1819,16 +2782,16 @@ export class Boss {
       const p = Math.min(1, this.stateTimer / tDur);
       leftLeg.rotation.x = 0.2;
       rightLeg.rotation.x = -0.2;
-      if (this.currentAttack === 'sweep') {
+      if (this.currentAttack === 'sweep' || this.currentAttack === 'half_arena') {
         torso.rotation.set(0.05, -1.05 * p, 0);
         rightArm.rotation.set(-1.35 * p, -0.45 * p, -0.95 * p);
         leftArm.rotation.set(-0.4 * p, 0.3, 0.2);
-      } else if (this.currentAttack === 'charge') {
+      } else if (this.currentAttack === 'charge' || this.currentAttack === 'phantoms') {
         torso.rotation.set(0.45 * p, 0, 0);
         torso.position.y = 2.5 - 0.38 * p;
         rightArm.rotation.set(0.95 * p, 0, -0.35);
         leftArm.rotation.set(0.65 * p, 0, 0.3);
-      } else if (this.currentAttack === 'slam') {
+      } else if (this.currentAttack === 'slam' || this.currentAttack === 'spikes' || this.currentAttack === 'meteors') {
         torso.rotation.set(-0.35 * p, 0, 0);
         rightArm.rotation.set(-2.55 * p, 0, -0.1);
         leftArm.rotation.set(-2.25 * p, 0, 0.18);
@@ -1836,11 +2799,11 @@ export class Boss {
     } else if (this.state === 'ATTACK') {
       const spec = BOSS.attacks[this.currentAttack];
       const p = Math.min(1, this.stateTimer / spec.duration);
-      if (this.currentAttack === 'sweep') {
+      if (this.currentAttack === 'sweep' || this.currentAttack === 'half_arena') {
         const swing = THREE.MathUtils.lerp(-1.05, 1.35, Math.min(1, p * 1.45));
         torso.rotation.set(0.18, swing, 0);
         rightArm.rotation.set(-1.42, swing * 0.4, -1.1);
-      } else if (this.currentAttack === 'charge') {
+      } else if (this.currentAttack === 'charge' || this.currentAttack === 'phantoms') {
         torso.rotation.set(0.55, 0, 0);
         torso.position.y = 2.15;
         rightArm.rotation.set(-0.7, 0.2, -0.95);
@@ -1850,6 +2813,11 @@ export class Boss {
         torso.rotation.set(THREE.MathUtils.lerp(-0.35, 0.62, smash), 0, 0);
         rightArm.rotation.set(THREE.MathUtils.lerp(-2.55, -0.25, smash), 0, -0.05);
         leftArm.rotation.set(THREE.MathUtils.lerp(-2.25, -0.15, smash), 0, 0.1);
+      } else if (this.currentAttack === 'spikes' || this.currentAttack === 'meteors') {
+        const smash = Math.min(1, p * 2.4);
+        torso.rotation.set(THREE.MathUtils.lerp(-0.35, 0.52, smash), 0, 0);
+        rightArm.rotation.set(THREE.MathUtils.lerp(-2.45, -0.45, smash), 0, -0.15);
+        leftArm.rotation.set(THREE.MathUtils.lerp(-2.15, -0.35, smash), 0, 0.15);
       }
     } else if (this.state === 'STUNNED') {
       const wobble = Math.sin(this.stateTimer * 9.5);

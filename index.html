@@ -22,6 +22,12 @@
     />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@600;700;800&family=Cinzel+Decorative:wght@700;900&display=swap"
+      rel="stylesheet"
+    />
     <link rel="stylesheet" href="./style.css" />
     <script type="importmap">
       {
@@ -42,17 +48,30 @@
       <div id="dodge-vignette" aria-hidden="true"></div>
       <div id="damage-layer" aria-hidden="true"></div>
 
-      <!-- Dấu tâm khóa mục tiêu trên ngực Boss -->
+      <!-- Dấu tâm khóa mục tiêu (Q) bám ngực Boss -->
       <div id="lock-reticle" class="lock-reticle" hidden aria-hidden="true">
         <svg viewBox="0 0 48 48" width="46" height="46" fill="none">
-          <circle cx="24" cy="24" r="14" stroke="#ffd45c" stroke-width="1.8" opacity="0.9"></circle>
-          <line x1="24" y1="3" x2="24" y2="12" stroke="#ffd45c" stroke-width="2"></line>
-          <line x1="24" y1="36" x2="24" y2="45" stroke="#ffd45c" stroke-width="2"></line>
-          <line x1="3" y1="24" x2="12" y2="24" stroke="#ffd45c" stroke-width="2"></line>
-          <line x1="36" y1="24" x2="45" y2="24" stroke="#ffd45c" stroke-width="2"></line>
-          <circle cx="24" cy="24" r="2.8" fill="#ffe48c"></circle>
+          <circle cx="24" cy="24" r="14" stroke="#ffd45c" stroke-width="2" opacity="0.92"></circle>
+          <circle cx="24" cy="24" r="9" stroke="#fff3b0" stroke-width="1.2" stroke-dasharray="4 3" opacity="0.85"></circle>
+          <line x1="24" y1="3" x2="24" y2="12" stroke="#ffd45c" stroke-width="2.2" stroke-linecap="round"></line>
+          <line x1="24" y1="36" x2="24" y2="45" stroke="#ffd45c" stroke-width="2.2" stroke-linecap="round"></line>
+          <line x1="3" y1="24" x2="12" y2="24" stroke="#ffd45c" stroke-width="2.2" stroke-linecap="round"></line>
+          <line x1="36" y1="24" x2="45" y2="24" stroke="#ffd45c" stroke-width="2.2" stroke-linecap="round"></line>
+          <circle cx="24" cy="24" r="3" fill="#ffe48c"></circle>
         </svg>
       </div>
+
+      <!-- Nút DEV góc trên (ẩn hoàn toàn khi chưa kích hoạt bằng mã) -->
+      <button
+        id="btn-dev-menu"
+        class="dev-corner-btn"
+        type="button"
+        tabindex="-1"
+        aria-label="Mở công cụ kiểm thử DEV"
+        hidden
+      >
+        DEV
+      </button>
 
       <div id="hud-root">
         <!-- Nút tiện ích góc trên phải -->
@@ -77,6 +96,25 @@
             <span id="stats-badge-dot" class="stats-badge-dot" hidden aria-hidden="true"></span>
           </button>
           <button
+            id="btn-skills"
+            class="util-btn util-btn--skill"
+            type="button"
+            tabindex="-1"
+            aria-label="Mở cửa hàng Skill và Trái năng lực"
+          >
+            <span>Skill</span>
+            <span id="skills-badge-dot" class="stats-badge-dot stats-badge-dot--skill" hidden aria-hidden="true"></span>
+          </button>
+          <button
+            id="btn-stages"
+            class="util-btn"
+            type="button"
+            tabindex="-1"
+            aria-label="Chọn màn chơi"
+          >
+            Màn
+          </button>
+          <button
             id="btn-graphics"
             class="util-btn"
             type="button"
@@ -93,12 +131,12 @@
             aria-label="Bật hoặc tắt âm thanh"
             aria-pressed="false"
           >
-            <svg id="icon-audio-on" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <svg id="icon-audio-on" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M11 5L6 9H2v6h4l5 4V5z"></path>
               <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
               <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
             </svg>
-            <svg id="icon-audio-off" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden>
+            <svg id="icon-audio-off" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden>
               <path d="M11 5L6 9H2v6h4l5 4V5z"></path>
               <line x1="23" y1="9" x2="17" y2="15"></line>
               <line x1="17" y1="9" x2="23" y2="15"></line>
@@ -111,7 +149,7 @@
             tabindex="-1"
             aria-label="Tạm dừng và cài đặt"
           >
-            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <circle cx="12" cy="12" r="3"></circle>
               <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
             </svg>
@@ -120,7 +158,7 @@
 
         <!-- Tiến độ màn chơi & Thanh máu Quái / Boss cạnh trên giữa -->
         <div id="boss-hud" class="boss-hud" aria-hidden="true">
-          <div id="stage-progress-pill" class="stage-progress">Màn 1/3 · Quái 1/4 · CỔNG ĐÁ TRẮNG</div>
+          <div id="stage-progress-pill" class="stage-progress">Màn 1/25 · Quái 1/4 · CỔNG ĐÁ TRẮNG</div>
           <div class="boss-header">
             <span id="boss-name" class="boss-name">LÍNH CẬN CHIẾN</span>
             <span id="boss-hp-num" class="boss-hp-num tabular">81 / 81</span>
@@ -132,7 +170,7 @@
           </div>
         </div>
 
-        <!-- Nhãn trạng thái thoáng qua (PHA 2 / NÉ HOÀN HẢO! / PHẢN ĐÒN! / VỠ CỘT!) -->
+        <!-- Nhãn trạng thái thoáng qua -->
         <div id="callout-banner" class="callout-banner" aria-live="polite"></div>
 
         <!-- Thanh Sinh Lực & Thể Lực người chơi -->
@@ -160,52 +198,63 @@
           </div>
         </div>
 
-        <!-- Hàng ô trang bị & kỹ năng gọn kiểu Blox Fruits giữa cạnh dưới -->
-        <nav id="hotbar-dock" class="hotbar-dock" aria-label="Ô trang bị và kỹ năng">
-          <button type="button" class="hotbar-slot" data-slot="brawler" tabindex="-1" aria-label="Trang bị Cận chiến (phím 1)">
+        <!-- Hàng ô trang bị 2 tông nét dày kiểu Blox Fruits giữa cạnh dưới -->
+        <nav id="hotbar-dock" class="hotbar-dock" aria-label="Ô trang bị và Trái năng lực">
+          <button type="button" class="hotbar-slot" data-slot="brawler" tabindex="-1" aria-label="Trang bị Quyền (phím 1)">
             <span class="hotbar-key">1</span>
-            <svg class="hotbar-icon" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M6 12V7a1.5 1.5 0 0 1 3 0v4"></path>
-              <path d="M9 11V6a1.5 1.5 0 0 1 3 0v5"></path>
-              <path d="M12 11V6.5a1.5 1.5 0 0 1 3 0V11"></path>
-              <path d="M15 11.5V8a1.5 1.5 0 0 1 3 0v5.5a5.5 5.5 0 0 1-5.5 5.5H10a4 4 0 0 1-4-4v-3z"></path>
+            <svg class="hotbar-icon svg-2tone" viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path class="svg-fill-tone" d="M6 12.5V8a1.6 1.6 0 0 1 3 0v3V6.8a1.6 1.6 0 0 1 3 0V11V7.2a1.6 1.6 0 0 1 3 0V11V8.6a1.5 1.5 0 0 1 3 0v5.2a5.5 5.5 0 0 1-5.5 5.5H10a4 4 0 0 1-4-4v-2.8z"></path>
+              <path d="M6 12.5V8a1.6 1.6 0 0 1 3 0v3.5"></path>
+              <path d="M9 11V6.8a1.6 1.6 0 0 1 3 0V11"></path>
+              <path d="M12 11V7.2a1.6 1.6 0 0 1 3 0V11.5"></path>
+              <path d="M15 11.5V8.6a1.5 1.5 0 0 1 3 0v5.2a5.5 5.5 0 0 1-5.5 5.5H10a4 4 0 0 1-4-4v-2.8"></path>
             </svg>
             <span class="hotbar-label">Quyền</span>
           </button>
-          <button type="button" class="hotbar-slot is-equipped" data-slot="sword" tabindex="-1" aria-label="Trang bị Kiếm cổ ngữ (phím 2)">
+
+          <button type="button" class="hotbar-slot is-equipped" data-slot="sword" id="hotbar-slot-sword" tabindex="-1" aria-label="Trang bị Kiếm (phím 2)">
             <span class="hotbar-key">2</span>
-            <svg class="hotbar-icon" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M14.5 17.5L3 6V3h3l11.5 11.5"></path>
-              <path d="M13 19l6-6"></path>
-              <path d="M16 16l4 4"></path>
-              <path d="M19 21l2-2"></path>
-            </svg>
-            <span class="hotbar-label">Kiếm</span>
+            <span id="hotbar-sword-icon-wrap" class="hotbar-fruit-icon-wrap" aria-hidden="true">
+              <svg class="hotbar-icon svg-2tone" viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <polygon class="svg-fill-tone" points="19,3 21,5 9.5,16.5 7.5,14.5"></polygon>
+                <path d="M14.5 17.5L3 6V3h3l11.5 11.5"></path>
+                <path d="M7 15l12-12 2 2-12 12"></path>
+                <path d="M5 13l6 6"></path>
+                <path d="M4 20l3-3"></path>
+              </svg>
+            </span>
+            <span class="hotbar-label" id="hotbar-sword-label">Kiếm</span>
           </button>
-          <button type="button" class="hotbar-slot" data-slot="dash_slash" id="hotbar-slot-skill" tabindex="-1" aria-label="Kỹ năng Lao chém (phím 3)">
-            <div class="hotbar-cd-bg" id="hotbar-skill-cd-bg"></div>
+
+          <button type="button" class="hotbar-slot is-fruit-empty" data-slot="fruit" id="hotbar-slot-fruit" tabindex="-1" aria-label="Trái năng lực Ô 3 (phím 3)">
             <span class="hotbar-key">3</span>
-            <svg class="hotbar-icon" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M5 19L19 5"></path>
-              <path d="M12 5h7v7"></path>
-              <path d="M3 12l4 4"></path>
-            </svg>
-            <span class="hotbar-label">Lao chém</span>
-            <span class="hotbar-cd-text tabular" id="hotbar-skill-cd-text"></span>
+            <span id="hotbar-fruit-icon-wrap" class="hotbar-fruit-icon-wrap" aria-hidden="true">
+              <svg class="hotbar-icon svg-2tone" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <path class="svg-fill-tone" d="M12 5a6.5 6.5 0 0 1 6.5 6.5c0 4-3 7.5-6.5 7.5s-6.5-3.5-6.5-7.5A6.5 6.5 0 0 1 12 5z"></path>
+                <path d="M12 5c0-1.8 1.4-2.8 3-2.8"></path>
+                <path d="M12 5a6.5 6.5 0 0 1 6.5 6.5c0 4-3 7.5-6.5 7.5s-6.5-3.5-6.5-7.5A6.5 6.5 0 0 1 12 5z"></path>
+                <path d="M9.5 11.5l2.5 2.5 2.5-2.5"></path>
+              </svg>
+            </span>
+            <span class="hotbar-label" id="hotbar-fruit-label">Trái</span>
           </button>
+
           <button type="button" class="hotbar-slot is-locked" data-slot="locked_4" tabindex="-1" aria-label="Ô trang bị sắp mở (phím 4)">
             <span class="hotbar-key">4</span>
-            <svg class="hotbar-icon hotbar-icon--lock" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <svg class="hotbar-icon hotbar-icon--lock svg-2tone" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect class="svg-fill-tone" x="5" y="11" width="14" height="9" rx="2"></rect>
               <rect x="5" y="11" width="14" height="9" rx="2"></rect>
               <path d="M8 11V8a4 4 0 0 1 8 0v3"></path>
             </svg>
             <span class="hotbar-label">Sắp mở</span>
           </button>
+
           <button type="button" class="hotbar-slot is-locked" data-slot="locked_plus" tabindex="-1" aria-label="Ô mở rộng sắp ra mắt">
             <span class="hotbar-key">+</span>
-            <svg class="hotbar-icon hotbar-icon--lock" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-              <line x1="12" y1="6" x2="12" y2="18"></line>
-              <line x1="6" y1="12" x2="18" y2="12"></line>
+            <svg class="hotbar-icon hotbar-icon--lock svg-2tone" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" aria-hidden="true">
+              <circle class="svg-fill-tone" cx="12" cy="12" r="8"></circle>
+              <line x1="12" y1="7" x2="12" y2="17"></line>
+              <line x1="7" y1="12" x2="17" y2="12"></line>
             </svg>
             <span class="hotbar-label">Sắp mở</span>
           </button>
@@ -213,7 +262,7 @@
 
         <!-- Thanh kỹ năng cho máy tính -->
         <div id="desktop-actions" class="desktop-actions" aria-hidden="true">
-          <div class="key-slot" id="desk-slot-lock">
+          <div class="key-slot" id="desk-slot-lock" role="button" tabindex="-1" aria-label="Khóa mục tiêu Boss (phím Q hoặc chuột giữa)">
             <div class="key-cap">Q / MMB</div>
             <div class="key-meta">
               <span class="key-title">Khóa</span>
@@ -223,7 +272,7 @@
           <div class="key-slot" id="desk-slot-attack">
             <div class="key-cap">LMB / J</div>
             <div class="key-meta">
-              <span class="key-title">Đánh</span>
+              <span class="key-title" id="desk-attack-title">Đánh</span>
               <div class="combo-pips" id="desk-combo-pips">
                 <span class="pip"></span>
                 <span class="pip"></span>
@@ -247,17 +296,25 @@
               <span class="key-timer tabular" id="desk-dash-timer"></span>
             </div>
           </div>
-          <div class="key-slot" id="desk-slot-skill">
-            <div class="key-cooldown-bg" id="desk-skill-cd-bg"></div>
-            <div class="key-cap">E / RMB</div>
+          <div class="key-slot key-slot--fruit" id="desk-slot-skill-z" hidden>
+            <div class="key-cooldown-bg" id="desk-skill-z-cd-bg"></div>
+            <div class="key-cap">Z</div>
             <div class="key-meta">
-              <span class="key-title">Lao chém</span>
-              <span class="key-timer tabular" id="desk-skill-timer"></span>
+              <span class="key-title" id="desk-skill-z-title">Chiêu Z</span>
+              <span class="key-timer tabular" id="desk-skill-z-timer"></span>
+            </div>
+          </div>
+          <div class="key-slot key-slot--fruit" id="desk-slot-skill-x" hidden>
+            <div class="key-cooldown-bg" id="desk-skill-x-cd-bg"></div>
+            <div class="key-cap">X</div>
+            <div class="key-meta">
+              <span class="key-title" id="desk-skill-x-title">Chiêu X</span>
+              <span class="key-timer tabular" id="desk-skill-x-timer"></span>
             </div>
           </div>
         </div>
 
-        <!-- Vùng điều khiển cảm ứng đa điểm (cần nổi + cụm nút hình cung công thái học) -->
+        <!-- Vùng điều khiển cảm ứng đa điểm -->
         <div id="touch-layer" class="touch-layer" aria-hidden="true">
           <div id="camera-swipe-zone" class="camera-swipe-zone"></div>
 
@@ -272,50 +329,71 @@
               id="btn-lock"
               class="touch-btn touch-btn--lock"
               type="button"
-              aria-label="Khóa mục tiêu Boss"
+              aria-label="Khóa mục tiêu Boss (Q)"
               aria-pressed="false"
             >
-              <svg class="btn-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <circle cx="12" cy="12" r="6"></circle>
-                <line x1="12" y1="2" x2="12" y2="6"></line>
-                <line x1="12" y1="18" x2="12" y2="22"></line>
-                <line x1="2" y1="12" x2="6" y2="12"></line>
-                <line x1="18" y1="12" x2="22" y2="12"></line>
+              <span class="btn-key-badge">Q</span>
+              <svg class="btn-icon svg-2tone" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle class="svg-fill-tone" cx="12" cy="12" r="5"></circle>
+                <circle cx="12" cy="12" r="5"></circle>
+                <line x1="12" y1="2" x2="12" y2="5"></line>
+                <line x1="12" y1="19" x2="12" y2="22"></line>
+                <line x1="2" y1="12" x2="5" y2="12"></line>
+                <line x1="19" y1="12" x2="22" y2="12"></line>
+                <circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"></circle>
               </svg>
               <span class="touch-btn-label touch-btn-label--sm">Khóa</span>
             </button>
 
             <button
-              id="btn-skill"
-              class="touch-btn touch-btn--skill"
+              id="btn-skill-z"
+              class="touch-btn touch-btn--fruit touch-btn--fruit-z"
               type="button"
-              aria-label="Kỹ năng lao chém"
+              aria-label="Chiêu Z Trái năng lực"
+              hidden
             >
+              <span class="btn-key-badge">Z</span>
               <svg class="cd-ring" viewBox="0 0 64 64" aria-hidden="true">
                 <circle class="cd-ring-bg" cx="32" cy="32" r="29"></circle>
-                <circle class="cd-ring-fg" id="skill-ring-fg" cx="32" cy="32" r="29"></circle>
+                <circle class="cd-ring-fg cd-ring-fg--fruit" id="skill-z-ring-fg" cx="32" cy="32" r="29"></circle>
               </svg>
-              <svg class="btn-icon" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M5 19L19 5"></path>
-                <path d="M12 5h7v7"></path>
-                <path d="M3 12l4 4"></path>
+              <span id="touch-skill-z-icon" class="touch-btn-icon-slot" aria-hidden="true"></span>
+              <span class="touch-btn-label" id="touch-skill-z-label">Chiêu Z</span>
+              <span class="touch-cd-text tabular" id="touch-skill-z-timer"></span>
+            </button>
+
+            <button
+              id="btn-skill-x"
+              class="touch-btn touch-btn--fruit touch-btn--fruit-x"
+              type="button"
+              aria-label="Chiêu X Trái năng lực"
+              hidden
+            >
+              <span class="btn-key-badge">X</span>
+              <svg class="cd-ring" viewBox="0 0 64 64" aria-hidden="true">
+                <circle class="cd-ring-bg" cx="32" cy="32" r="29"></circle>
+                <circle class="cd-ring-fg cd-ring-fg--fruit" id="skill-x-ring-fg" cx="32" cy="32" r="29"></circle>
               </svg>
-              <span class="touch-btn-label">Lao</span>
-              <span class="touch-cd-text tabular" id="touch-skill-timer"></span>
+              <span id="touch-skill-x-icon" class="touch-btn-icon-slot" aria-hidden="true"></span>
+              <span class="touch-btn-label" id="touch-skill-x-label">Chiêu X</span>
+              <span class="touch-cd-text tabular" id="touch-skill-x-timer"></span>
             </button>
 
             <button
               id="btn-parry"
               class="touch-btn touch-btn--parry"
               type="button"
-              aria-label="Phản đòn"
+              aria-label="Phản đòn (F)"
             >
+              <span class="btn-key-badge">F</span>
               <svg class="cd-ring" viewBox="0 0 64 64" aria-hidden="true">
                 <circle class="cd-ring-bg" cx="32" cy="32" r="29"></circle>
                 <circle class="cd-ring-fg cd-ring-fg--parry" id="parry-ring-fg" cx="32" cy="32" r="29"></circle>
               </svg>
-              <svg class="btn-icon" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <svg class="btn-icon svg-2tone" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path class="svg-fill-tone" d="M12 3l7 3v5c0 5-3.5 8.5-7 10-3.5-1.5-7-5-7-10V6l7-3z"></path>
                 <path d="M12 3l7 3v5c0 5-3.5 8.5-7 10-3.5-1.5-7-5-7-10V6l7-3z"></path>
+                <path d="M12 7v9"></path>
               </svg>
               <span class="touch-btn-label">Đỡ</span>
             </button>
@@ -324,17 +402,17 @@
               id="btn-dash"
               class="touch-btn touch-btn--dash"
               type="button"
-              aria-label="Lướt né"
+              aria-label="Lướt né (Space)"
             >
+              <span class="btn-key-badge">␣</span>
               <svg class="cd-ring" viewBox="0 0 64 64" aria-hidden="true">
                 <circle class="cd-ring-bg" cx="32" cy="32" r="29"></circle>
                 <circle class="cd-ring-fg" id="dash-ring-fg" cx="32" cy="32" r="29"></circle>
               </svg>
-              <svg class="btn-icon" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M4 12h12"></path>
-                <path d="M11 6l6 6-6 6"></path>
-                <path d="M2 7h4"></path>
-                <path d="M2 17h4"></path>
+              <svg class="btn-icon svg-2tone" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path class="svg-fill-tone" d="M20 4c-5 0-9 2.5-11 6.5-2.5 0-4.8 1.4-6 3.5l5.5 1.5L10 21c2.5-1.4 4-3.8 4-6.5 4-2 6-5.8 6-10.5z"></path>
+                <path d="M20 4c-5 0-9 2.5-11 6.5-2.5 0-4.8 1.4-6 3.5l5.5 1.5L10 21c2.5-1.4 4-3.8 4-6.5 4-2 6-5.8 6-10.5z"></path>
+                <path d="M14 10l-4 4"></path>
               </svg>
               <span class="touch-btn-label">Lướt</span>
             </button>
@@ -343,15 +421,19 @@
               id="btn-attack"
               class="touch-btn touch-btn--attack"
               type="button"
-              aria-label="Đánh thường combo 3 nhịp"
+              aria-label="Đánh thường combo 3 nhịp (J)"
             >
-              <svg class="btn-icon btn-icon--lg" viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M14.5 17.5L3 6V3h3l11.5 11.5"></path>
-                <path d="M13 19l6-6"></path>
-                <path d="M16 16l4 4"></path>
-                <path d="M19 21l2-2"></path>
-              </svg>
-              <span class="touch-btn-label">Đánh</span>
+              <span class="btn-key-badge btn-key-badge--atk">J</span>
+              <span id="touch-attack-icon" class="touch-attack-icon" aria-hidden="true">
+                <svg class="btn-icon btn-icon--lg svg-2tone" viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <polygon class="svg-fill-tone" points="19,3 21,5 9.5,16.5 7.5,14.5"></polygon>
+                  <path d="M14.5 17.5L3 6V3h3l11.5 11.5"></path>
+                  <path d="M7 15l12-12 2 2-12 12"></path>
+                  <path d="M5 13l6 6"></path>
+                  <path d="M4 20l3-3"></path>
+                </svg>
+              </span>
+              <span class="touch-btn-label" id="touch-attack-label">Đánh</span>
               <div class="combo-pips combo-pips--touch" id="touch-combo-pips">
                 <span class="pip"></span>
                 <span class="pip"></span>
@@ -362,28 +444,210 @@
         </div>
       </div>
 
-      <!-- Màn hình Bắt đầu -->
+      <!-- Màn hình Bắt đầu thuần 2D đục hoàn toàn -->
       <section id="screen-title" class="overlay-screen overlay-screen--title" aria-label="Màn hình bắt đầu">
-        <div class="title-lockup">
-          <svg class="title-crest" viewBox="0 0 220 56" width="220" height="56" aria-hidden="true">
-            <line x1="12" y1="28" x2="78" y2="28" stroke="#c89246" stroke-width="1.2" opacity="0.8"></line>
-            <line x1="142" y1="28" x2="208" y2="28" stroke="#c89246" stroke-width="1.2" opacity="0.8"></line>
-            <polygon points="110,6 122,28 110,50 98,28" fill="none" stroke="#f0be6b" stroke-width="1.8"></polygon>
-            <polygon points="110,15 117,28 110,41 103,28" fill="#e69128" opacity="0.9"></polygon>
-            <circle cx="88" cy="28" r="2.2" fill="#f0be6b"></circle>
-            <circle cx="132" cy="28" r="2.2" fill="#f0be6b"></circle>
-          </svg>
-          <h1 class="game-title">Tàn Tích Hộ Thần</h1>
-          <button id="btn-start" class="primary-cta" type="button" data-start="true">
-            Bắt đầu
+        <!-- Nền họa tiết tia sáng chéo & cổ ngữ nét mảnh 2D -->
+        <svg class="title-bg-art" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+          <defs>
+            <linearGradient id="titleRayGrad" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#ffd580" stop-opacity="0.16" />
+              <stop offset="65%" stop-color="#ff8a3d" stop-opacity="0.04" />
+              <stop offset="100%" stop-color="#ff6a1a" stop-opacity="0" />
+            </linearGradient>
+          </defs>
+          <polygon points="-120,0 420,0 980,900 440,900" fill="url(#titleRayGrad)" />
+          <polygon points="480,0 760,0 1320,900 1020,900" fill="url(#titleRayGrad)" opacity="0.65" />
+          <g fill="none" stroke="#ffd89a" stroke-opacity="0.16" stroke-width="1.3">
+            <circle cx="1140" cy="460" r="340" stroke-dasharray="14 10" />
+            <circle cx="1140" cy="460" r="275" />
+            <polygon points="1140,86 1514,460 1140,834 766,460" />
+            <line x1="90" y1="140" x2="620" y2="140" stroke-opacity="0.18" />
+            <line x1="90" y1="780" x2="540" y2="780" stroke-opacity="0.14" />
+            <polygon points="130,680 144,704 130,728 116,704" />
+            <polygon points="620,210 632,230 620,250 608,230" />
+          </g>
+        </svg>
+
+        <!-- Tiện ích mở trình duyệt ngoài cho Zalo WebView (góc trên phải) -->
+        <div class="title-browser-helper">
+          <button
+            id="btn-open-browser"
+            class="util-btn title-browser-btn"
+            type="button"
+            tabindex="-1"
+            aria-expanded="false"
+            aria-controls="browser-tip-popover"
+          >
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
+              <polyline points="15 3 21 3 21 9"></polyline>
+              <line x1="10" y1="14" x2="21" y2="3"></line>
+            </svg>
+            <span>Mở trình duyệt</span>
           </button>
+          <div id="browser-tip-popover" class="browser-tip-popover" role="status" hidden>
+            <button id="btn-close-browser-tip" class="browser-tip-close" type="button" aria-label="Đóng gợi ý">×</button>
+            <p class="browser-tip-title">Mở ngoài Zalo để chơi mượt hơn</p>
+            <p class="browser-tip-desc">
+              Bấm dấu <strong>⋮</strong> ở góc trên phải → chọn <strong>Mở bằng trình duyệt</strong> (Chrome / Safari). Bạn vẫn có thể bấm <em>CHƠI</em> ngay tại đây.
+            </p>
+            <div class="browser-tip-actions">
+              <button id="btn-copy-link" class="browser-tip-copy" type="button">Sao chép link</button>
+            </div>
+          </div>
         </div>
-        <div class="title-hint" id="title-hint">
-          WASD chạy · Kéo chuột xoay camera · Q khóa mục tiêu · LMB/J đánh · F phản đòn · Space lướt · E/RMB lao chém · C/Tab chỉ số
+
+        <!-- Khối tiêu đề & 4 nút Liquid Glass neo bên trái -->
+        <div class="title-lockup">
+          <div class="title-badge-frame">
+            <span class="title-frame-diamond title-frame-diamond--left" aria-hidden="true"></span>
+            <h1 class="game-title">AEGIS OF RUINS</h1>
+            <span class="title-frame-diamond title-frame-diamond--right" aria-hidden="true"></span>
+          </div>
+
+          <div class="title-cta-group">
+            <button id="btn-start" class="glass-cta glass-cta--play" type="button" data-start="true">
+              CHƠI
+            </button>
+            <div class="title-sub-actions">
+              <button id="btn-title-stages" class="glass-cta glass-cta--sub" type="button">
+                CHỌN MÀN
+              </button>
+              <button id="btn-title-skills" class="glass-cta glass-cta--sub" type="button">
+                SKILL
+              </button>
+              <button id="btn-title-settings" class="glass-cta glass-cta--sub" type="button">
+                CÀI ĐẶT
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Nửa phải: Minh họa Boss Vệ Thần Tàn Tích cel-shaded 2D mảng phẳng sắc nét -->
+        <div class="title-boss-art" aria-hidden="true">
+          <svg class="boss-poster-svg" viewBox="0 0 640 720" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <radialGradient id="bossGlowAura" cx="52%" cy="46%" r="48%">
+                <stop offset="0%" stop-color="#ffb84d" stop-opacity="0.45" />
+                <stop offset="55%" stop-color="#ea580c" stop-opacity="0.16" />
+                <stop offset="100%" stop-color="#7f1d1d" stop-opacity="0" />
+              </radialGradient>
+              <linearGradient id="swordBladeLight" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stop-color="#fff4d6" />
+                <stop offset="45%" stop-color="#e8c37c" />
+                <stop offset="100%" stop-color="#8b5a2b" />
+              </linearGradient>
+              <linearGradient id="coreDiamondGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#fff9c4" />
+                <stop offset="50%" stop-color="#ffaa2b" />
+                <stop offset="100%" stop-color="#ff4d1a" />
+              </linearGradient>
+            </defs>
+
+            <!-- Vầng hào quang phẳng sau lưng Boss -->
+            <circle cx="330" cy="340" r="280" fill="url(#bossGlowAura)" />
+            <circle cx="330" cy="340" r="210" stroke="#ffd27d" stroke-opacity="0.32" stroke-width="2" stroke-dasharray="18 10" />
+
+            <!-- Đại kiếm cổ đại đặt chéo phía sau -->
+            <g stroke="#170507" stroke-width="5.5" stroke-linejoin="round" stroke-linecap="round">
+              <!-- Lưỡi kiếm chéo lớn -->
+              <polygon points="555,58 594,96 226,568 158,582 174,514" fill="url(#swordBladeLight)" />
+              <!-- Mặt đổ bóng cel-shade dọc sống kiếm -->
+              <polygon points="594,96 226,568 192,542 574,78" fill="#6b3e1b" stroke="none" opacity="0.72" />
+              <!-- Sống cổ ngữ trên lưỡi kiếm -->
+              <line x1="560" y1="88" x2="215" y2="528" stroke="#fff0b8" stroke-width="3" />
+              <polygon points="445,232 458,246 445,260 432,246" fill="#ff9f2e" stroke-width="2.5" />
+              <polygon points="355,346 368,360 355,374 342,360" fill="#ff9f2e" stroke-width="2.5" />
+              <!-- Chắn kiếm & Chuôi kiếm -->
+              <polygon points="122,492 252,598 228,622 98,516" fill="#c98932" />
+              <polygon points="116,536 164,576 112,638 64,598" fill="#4f2219" />
+              <polygon points="74,606 106,632 82,664 48,638" fill="#f2b84b" />
+            </g>
+
+            <!-- Áo choàng & Thân dưới cel-shaded -->
+            <g stroke="#170507" stroke-width="5.5" stroke-linejoin="round">
+              <polygon points="184,330 486,330 536,695 142,695" fill="#2d0f13" />
+              <polygon points="342,330 486,330 536,695 360,695" fill="#1b070a" stroke="none" />
+              <!-- Giáp bụng phân tầng -->
+              <polygon points="244,442 426,442 406,574 264,574" fill="#4d2622" />
+              <polygon points="335,442 426,442 406,574 335,574" fill="#321614" stroke="none" />
+              <polygon points="236,540 434,540 422,598 248,598" fill="#9a6427" />
+              <polygon points="312,532 358,532 346,612 324,612" fill="#e6a842" />
+            </g>
+
+            <!-- Giáp vai phân tầng nhiều gai đồng -->
+            <g stroke="#170507" stroke-width="5.5" stroke-linejoin="round">
+              <!-- Vai trái -->
+              <polygon points="88,266 154,224 238,242 222,340 120,336" fill="#9e6628" />
+              <polygon points="154,224 238,242 222,340 165,338" fill="#6b3f16" stroke="none" />
+              <polygon points="64,296 142,272 204,316 176,386 86,368" fill="#cf923a" />
+              <polygon points="122,226 102,164 156,216" fill="#f2bf5e" />
+              <polygon points="74,264 38,224 102,248" fill="#e0a243" />
+
+              <!-- Vai phải -->
+              <polygon points="582,266 516,224 432,242 448,340 550,336" fill="#7c4b1c" />
+              <polygon points="606,296 528,272 466,316 494,386 584,368" fill="#a86f2a" />
+              <polygon points="548,226 568,164 514,216" fill="#d99c42" />
+              <polygon points="596,264 632,224 568,248" fill="#ba7f2e" />
+
+              <!-- Cánh tay bọc giáp -->
+              <polygon points="104,368 176,382 162,504 92,486" fill="#5e2a22" />
+              <polygon points="494,382 566,368 578,486 508,504" fill="#3f1a16" />
+              <polygon points="88,480 168,498 156,574 82,554" fill="#b87e30" />
+              <polygon points="502,498 582,480 588,554 514,574" fill="#8f5b20" />
+            </g>
+
+            <!-- Tấm giáp ngực & Lõi kim cương phát sáng -->
+            <g stroke="#170507" stroke-width="5.5" stroke-linejoin="round">
+              <polygon points="210,248 460,248 432,456 238,456" fill="#632d24" />
+              <polygon points="335,248 460,248 432,456 335,456" fill="#431a16" stroke="none" />
+              <!-- Viền giáp ngực đồng -->
+              <polygon points="222,254 276,254 294,348 242,368" fill="#cc8d36" />
+              <polygon points="448,254 394,254 376,348 428,368" fill="#9a6321" />
+              <!-- Khung lõi ngực -->
+              <polygon points="335,274 398,348 335,422 272,348" fill="#21090c" />
+              <!-- Lõi kim cương phát sáng -->
+              <polygon points="335,292 380,348 335,404 290,348" fill="url(#coreDiamondGrad)" stroke="#ffea99" stroke-width="3" />
+              <polygon points="335,310 362,348 335,386 308,348" fill="#fffbe0" stroke="none" />
+            </g>
+
+            <!-- Mũ giáp vương miện sừng & Khe sáng chữ T -->
+            <g stroke="#170507" stroke-width="5.5" stroke-linejoin="round">
+              <!-- Cặp sừng lớn cong sắc -->
+              <polygon points="274,142 222,52 174,18 214,96 244,158" fill="#e8b254" />
+              <polygon points="396,142 448,52 496,18 456,96 426,158" fill="#b87d2e" />
+              <!-- Chóp vương miện giữa -->
+              <polygon points="335,54 366,128 335,152 304,128" fill="#f5c668" />
+              <!-- Thân mũ giáp -->
+              <polygon points="254,138 416,138 428,242 335,272 242,242" fill="#70352a" />
+              <polygon points="335,138 416,138 428,242 335,272" fill="#491d19" stroke="none" />
+              <!-- Viền trán mũ -->
+              <polygon points="248,144 422,144 410,178 335,196 260,178" fill="#c98b34" />
+              <!-- Khe sáng mặt nạ chữ T -->
+              <polygon points="272,188 398,188 386,214 349,214 349,254 321,254 321,214 284,214" fill="#180507" stroke-width="3.5" />
+              <polygon points="282,194 388,194 380,208 343,208 343,246 327,246 327,208 290,208" fill="#ffdf7a" stroke="none" />
+              <polygon points="292,197 378,197 374,204 339,204 339,238 331,238 331,204 296,204" fill="#ffffff" stroke="none" />
+            </g>
+          </svg>
         </div>
       </section>
 
-      <!-- Bảng cộng chỉ số kiểu Blox Fruits (tạm dừng trận đấu khi mở) -->
+      <!-- Hiệu ứng Intro chuyển cảnh (~1.5s) sau khi bấm CHƠI -->
+      <div id="intro-overlay" class="intro-overlay" hidden aria-hidden="true">
+        <div class="intro-card">
+          <div class="intro-crest-row">
+            <span class="intro-line"></span>
+            <svg class="intro-diamond" viewBox="0 0 36 36" width="28" height="28">
+              <polygon points="18,2 32,18 18,34 4,18" fill="none" stroke="#f0be6b" stroke-width="2"></polygon>
+              <polygon points="18,9 26,18 18,27 10,18" fill="#ffaa2b"></polygon>
+            </svg>
+            <span class="intro-line"></span>
+          </div>
+          <div class="intro-title">Tàn tích hộ thần</div>
+        </div>
+      </div>
+
+      <!-- Bảng cộng chỉ số -->
       <section
         id="stats-modal"
         class="overlay-screen overlay-screen--modal"
@@ -416,6 +680,67 @@
         </div>
       </section>
 
+      <!-- Cửa hàng Skill & 5 Trái năng lực (Ô 3) -->
+      <section
+        id="skill-shop-modal"
+        class="overlay-screen overlay-screen--modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="skill-shop-title"
+        hidden
+      >
+        <div class="modal-card shop-card">
+          <button type="button" class="modal-close-btn" data-close-modal="true" aria-label="Đóng cửa hàng Skill">×</button>
+          <div class="modal-header modal-header--with-close">
+            <div>
+              <h2 id="skill-shop-title" class="modal-title">CỬA HÀNG SKILL</h2>
+              <p id="skill-shop-subtitle" class="modal-subtitle">Trang bị vào Ô 3 · Mở 2 chiêu Z &amp; X tăng theo Cận chiến</p>
+            </div>
+            <div class="coin-pill coin-pill--lg">
+              <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
+                <circle cx="12" cy="12" r="9.5" fill="#f5c956" stroke="#a66c14" stroke-width="1.8"></circle>
+                <circle cx="12" cy="12" r="6.2" fill="none" stroke="#fff0b3" stroke-width="1.2" opacity="0.85"></circle>
+                <polygon points="12,7.6 15,12 12,16.4 9,12" fill="#a66c14"></polygon>
+              </svg>
+              <span id="shop-coins" class="tabular">0 xu</span>
+            </div>
+          </div>
+          <div class="shop-tabs" role="tablist" aria-label="Danh mục cửa hàng Skill">
+            <button id="tab-shop-fruits" class="shop-tab-btn is-active" type="button" role="tab" aria-selected="true" data-shop-tab="fruits">Trái (Ô 3)</button>
+            <button id="tab-shop-swords" class="shop-tab-btn" type="button" role="tab" aria-selected="false" data-shop-tab="swords">Kiếm (Ô 2)</button>
+          </div>
+          <div id="skill-shop-list" class="shop-list"></div>
+          <div class="modal-actions">
+            <button id="btn-shop-close" class="primary-cta primary-cta--sm" type="button">Tiếp tục</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Bảng Chọn Màn (1–25) -->
+      <section
+        id="stage-select-modal"
+        class="overlay-screen overlay-screen--modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="stage-select-title"
+        hidden
+      >
+        <div class="modal-card stage-select-card">
+          <button type="button" class="modal-close-btn" data-close-modal="true" aria-label="Đóng bảng chọn màn">×</button>
+          <div class="modal-header modal-header--with-close">
+            <div>
+              <h2 id="stage-select-title" class="modal-title">CHỌN MÀN ĐẤU</h2>
+              <p class="modal-subtitle">25 màn chinh phục · Mốc đấu trường mới tại màn 5, 10, 15, 20, 25</p>
+            </div>
+            <div class="stage-unlock-pill tabular" id="stage-unlocked-pill">Đã mở: 1/25</div>
+          </div>
+          <div id="stage-select-grid" class="stage-select-grid"></div>
+          <div class="modal-actions">
+            <button id="btn-stages-close" class="primary-cta primary-cta--sm" type="button">Đóng</button>
+          </div>
+        </div>
+      </section>
+
       <!-- Hộp thoại Tạm dừng / Cài đặt nhanh -->
       <section
         id="pause-modal"
@@ -432,10 +757,50 @@
           <div class="pause-options">
             <button id="btn-pause-graphics" class="secondary-cta pause-opt-btn" type="button">Đồ họa: Thấp</button>
             <button id="btn-pause-audio" class="secondary-cta pause-opt-btn" type="button">Âm thanh: Bật</button>
+            <button id="btn-pause-skills" class="secondary-cta pause-opt-btn" type="button">Cửa hàng Skill</button>
+            <button id="btn-pause-stages" class="secondary-cta pause-opt-btn" type="button">Chọn màn (1–25)</button>
           </div>
           <div class="modal-actions">
             <button id="btn-pause-restart" class="secondary-cta" type="button">Chơi lại màn</button>
             <button id="btn-pause-resume" class="primary-cta primary-cta--sm" type="button">Tiếp tục</button>
+          </div>
+          <div class="dev-code-row" id="dev-code-row">
+            <input
+              id="dev-code-input"
+              class="dev-code-input"
+              type="text"
+              inputmode="text"
+              autocomplete="off"
+              autocapitalize="off"
+              spellcheck="false"
+              maxlength="32"
+              placeholder="Mã kiểm thử..."
+              aria-label="Nhập mã kiểm thử"
+            />
+            <button id="btn-dev-confirm" class="secondary-cta dev-confirm-btn" type="button">XÁC NHẬN</button>
+          </div>
+          <div id="dev-code-feedback" class="dev-code-feedback" role="status" aria-live="polite" hidden></div>
+        </div>
+      </section>
+
+      <!-- Hộp thoại công cụ kiểm thử DEV (chỉ mở sau khi nhập mã hợp lệ) -->
+      <section
+        id="dev-modal"
+        class="overlay-screen overlay-screen--modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="dev-modal-title"
+        hidden
+      >
+        <div class="modal-card dev-card">
+          <button type="button" class="modal-close-btn" data-close-modal="true" aria-label="Đóng bảng DEV">×</button>
+          <div class="end-sub">KIỂM THỬ NHANH</div>
+          <h2 id="dev-modal-title" class="modal-title">CÔNG CỤ DEV</h2>
+          <div class="dev-actions-grid">
+            <button id="btn-dev-add-coins" class="secondary-cta pause-opt-btn" type="button">+100 xu</button>
+            <button id="btn-dev-jump-boss" class="secondary-cta pause-opt-btn" type="button">Nhảy thẳng tới Boss lượt 5</button>
+            <button id="btn-dev-heal" class="secondary-cta pause-opt-btn" type="button">Hồi đầy Máu &amp; Thể lực</button>
+            <button id="btn-dev-exit" class="secondary-cta pause-opt-btn dev-exit-btn" type="button">Tắt chế độ DEV</button>
           </div>
         </div>
       </section>
@@ -458,22 +823,23 @@
               <circle cx="12" cy="12" r="9.5" fill="#f5c956" stroke="#a66c14" stroke-width="1.8"></circle>
               <polygon points="12,7.2 15.2,12 12,16.8 8.8,12" fill="#a66c14"></polygon>
             </svg>
-            <span>+5 xu</span>
+            <span id="clear-reward-text">+5 xu</span>
           </div>
           <div class="end-actions">
             <button id="btn-clear-stats" class="secondary-cta" type="button">Chỉ số</button>
+            <button id="btn-clear-skills" class="secondary-cta" type="button">Skill</button>
             <button id="btn-next-stage" class="primary-cta primary-cta--sm" type="button">Sang Màn tiếp theo</button>
           </div>
         </div>
       </section>
 
-      <!-- Màn hình Thắng / Thua -->
+      <!-- Màn hình Thắng (Phá đảo Màn 25) / Thua -->
       <section id="screen-end" class="overlay-screen overlay-screen--end" aria-label="Kết quả trận đấu" hidden>
-        <div class="end-card">
+        <div class="end-card" id="end-card">
           <button type="button" class="modal-close-btn" data-close-modal="true" aria-label="Đóng màn kết quả">×</button>
           <div id="end-sub" class="end-sub">MÀN 1 · CỔNG ĐÁ TRẮNG</div>
           <h2 id="end-title" class="end-title">CHIẾN THẮNG</h2>
-          <div class="end-stats">
+          <div class="end-stats" id="end-stats-grid">
             <div class="stat-item">
               <span class="stat-label" id="stat-time-label">Thời gian hạ boss</span>
               <span class="stat-value tabular" id="stat-time">00:00</span>
@@ -482,13 +848,25 @@
               <span class="stat-label">Tổng sát thương</span>
               <span class="stat-value tabular" id="stat-damage">0</span>
             </div>
-            <div class="stat-item">
+            <div class="stat-item" id="stat-dodges-item">
               <span class="stat-label">Né hoàn hảo</span>
               <span class="stat-value tabular" id="stat-dodges">0</span>
             </div>
+            <div class="stat-item" id="stat-coins-item" hidden>
+              <span class="stat-label">Tổng xu</span>
+              <span class="stat-value tabular" id="stat-coins">0</span>
+            </div>
+            <div class="stat-item" id="stat-fruits-item" hidden>
+              <span class="stat-label">Trái đã mở</span>
+              <span class="stat-value tabular" id="stat-fruits">0/5</span>
+            </div>
           </div>
+          <p id="end-tribute" class="end-tribute" hidden>
+            Chúc mừng chiến binh đã vượt qua toàn bộ 25 màn Tàn Tích Hộ Thần! Trân trọng cảm ơn bạn đã đồng hành — và lời tri ân đặc biệt gửi tới nhà phát triển <strong>Thắng</strong> đã kiến tạo nên đấu trường này.
+          </p>
           <div class="end-actions">
             <button id="btn-end-stats" class="secondary-cta" type="button">Chỉ số</button>
+            <button id="btn-end-skills" class="secondary-cta" type="button">Skill</button>
             <button id="btn-retry" class="primary-cta primary-cta--sm" type="button" data-start="true">
               Chơi lại màn này
             </button>

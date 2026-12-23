@@ -2,21 +2,31 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
   ARENA,
-  BOSS,
   CAMERA,
   ENCOUNTER_FX,
+  FRUIT_BY_ID,
+  FRUITS,
   GRAPHICS,
   HOTBAR_SLOTS,
   JUICE,
   PLAYER,
   STAGES,
   STATS_CONFIG,
+  SWORDS,
+  SWORD_BY_ID,
+  activateDevMode,
+  computeFruitSkillDamage,
   computePlayerStats,
+  computeSwordComboDamage,
+  deactivateDevMode,
   detectDefaultGraphicsQuality,
+  getBossRewardCoins,
+  isDevModeActive,
   isTouchDevice,
   loadProgress,
   saveProgress,
   totalSpentStatPoints,
+  verifyDevAccessCode,
 } from './config.js';
 import { Player } from './player.js';
 import { Boss } from './boss.js';
@@ -27,22 +37,44 @@ const canvas = document.getElementById('game-canvas');
 const coinCountEl = document.getElementById('coin-count');
 const btnStats = document.getElementById('btn-stats');
 const statsBadgeDot = document.getElementById('stats-badge-dot');
+const btnSkills = document.getElementById('btn-skills');
+const skillsBadgeDot = document.getElementById('skills-badge-dot');
+const btnStages = document.getElementById('btn-stages');
 const btnGraphics = document.getElementById('btn-graphics');
 const btnAudio = document.getElementById('btn-audio');
 const btnPause = document.getElementById('btn-pause');
 const iconAudioOn = document.getElementById('icon-audio-on');
 const iconAudioOff = document.getElementById('icon-audio-off');
+
 const btnStart = document.getElementById('btn-start');
+const btnTitleStages = document.getElementById('btn-title-stages');
+const btnTitleSkills = document.getElementById('btn-title-skills');
+const btnTitleSettings = document.getElementById('btn-title-settings');
 const btnRetry = document.getElementById('btn-retry');
 const btnEndStats = document.getElementById('btn-end-stats');
+const btnEndSkills = document.getElementById('btn-end-skills');
+const btnOpenBrowser = document.getElementById('btn-open-browser');
+const browserTipPopover = document.getElementById('browser-tip-popover');
+const btnCloseBrowserTip = document.getElementById('btn-close-browser-tip');
+const btnCopyLink = document.getElementById('btn-copy-link');
+
 const screenTitle = document.getElementById('screen-title');
+const introOverlay = document.getElementById('intro-overlay');
 const screenEnd = document.getElementById('screen-end');
+const endCard = document.getElementById('end-card');
 const endSub = document.getElementById('end-sub');
 const endTitle = document.getElementById('end-title');
+const endStatsGrid = document.getElementById('end-stats-grid');
 const statTimeLabel = document.getElementById('stat-time-label');
 const statTime = document.getElementById('stat-time');
 const statDamage = document.getElementById('stat-damage');
+const statDodgesItem = document.getElementById('stat-dodges-item');
 const statDodges = document.getElementById('stat-dodges');
+const statCoinsItem = document.getElementById('stat-coins-item');
+const statCoins = document.getElementById('stat-coins');
+const statFruitsItem = document.getElementById('stat-fruits-item');
+const statFruits = document.getElementById('stat-fruits');
+const endTribute = document.getElementById('end-tribute');
 
 const statsModal = document.getElementById('stats-modal');
 const statsCoinsEl = document.getElementById('stats-coins');
@@ -50,21 +82,51 @@ const statsListEl = document.getElementById('stats-list');
 const btnStatsReset = document.getElementById('btn-stats-reset');
 const btnStatsClose = document.getElementById('btn-stats-close');
 
+const skillShopModal = document.getElementById('skill-shop-modal');
+const skillShopSubtitle = document.getElementById('skill-shop-subtitle');
+const tabShopFruits = document.getElementById('tab-shop-fruits');
+const tabShopSwords = document.getElementById('tab-shop-swords');
+const shopCoinsEl = document.getElementById('shop-coins');
+const skillShopListEl = document.getElementById('skill-shop-list');
+const btnShopClose = document.getElementById('btn-shop-close');
+
+const stageSelectModal = document.getElementById('stage-select-modal');
+const stageUnlockedPill = document.getElementById('stage-unlocked-pill');
+const stageSelectGrid = document.getElementById('stage-select-grid');
+const btnStagesClose = document.getElementById('btn-stages-close');
+
 const pauseModal = document.getElementById('pause-modal');
 const btnPauseGraphics = document.getElementById('btn-pause-graphics');
 const btnPauseAudio = document.getElementById('btn-pause-audio');
+const btnPauseSkills = document.getElementById('btn-pause-skills');
+const btnPauseStages = document.getElementById('btn-pause-stages');
 const btnPauseRestart = document.getElementById('btn-pause-restart');
 const btnPauseResume = document.getElementById('btn-pause-resume');
+const devCodeInput = document.getElementById('dev-code-input');
+const btnDevConfirm = document.getElementById('btn-dev-confirm');
+const devCodeFeedback = document.getElementById('dev-code-feedback');
+
+const btnDevMenu = document.getElementById('btn-dev-menu');
+const devModal = document.getElementById('dev-modal');
+const btnDevAddCoins = document.getElementById('btn-dev-add-coins');
+const btnDevJumpBoss = document.getElementById('btn-dev-jump-boss');
+const btnDevHeal = document.getElementById('btn-dev-heal');
+const btnDevExit = document.getElementById('btn-dev-exit');
 
 const hotbarButtons = Array.from(document.querySelectorAll('#hotbar-dock .hotbar-slot'));
-const hotbarSlotSkill = document.getElementById('hotbar-slot-skill');
-const hotbarSkillCdBg = document.getElementById('hotbar-skill-cd-bg');
-const hotbarSkillCdText = document.getElementById('hotbar-skill-cd-text');
+const hotbarSlotSword = document.getElementById('hotbar-slot-sword');
+const hotbarSwordIconWrap = document.getElementById('hotbar-sword-icon-wrap');
+const hotbarSwordLabel = document.getElementById('hotbar-sword-label');
+const hotbarSlotFruit = document.getElementById('hotbar-slot-fruit');
+const hotbarFruitIconWrap = document.getElementById('hotbar-fruit-icon-wrap');
+const hotbarFruitLabel = document.getElementById('hotbar-fruit-label');
 
 const stageClearModal = document.getElementById('stage-clear-modal');
 const clearStageSub = document.getElementById('clear-stage-sub');
 const clearTitle = document.getElementById('clear-title');
+const clearRewardText = document.getElementById('clear-reward-text');
 const btnClearStats = document.getElementById('btn-clear-stats');
+const btnClearSkills = document.getElementById('btn-clear-skills');
 const btnNextStage = document.getElementById('btn-next-stage');
 
 const bossHudEl = document.getElementById('boss-hud');
@@ -90,31 +152,45 @@ const damageLayerEl = document.getElementById('damage-layer');
 
 const deskSlotLock = document.getElementById('desk-slot-lock');
 const deskLockState = document.getElementById('desk-lock-state');
+const deskAttackTitle = document.getElementById('desk-attack-title');
 const deskSlotParry = document.getElementById('desk-slot-parry');
 const deskParryCdBg = document.getElementById('desk-parry-cd-bg');
 const deskParryTimer = document.getElementById('desk-parry-timer');
 const deskSlotDash = document.getElementById('desk-slot-dash');
-const deskSlotSkill = document.getElementById('desk-slot-skill');
 const deskDashCdBg = document.getElementById('desk-dash-cd-bg');
-const deskSkillCdBg = document.getElementById('desk-skill-cd-bg');
 const deskDashTimer = document.getElementById('desk-dash-timer');
-const deskSkillTimer = document.getElementById('desk-skill-timer');
+const deskSlotSkillZ = document.getElementById('desk-slot-skill-z');
+const deskSkillZCdBg = document.getElementById('desk-skill-z-cd-bg');
+const deskSkillZTitle = document.getElementById('desk-skill-z-title');
+const deskSkillZTimer = document.getElementById('desk-skill-z-timer');
+const deskSlotSkillX = document.getElementById('desk-slot-skill-x');
+const deskSkillXCdBg = document.getElementById('desk-skill-x-cd-bg');
+const deskSkillXTitle = document.getElementById('desk-skill-x-title');
+const deskSkillXTimer = document.getElementById('desk-skill-x-timer');
 const deskComboPips = Array.from(document.querySelectorAll('#desk-combo-pips .pip'));
 
-const touchLayer = document.getElementById('touch-layer');
 const cameraSwipeZone = document.getElementById('camera-swipe-zone');
 const joystickZone = document.getElementById('joystick-zone');
 const joystickBase = document.getElementById('joystick-base');
 const joystickKnob = document.getElementById('joystick-knob');
 const btnLock = document.getElementById('btn-lock');
 const btnAttack = document.getElementById('btn-attack');
+const touchAttackIcon = document.getElementById('touch-attack-icon');
+const touchAttackLabel = document.getElementById('touch-attack-label');
 const btnParry = document.getElementById('btn-parry');
 const btnDash = document.getElementById('btn-dash');
-const btnSkill = document.getElementById('btn-skill');
+const btnSkillZ = document.getElementById('btn-skill-z');
+const btnSkillX = document.getElementById('btn-skill-x');
+const skillZRingFg = document.getElementById('skill-z-ring-fg');
+const skillXRingFg = document.getElementById('skill-x-ring-fg');
+const touchSkillZIcon = document.getElementById('touch-skill-z-icon');
+const touchSkillXIcon = document.getElementById('touch-skill-x-icon');
+const touchSkillZLabel = document.getElementById('touch-skill-z-label');
+const touchSkillXLabel = document.getElementById('touch-skill-x-label');
+const touchSkillZTimer = document.getElementById('touch-skill-z-timer');
+const touchSkillXTimer = document.getElementById('touch-skill-x-timer');
 const parryRingFg = document.getElementById('parry-ring-fg');
 const dashRingFg = document.getElementById('dash-ring-fg');
-const skillRingFg = document.getElementById('skill-ring-fg');
-const touchSkillTimer = document.getElementById('touch-skill-timer');
 const touchComboPips = Array.from(document.querySelectorAll('#touch-combo-pips .pip'));
 const RING_CIRCUMFERENCE = 2 * Math.PI * 29;
 
@@ -125,7 +201,88 @@ if (touchMode) {
 
 bossNameEl.textContent = STAGES[0].bossName;
 
-// ===== Khởi tạo 1 WebGL context duy nhất (tránh probe context gây lỗi trên GPU/driver cũ) =====
+// ===== Icon SVG 2 tông nét dày đồng bộ =====
+const WEAPON_SVG = {
+  sword: `<svg class="btn-icon btn-icon--lg svg-2tone" viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon class="svg-fill-tone" points="19,3 21,5 9.5,16.5 7.5,14.5"></polygon><path d="M14.5 17.5L3 6V3h3l11.5 11.5"></path><path d="M7 15l12-12 2 2-12 12"></path><path d="M5 13l6 6"></path><path d="M4 20l3-3"></path></svg>`,
+  brawler: `<svg class="btn-icon btn-icon--lg svg-2tone" viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path class="svg-fill-tone" d="M6 12.5V8a1.6 1.6 0 0 1 3 0v3V6.8a1.6 1.6 0 0 1 3 0V11V7.2a1.6 1.6 0 0 1 3 0V11V8.6a1.5 1.5 0 0 1 3 0v5.2a5.5 5.5 0 0 1-5.5 5.5H10a4 4 0 0 1-4-4v-2.8z"></path><path d="M6 12.5V8a1.6 1.6 0 0 1 3 0v3.5"></path><path d="M9 11V6.8a1.6 1.6 0 0 1 3 0V11"></path><path d="M12 11V7.2a1.6 1.6 0 0 1 3 0V11.5"></path><path d="M15 11.5V8.6a1.5 1.5 0 0 1 3 0v5.2a5.5 5.5 0 0 1-5.5 5.5H10a4 4 0 0 1-4-4v-2.8"></path></svg>`,
+};
+
+const EMPTY_FRUIT_SVG = `<svg class="hotbar-icon svg-2tone" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path class="svg-fill-tone" d="M12 5a6.5 6.5 0 0 1 6.5 6.5c0 4-3 7.5-6.5 7.5s-6.5-3.5-6.5-7.5A6.5 6.5 0 0 1 12 5z"></path><path d="M12 5c0-1.8 1.4-2.8 3-2.8"></path><path d="M12 5a6.5 6.5 0 0 1 6.5 6.5c0 4-3 7.5-6.5 7.5s-6.5-3.5-6.5-7.5A6.5 6.5 0 0 1 12 5z"></path><path d="M9.5 11.5l2.5 2.5 2.5-2.5"></path></svg>`;
+
+function getFruitSvg(fruitId, size = 22) {
+  const w = size;
+  const cls = 'svg-2tone';
+  switch (fruitId) {
+    case 'rubber':
+      return `<svg class="${cls}" viewBox="0 0 24 24" width="${w}" height="${w}" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle class="svg-fill-tone" cx="12" cy="12" r="8"></circle><path d="M8 14c0-3 2-5 5-5 2.2 0 3.5 1.3 3.5 3 0 2-1.8 3.2-3.8 3.2-1.5 0-2.7-.8-2.7-2.2"></path><path d="M5 17l3-3"></path></svg>`;
+    case 'lightning':
+      return `<svg class="${cls}" viewBox="0 0 24 24" width="${w}" height="${w}" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon class="svg-fill-tone" points="13,2 4,14 11,14 10,22 20,10 13,10"></polygon><polygon points="13,2 4,14 11,14 10,22 20,10 13,10"></polygon></svg>`;
+    case 'flame':
+      return `<svg class="${cls}" viewBox="0 0 24 24" width="${w}" height="${w}" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path class="svg-fill-tone" d="M12 2c2.8 3.4 6 6.2 6 10.5a6 6 0 1 1-12 0c0-2.4 1-4.5 2.5-6.2.2 1.6 1 2.7 2.2 3.2C10.5 6.8 11 4.2 12 2z"></path><path d="M12 2c2.8 3.4 6 6.2 6 10.5a6 6 0 1 1-12 0c0-2.4 1-4.5 2.5-6.2.2 1.6 1 2.7 2.2 3.2C10.5 6.8 11 4.2 12 2z"></path><path d="M12 18.5a2.4 2.4 0 0 0 2.4-2.4c0-1.3-.9-2.2-2.4-3.3-1.5 1.1-2.4 2-2.4 3.3a2.4 2.4 0 0 0 2.4 2.4z"></path></svg>`;
+    case 'ice':
+      return `<svg class="${cls}" viewBox="0 0 24 24" width="${w}" height="${w}" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon class="svg-fill-tone" points="12,3 15.5,8.5 21,12 15.5,15.5 12,21 8.5,15.5 3,12 8.5,8.5"></polygon><line x1="12" y1="2.5" x2="12" y2="21.5"></line><line x1="3.5" y1="7.5" x2="20.5" y2="16.5"></line><line x1="20.5" y1="7.5" x2="3.5" y2="16.5"></line></svg>`;
+    case 'dragon':
+      return `<svg class="${cls}" viewBox="0 0 24 24" width="${w}" height="${w}" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path class="svg-fill-tone" d="M4 17c2-6 5-10 9-12l-1 4 4-2c-1 4 1 7 4 9-3 2-6 3-10 3-3 0-5-.8-6-2z"></path><path d="M4 17c2-6 5-10 9-12l-1 4 4-2c-1 4 1 7 4 9-3 2-6 3-10 3-3 0-5-.8-6-2z"></path><circle cx="12.5" cy="12.5" r="1.4" fill="currentColor" stroke="none"></circle></svg>`;
+    default:
+      return EMPTY_FRUIT_SVG;
+  }
+}
+
+function getFruitSkillSvg(fruitId, key) {
+  if (key === 'z') return getFruitSvg(fruitId, 20);
+  // Chiêu X mang hình vòng bùng nổ / thiên giáng
+  return `<svg class="svg-2tone" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle class="svg-fill-tone" cx="12" cy="12" r="7.5"></circle><polygon points="12,3 14.4,9.6 21,12 14.4,14.4 12,21 9.6,14.4 3,12 9.6,9.6"></polygon></svg>`;
+}
+
+function mountFruitIconImg(container, fruitId, fallbackSize = 26, imgBoxClass = '') {
+  const fruit = FRUIT_BY_ID[fruitId];
+  if (!fruit || !fruit.icon) {
+    if (imgBoxClass) container.classList.remove(imgBoxClass);
+    container.innerHTML = getFruitSvg(fruitId, fallbackSize);
+    return;
+  }
+  if (imgBoxClass) container.classList.add(imgBoxClass);
+  container.innerHTML = '';
+  const img = document.createElement('img');
+  img.className = 'fruit-icon-img';
+  img.src = fruit.icon;
+  img.alt = fruit.fullName;
+  img.decoding = 'async';
+  img.draggable = false;
+  img.addEventListener(
+    'error',
+    () => {
+      if (imgBoxClass) container.classList.remove(imgBoxClass);
+      container.innerHTML = getFruitSvg(fruitId, fallbackSize);
+    },
+    { once: true },
+  );
+  container.appendChild(img);
+}
+
+function getSwordSvg(swordId, size = 22) {
+  const w = size;
+  const cls = 'svg-2tone';
+  switch (swordId) {
+    case 'wado':
+      // Katana mảnh trắng thanh thoát, tsuba tròn đơn giản
+      return `<svg class="${cls}" viewBox="0 0 24 24" width="${w}" height="${w}" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path class="svg-fill-tone" d="M20 3.5c-3 1.2-7.4 4.8-12.2 9.6l1.7 1.7C14.4 10 18.2 6.2 20 3.5z"></path><path d="M20 3.5c-3 1.2-7.4 4.8-12.2 9.6l1.7 1.7C14.4 10 18.2 6.2 20 3.5z"></path><circle cx="7.4" cy="15.2" r="2.1"></circle><path d="M3.8 19.6l2.4-2.8"></path></svg>`;
+    case 'sandai':
+      // Katana nguyền rủa với tsuba chữ thập sắc nhọn
+      return `<svg class="${cls}" viewBox="0 0 24 24" width="${w}" height="${w}" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path class="svg-fill-tone" d="M20.5 3c-3.5 1-8.2 4.8-13 9.8l2 2c5-4.8 9.2-9 11-11.8z"></path><path d="M20.5 3c-3.5 1-8.2 4.8-13 9.8l2 2c5-4.8 9.2-9 11-11.8z"></path><path d="M5.5 11.8l5.8 5.8"></path><path d="M10.8 12.2l-5.2 5.2"></path><path d="M3.5 20.5l3-3"></path></svg>`;
+    case 'shusui':
+      // Hắc kiếm lưỡi rộng với đường sóng trăng khuyết
+      return `<svg class="${cls}" viewBox="0 0 24 24" width="${w}" height="${w}" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path class="svg-fill-tone" d="M21 3c-4 1-9.2 4.6-14 9.6l2.4 2.4c5-4.8 9.4-8.8 11.6-12z"></path><path d="M21 3c-4 1-9.2 4.6-14 9.6l2.4 2.4c5-4.8 9.4-8.8 11.6-12z"></path><path d="M11 11.2c1.2-.2 2.2-1 2.8-2"></path><polygon points="6.2,13.6 9.6,17 7.6,17.8 5.4,15.6"></polygon><path d="M3.5 20.5l2.7-2.7"></path></svg>`;
+    case 'enma':
+      // Thần kiếm Diêm Vương với tsuba cánh hoa & tia sấm tím
+      return `<svg class="${cls}" viewBox="0 0 24 24" width="${w}" height="${w}" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path class="svg-fill-tone" d="M20.8 3c-3.8 1.1-8.8 4.9-13.5 9.8l2.2 2.2c5-4.8 9.2-8.8 11.3-12z"></path><path d="M20.8 3c-3.8 1.1-8.8 4.9-13.5 9.8l2.2 2.2c5-4.8 9.2-8.8 11.3-12z"></path><path d="M5.2 12.2c1.4 0 2.6.8 3.2 2 .8.4 1.6 1.2 2 2.4"></path><path d="M14.5 3.5l-1.5 2.5h2.2l-1.4 2.4"></path><path d="M3.4 20.6l3.2-3.2"></path></svg>`;
+    default:
+      // Kiếm Cổ Ngữ mặc định
+      return `<svg class="${cls}" viewBox="0 0 24 24" width="${w}" height="${w}" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon class="svg-fill-tone" points="19,3 21,5 9.5,16.5 7.5,14.5"></polygon><path d="M14.5 17.5L3 6V3h3l11.5 11.5"></path><path d="M7 15l12-12 2 2-12 12"></path><path d="M5 13l6 6"></path><path d="M4 20l3-3"></path></svg>`;
+  }
+}
+
+// ===== Khởi tạo 1 WebGL context duy nhất =====
 function acquireWebGLContext(targetCanvas) {
   const attempts = [
     ['webgl2', { alpha: false, depth: true, stencil: false, antialias: true, powerPreference: 'default', failIfMajorPerformanceCaveat: false }],
@@ -174,10 +331,9 @@ const acquiredGl = acquireWebGLContext(canvas);
 if (!acquiredGl) {
   showWebGLUnavailable();
 }
-
 const isSoftwareGl = detectSoftwareRenderer(acquiredGl.ctx);
 
-// ===== Khởi tạo Renderer & Scene =====
+// ===== Renderer & Scene =====
 const renderer = new THREE.WebGLRenderer({
   canvas,
   context: acquiredGl.ctx,
@@ -217,7 +373,6 @@ scene.fog = fog;
 
 const camera = new THREE.PerspectiveCamera(CAMERA.fovNormal, window.innerWidth / window.innerHeight, 0.25, 220);
 
-// Môi trường phản xạ vòm trời trưa nướng 1 lần duy nhất khi bật mức đồ họa Cao (giải phóng scene tạm ngay)
 let bakedHighEnvMap = null;
 function getHighEnvMap() {
   if (bakedHighEnvMap) return bakedHighEnvMap;
@@ -225,12 +380,8 @@ function getHighEnvMap() {
     const pmrem = new THREE.PMREMGenerator(renderer);
     const envScene = new THREE.Scene();
     const domeGeo = new THREE.SphereGeometry(20, 16, 12);
-    const domeMat = new THREE.MeshBasicMaterial({
-      color: 0x6ea6dc,
-      side: THREE.BackSide,
-    });
-    const dome = new THREE.Mesh(domeGeo, domeMat);
-    envScene.add(dome);
+    const domeMat = new THREE.MeshBasicMaterial({ color: 0x6ea6dc, side: THREE.BackSide });
+    envScene.add(new THREE.Mesh(domeGeo, domeMat));
 
     const horizonGeo = new THREE.CylinderGeometry(18, 18, 8, 16, 1, true);
     const horizonMat = new THREE.MeshBasicMaterial({ color: 0xdbe9f6, side: THREE.BackSide });
@@ -267,7 +418,7 @@ function getHighEnvMap() {
   return bakedHighEnvMap;
 }
 
-// ===== Ánh sáng ban ngày giữa trưa trong trẻo (cân bằng cùng IBL tĩnh để đá xám không bị cháy sáng) =====
+// ===== Ánh sáng nắng trưa trong trẻo (giữ nguyên cho mọi màn) =====
 const hemiLight = new THREE.HemisphereLight(0xb5d9ff, 0x3b4452, 0.62);
 hemiLight.position.set(0, 42, 0);
 scene.add(hemiLight);
@@ -291,213 +442,6 @@ rimLight.position.set(-18, 16, -16);
 rimLight.castShadow = false;
 scene.add(rimLight);
 
-// ===== Texture đá cổ xám mát thủ tục (512x512 PBR cho Cao, 256x256 gọn nhẹ cho Thấp) =====
-function createArenaTextures(size, buildPbrMaps) {
-  const colorCanvas = document.createElement('canvas');
-  colorCanvas.width = size;
-  colorCanvas.height = size;
-  const ctx = colorCanvas.getContext('2d');
-
-  let bCtx = null;
-  let rCtx = null;
-  let mCtx = null;
-  let bumpCanvas = null;
-  let roughCanvas = null;
-  let metalCanvas = null;
-
-  if (buildPbrMaps) {
-    bumpCanvas = document.createElement('canvas');
-    bumpCanvas.width = size;
-    bumpCanvas.height = size;
-    bCtx = bumpCanvas.getContext('2d');
-    bCtx.fillStyle = '#808080';
-    bCtx.fillRect(0, 0, size, size);
-
-    roughCanvas = document.createElement('canvas');
-    roughCanvas.width = size;
-    roughCanvas.height = size;
-    rCtx = roughCanvas.getContext('2d');
-    rCtx.fillStyle = '#d7d7d7'; // đá nhám ~0.84
-    rCtx.fillRect(0, 0, size, size);
-
-    metalCanvas = document.createElement('canvas');
-    metalCanvas.width = size;
-    metalCanvas.height = size;
-    mCtx = metalCanvas.getContext('2d');
-    mCtx.fillStyle = '#101010'; // đá gần như không kim loại ~0.06
-    mCtx.fillRect(0, 0, size, size);
-  }
-
-  const s = size / 512;
-  const cx = size / 2;
-  const cy = size / 2;
-
-  // Nền đá xám lạnh sắc độ trung tính đậm vừa phải để giữ chi tiết vân đá dưới nắng trưa
-  ctx.fillStyle = '#6c7684';
-  ctx.fillRect(0, 0, size, size);
-
-  // Mảng đá biến sắc tinh tế theo từng ô vòng đồng tâm
-  const bandRadii = [248, 224, 178, 128, 78, 36];
-  for (let i = 0; i < bandRadii.length - 1; i++) {
-    const outerR = bandRadii[i] * s;
-    const innerR = bandRadii[i + 1] * s;
-    ctx.beginPath();
-    ctx.arc(cx, cy, outerR, 0, Math.PI * 2);
-    ctx.arc(cx, cy, innerR, 0, Math.PI * 2, true);
-    ctx.fillStyle = i % 2 === 0 ? 'rgba(90, 99, 114, 0.42)' : 'rgba(128, 138, 152, 0.28)';
-    ctx.fill();
-  }
-
-  // Nhiễu hạt đá mịn tự nhiên
-  const specks = buildPbrMaps ? 4200 : 1200;
-  let seed = 1337;
-  const rand = () => {
-    seed = (seed * 16807) % 2147483647;
-    return (seed - 1) / 2147483646;
-  };
-  for (let i = 0; i < specks; i++) {
-    const x = rand() * size;
-    const y = rand() * size;
-    const w = (1.2 + rand() * 4.2) * s;
-    const v = 86 + Math.floor(rand() * 52);
-    ctx.fillStyle = `rgba(${v - 4}, ${v + 1}, ${v + 9}, 0.28)`;
-    ctx.fillRect(x, y, w, w);
-
-    if (bCtx) {
-      const bv = 96 + Math.floor(rand() * 68);
-      bCtx.fillStyle = `rgba(${bv}, ${bv}, ${bv}, 0.36)`;
-      bCtx.fillRect(x, y, w, w);
-    }
-    if (rCtx && i % 3 === 0) {
-      const rv = 192 + Math.floor(rand() * 48);
-      rCtx.fillStyle = `rgba(${rv}, ${rv}, ${rv}, 0.3)`;
-      rCtx.fillRect(x, y, w * 1.4, w * 1.4);
-    }
-  }
-
-  // Các vòng tròn đồng tâm khắc đá + khảm đồng/bạc bóng loáng
-  for (let i = 0; i < bandRadii.length; i++) {
-    const r = bandRadii[i] * s;
-    const isInlay = i === 1 || i === 3;
-    ctx.beginPath();
-    ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    ctx.strokeStyle = isInlay ? 'rgba(218, 178, 92, 0.88)' : 'rgba(62, 70, 82, 0.68)';
-    ctx.lineWidth = (i === 0 ? 6 : isInlay ? 4.2 : 2.6) * s;
-    ctx.stroke();
-
-    if (bCtx) {
-      bCtx.beginPath();
-      bCtx.arc(cx, cy, r, 0, Math.PI * 2);
-      bCtx.strokeStyle = isInlay ? '#b0b0b0' : '#323232';
-      bCtx.lineWidth = (isInlay ? 4.5 : 3.2) * s;
-      bCtx.stroke();
-    }
-    if (isInlay && rCtx && mCtx) {
-      rCtx.beginPath();
-      rCtx.arc(cx, cy, r, 0, Math.PI * 2);
-      rCtx.strokeStyle = '#383838'; // đồng/bạc bóng mượt ~0.22
-      rCtx.lineWidth = 5 * s;
-      rCtx.stroke();
-
-      mCtx.beginPath();
-      mCtx.arc(cx, cy, r, 0, Math.PI * 2);
-      mCtx.strokeStyle = '#d8d8d8'; // kim loại cao ~0.85
-      mCtx.lineWidth = 5 * s;
-      mCtx.stroke();
-    }
-  }
-
-  // Đường mạch gạch hướng tâm
-  const spokes = 16;
-  for (let i = 0; i < spokes; i++) {
-    const ang = (i / spokes) * Math.PI * 2;
-    const x1 = cx + Math.cos(ang) * 36 * s;
-    const y1 = cy + Math.sin(ang) * 36 * s;
-    const x2 = cx + Math.cos(ang) * 248 * s;
-    const y2 = cy + Math.sin(ang) * 248 * s;
-    ctx.beginPath();
-    ctx.moveTo(x1, y1);
-    ctx.lineTo(x2, y2);
-    ctx.strokeStyle = i % 4 === 0 ? 'rgba(202, 212, 224, 0.56)' : 'rgba(60, 68, 80, 0.58)';
-    ctx.lineWidth = (i % 4 === 0 ? 3.2 : 2.1) * s;
-    ctx.stroke();
-
-    if (bCtx) {
-      bCtx.beginPath();
-      bCtx.moveTo(x1, y1);
-      bCtx.lineTo(x2, y2);
-      bCtx.strokeStyle = '#383838';
-      bCtx.lineWidth = 2.6 * s;
-      bCtx.stroke();
-    }
-    if (i % 4 === 0 && rCtx && mCtx) {
-      rCtx.beginPath();
-      rCtx.moveTo(x1, y1);
-      rCtx.lineTo(x2, y2);
-      rCtx.strokeStyle = '#4a4a4a';
-      rCtx.lineWidth = 3.4 * s;
-      rCtx.stroke();
-
-      mCtx.beginPath();
-      mCtx.moveTo(x1, y1);
-      mCtx.lineTo(x2, y2);
-      mCtx.strokeStyle = '#c8c8c8';
-      mCtx.lineWidth = 3.4 * s;
-      mCtx.stroke();
-    }
-  }
-
-  // Chữ cổ ngữ khảm đồng/bạc quanh vòng giữa
-  const drawRunes = (c, stroke, width) => {
-    c.save();
-    c.translate(cx, cy);
-    c.strokeStyle = stroke;
-    c.lineWidth = width * s;
-    const runes = 24;
-    for (let i = 0; i < runes; i++) {
-      c.save();
-      c.rotate((i / runes) * Math.PI * 2);
-      c.beginPath();
-      c.moveTo(0, -161 * s);
-      c.lineTo(0, -143 * s);
-      if (i % 2 === 0) {
-        c.moveTo(-6 * s, -154 * s);
-        c.lineTo(6 * s, -150 * s);
-      } else {
-        c.moveTo(-5.5 * s, -146 * s);
-        c.lineTo(0, -159 * s);
-        c.lineTo(5.5 * s, -146 * s);
-      }
-      c.stroke();
-      c.restore();
-    }
-    c.restore();
-  };
-  drawRunes(ctx, 'rgba(222, 184, 96, 0.72)', 2.4);
-  if (rCtx && mCtx) {
-    drawRunes(rCtx, '#3c3c3c', 3.0);
-    drawRunes(mCtx, '#d6d6d6', 3.0);
-  }
-
-  const maxAniso = Math.min(4, renderer.capabilities.getMaxAnisotropy());
-  const colorTex = new THREE.CanvasTexture(colorCanvas);
-  colorTex.colorSpace = THREE.SRGBColorSpace;
-  colorTex.anisotropy = buildPbrMaps ? maxAniso : 1;
-
-  if (!buildPbrMaps) {
-    return { colorTex, bumpTex: null, roughnessTex: null, metalnessTex: null };
-  }
-
-  const bumpTex = new THREE.CanvasTexture(bumpCanvas);
-  bumpTex.anisotropy = maxAniso;
-  const roughnessTex = new THREE.CanvasTexture(roughCanvas);
-  roughnessTex.anisotropy = maxAniso;
-  const metalnessTex = new THREE.CanvasTexture(metalCanvas);
-  metalnessTex.anisotropy = maxAniso;
-
-  return { colorTex, bumpTex, roughnessTex, metalnessTex };
-}
-
 function createRadialGlowTexture(size, stops) {
   const c = document.createElement('canvas');
   c.width = size;
@@ -512,27 +456,13 @@ function createRadialGlowTexture(size, stops) {
   return tex;
 }
 
-// ===== Dựng bầu trời ban ngày giữa trưa & Đấu trường đá xám cổ =====
-const arenaMaterialEntries = [];
-const floatingRocks = [];
-const pillars = [];
+// ===== Bầu trời nắng trưa & Tia nắng =====
 const sunbeams = [];
-let rimGlowMat = null;
 let skyUniforms = null;
 let sunFlareGroup = null;
-let distantRuinsMesh = null;
 let dustPoints = null;
 let dustVelocities = null;
 let skyStormBlend = 0;
-
-function regArenaMat(stdOpts, lambertOpts) {
-  const entry = {
-    std: new THREE.MeshStandardMaterial(stdOpts),
-    low: new THREE.MeshLambertMaterial(lambertOpts),
-  };
-  arenaMaterialEntries.push(entry);
-  return entry;
-}
 
 function buildSkyDome() {
   const skyGeo = new THREE.SphereGeometry(142, 28, 18);
@@ -583,7 +513,6 @@ function buildSkyDome() {
           col = mix(horizonColor, bottomColor, smoothstep(0.0, -0.35, h));
         }
 
-        // Dải mây mỏng trôi nhẹ trên nền trời xanh trưa
         if (h > 0.03) {
           vec2 cuv = dir.xz / (h + 0.28);
           float drift = uTime * 0.015;
@@ -593,7 +522,6 @@ function buildSkyDome() {
           col = mix(col, cloudColor, cloudMask * mix(0.34, 0.48, uStorm));
         }
 
-        // Hào quang mặt trời giữa trưa trắng-vàng nhạt dịu mắt
         float sunAmt = max(dot(dir, sunDir), 0.0);
         float sunFade = mix(1.0, 0.42, uStorm);
         col += vec3(1.0, 0.97, 0.88) * pow(sunAmt, 16.0) * 0.26 * sunFade;
@@ -608,7 +536,6 @@ function buildSkyDome() {
 function buildSunAndAtmosphere() {
   sunFlareGroup = new THREE.Group();
 
-  // Đĩa nắng trưa trắng-vàng mềm mại
   const sunTex = createRadialGlowTexture(128, [
     [0.0, 'rgba(255, 253, 244, 1.0)'],
     [0.24, 'rgba(255, 248, 224, 0.82)'],
@@ -627,7 +554,6 @@ function buildSunAndAtmosphere() {
   sunSprite.scale.set(28, 28, 1);
   sunFlareGroup.add(sunSprite);
 
-  // 2 vòng quầng tán xạ mỏng tinh tế (lens flare nhẹ)
   const flareRingTex = createRadialGlowTexture(128, [
     [0.0, 'rgba(255, 250, 232, 0.0)'],
     [0.64, 'rgba(255, 250, 232, 0.1)'],
@@ -658,10 +584,8 @@ function buildSunAndAtmosphere() {
   flare2.position.copy(SUN_DIR).multiplyScalar(50);
   flare2.scale.set(9, 9, 1);
   sunFlareGroup.add(flare2);
-
   scene.add(sunFlareGroup);
 
-  // 4 luồng nắng xiên trắng-vàng có alpha mờ dần 2 đầu (không bị cắt cạnh cứng)
   const beamCanvas = document.createElement('canvas');
   beamCanvas.width = 128;
   beamCanvas.height = 128;
@@ -715,7 +639,6 @@ function buildSunAndAtmosphere() {
     sunbeams.push(beam);
   }
 
-  // 1 hệ thống hạt bụi sáng tinh tế lơ lửng trong nắng trưa (chỉ hiển thị ở mức Cao)
   const count = 64;
   const positions = new Float32Array(count * 3);
   dustVelocities = new Float32Array(count * 3);
@@ -749,55 +672,363 @@ function buildSunAndAtmosphere() {
   scene.add(dustPoints);
 }
 
-function buildArena() {
-  const highTex = createArenaTextures(GRAPHICS.HIGH.textureSize, true);
-  const lowTex = createArenaTextures(GRAPHICS.LOW.textureSize, false);
+// ===== Quản lý 1 đấu trường duy nhất trong bộ nhớ & chuyển map theo mốc 5/10/15/20/25 =====
+const arenaGroup = new THREE.Group();
+scene.add(arenaGroup);
+
+const arenaMaterialEntries = [];
+const arenaDisposables = { geometries: [], materials: [], textures: [] };
+const floatingRocks = [];
+const pillars = [];
+let rimGlowMat = null;
+let distantRuinsMesh = null;
+let currentArenaThemeId = null;
+
+function trackArenaGeo(geo) {
+  arenaDisposables.geometries.push(geo);
+  return geo;
+}
+
+function trackArenaTex(tex) {
+  if (tex) arenaDisposables.textures.push(tex);
+  return tex;
+}
+
+function regArenaMat(stdOpts, lambertOpts) {
+  const entry = {
+    std: new THREE.MeshStandardMaterial(stdOpts),
+    low: new THREE.MeshLambertMaterial(lambertOpts),
+  };
+  arenaMaterialEntries.push(entry);
+  arenaDisposables.materials.push(entry.std, entry.low);
+  return entry;
+}
+
+function disposeCurrentArena() {
+  while (arenaGroup.children.length > 0) {
+    arenaGroup.remove(arenaGroup.children[0]);
+  }
+  for (const g of arenaDisposables.geometries) g.dispose();
+  for (const m of arenaDisposables.materials) m.dispose();
+  for (const t of arenaDisposables.textures) t.dispose();
+  arenaDisposables.geometries.length = 0;
+  arenaDisposables.materials.length = 0;
+  arenaDisposables.textures.length = 0;
+  arenaMaterialEntries.length = 0;
+  floatingRocks.length = 0;
+  pillars.length = 0;
+  rimGlowMat = null;
+  distantRuinsMesh = null;
+}
+
+function createArenaTextures(size, buildPbrMaps, themeId) {
+  const colorCanvas = document.createElement('canvas');
+  colorCanvas.width = size;
+  colorCanvas.height = size;
+  const ctx = colorCanvas.getContext('2d');
+
+  let bCtx = null;
+  let rCtx = null;
+  let mCtx = null;
+  let bumpCanvas = null;
+  let roughCanvas = null;
+  let metalCanvas = null;
+
+  const paletteMap = {
+    default: { bg: '#6c7684', bandA: 'rgba(90,99,114,0.42)', bandB: 'rgba(128,138,152,0.28)', inlay: 'rgba(218,178,92,0.88)', seam: 'rgba(62,70,82,0.68)', roughBase: '#d7d7d7', metalBase: '#101010', inlayRough: '#383838', inlayMetal: '#d8d8d8' },
+    stage5: { bg: '#8f8675', bandA: 'rgba(122,113,96,0.42)', bandB: 'rgba(156,148,128,0.28)', inlay: 'rgba(196,158,72,0.84)', seam: 'rgba(72,68,54,0.72)', roughBase: '#dcdcdc', metalBase: '#0d0d0d', inlayRough: '#545454', inlayMetal: '#b0b0b0' },
+    stage10: { bg: '#507294', bandA: 'rgba(64,100,136,0.44)', bandB: 'rgba(116,162,202,0.3)', inlay: 'rgba(186,230,253,0.9)', seam: 'rgba(34,58,86,0.65)', roughBase: '#2d2d2d', metalBase: '#3c3c3c', inlayRough: '#181818', inlayMetal: '#e6e6e6' },
+    stage15: { bg: '#262c36', bandA: 'rgba(32,37,46,0.52)', bandB: 'rgba(52,60,74,0.36)', inlay: 'rgba(245,184,58,0.94)', seam: 'rgba(14,17,24,0.78)', roughBase: '#b8b8b8', metalBase: '#181818', inlayRough: '#2a2a2a', inlayMetal: '#eaeaea' },
+    stage20: { bg: '#d8e0eb', bandA: 'rgba(198,210,226,0.48)', bandB: 'rgba(238,244,252,0.36)', inlay: 'rgba(108,162,218,0.88)', seam: 'rgba(130,146,168,0.6)', roughBase: '#585858', metalBase: '#222222', inlayRough: '#222222', inlayMetal: '#e2e2e2' },
+    stage25: { bg: '#eadfc9', bandA: 'rgba(220,204,174,0.45)', bandB: 'rgba(250,242,224,0.38)', inlay: 'rgba(234,174,48,0.96)', seam: 'rgba(148,124,84,0.58)', roughBase: '#646464', metalBase: '#1f1f1f', inlayRough: '#202020', inlayMetal: '#f0f0f0' },
+  };
+  const pal = paletteMap[themeId] || paletteMap.default;
+
+  if (buildPbrMaps) {
+    bumpCanvas = document.createElement('canvas');
+    bumpCanvas.width = size;
+    bumpCanvas.height = size;
+    bCtx = bumpCanvas.getContext('2d');
+    bCtx.fillStyle = '#808080';
+    bCtx.fillRect(0, 0, size, size);
+
+    roughCanvas = document.createElement('canvas');
+    roughCanvas.width = size;
+    roughCanvas.height = size;
+    rCtx = roughCanvas.getContext('2d');
+    rCtx.fillStyle = pal.roughBase;
+    rCtx.fillRect(0, 0, size, size);
+
+    metalCanvas = document.createElement('canvas');
+    metalCanvas.width = size;
+    metalCanvas.height = size;
+    mCtx = metalCanvas.getContext('2d');
+    mCtx.fillStyle = pal.metalBase;
+    mCtx.fillRect(0, 0, size, size);
+  }
+
+  const s = size / 512;
+  const cx = size / 2;
+  const cy = size / 2;
+
+  ctx.fillStyle = pal.bg;
+  ctx.fillRect(0, 0, size, size);
+
+  const bandRadii = [248, 224, 178, 128, 78, 36];
+  for (let i = 0; i < bandRadii.length - 1; i++) {
+    const outerR = bandRadii[i] * s;
+    const innerR = bandRadii[i + 1] * s;
+    ctx.beginPath();
+    ctx.arc(cx, cy, outerR, 0, Math.PI * 2);
+    ctx.arc(cx, cy, innerR, 0, Math.PI * 2, true);
+    ctx.fillStyle = i % 2 === 0 ? pal.bandA : pal.bandB;
+    ctx.fill();
+  }
+
+  const specks = buildPbrMaps ? 3800 : 1100;
+  let seed = 1337 + themeId.length * 97;
+  const rand = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+  for (let i = 0; i < specks; i++) {
+    const x = rand() * size;
+    const y = rand() * size;
+    const w = (1.2 + rand() * 4.0) * s;
+    if (themeId === 'stage5' && Math.hypot(x - cx, y - cy) > 155 * s && rand() > 0.72) {
+      ctx.fillStyle = `rgba(${78 + Math.floor(rand() * 24)}, ${106 + Math.floor(rand() * 28)}, 54, 0.34)`;
+    } else if (themeId === 'stage20' || themeId === 'stage25') {
+      const v = 195 + Math.floor(rand() * 48);
+      ctx.fillStyle = `rgba(${v}, ${v - 4}, ${themeId === 'stage25' ? v - 18 : v + 6}, 0.25)`;
+    } else if (themeId === 'stage15') {
+      const v = 26 + Math.floor(rand() * 34);
+      ctx.fillStyle = `rgba(${v}, ${v + 4}, ${v + 12}, 0.32)`;
+    } else {
+      const v = 84 + Math.floor(rand() * 52);
+      ctx.fillStyle = `rgba(${v - 4}, ${v + 1}, ${v + 9}, 0.26)`;
+    }
+    ctx.fillRect(x, y, w, w);
+
+    if (bCtx) {
+      const bv = 96 + Math.floor(rand() * 68);
+      bCtx.fillStyle = `rgba(${bv}, ${bv}, ${bv}, 0.32)`;
+      bCtx.fillRect(x, y, w, w);
+    }
+  }
+
+  for (let i = 0; i < bandRadii.length; i++) {
+    const r = bandRadii[i] * s;
+    const isInlay = i === 1 || i === 3;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.strokeStyle = isInlay ? pal.inlay : pal.seam;
+    ctx.lineWidth = (i === 0 ? 6 : isInlay ? 4.4 : 2.6) * s;
+    ctx.stroke();
+
+    if (bCtx) {
+      bCtx.beginPath();
+      bCtx.arc(cx, cy, r, 0, Math.PI * 2);
+      bCtx.strokeStyle = isInlay ? '#b0b0b0' : '#323232';
+      bCtx.lineWidth = (isInlay ? 4.5 : 3.2) * s;
+      bCtx.stroke();
+    }
+    if (isInlay && rCtx && mCtx) {
+      rCtx.beginPath();
+      rCtx.arc(cx, cy, r, 0, Math.PI * 2);
+      rCtx.strokeStyle = pal.inlayRough;
+      rCtx.lineWidth = 5 * s;
+      rCtx.stroke();
+
+      mCtx.beginPath();
+      mCtx.arc(cx, cy, r, 0, Math.PI * 2);
+      mCtx.strokeStyle = pal.inlayMetal;
+      mCtx.lineWidth = 5 * s;
+      mCtx.stroke();
+    }
+  }
+
+  // Hoa văn đặc trưng từng map mốc
+  if (themeId === 'stage15') {
+    // Rãnh bát giác vàng Hắc Thạch Điện
+    for (const rad of [195 * s, 102 * s]) {
+      ctx.beginPath();
+      for (let k = 0; k <= 8; k++) {
+        const a = (k / 8) * Math.PI * 2 + Math.PI / 8;
+        const px = cx + Math.cos(a) * rad;
+        const py = cy + Math.sin(a) * rad;
+        if (k === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.strokeStyle = pal.inlay;
+      ctx.lineWidth = 4.2 * s;
+      ctx.stroke();
+    }
+  } else if (themeId === 'stage20') {
+    // Cặp chữ cổ ngữ trung tâm Bạch Kim Thánh Điện
+    for (const off of [-42 * s, 42 * s]) {
+      ctx.beginPath();
+      ctx.arc(cx + off, cy, 24 * s, 0, Math.PI * 2);
+      ctx.strokeStyle = pal.inlay;
+      ctx.lineWidth = 3.6 * s;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(cx + off, cy - 16 * s);
+      ctx.lineTo(cx + off, cy + 16 * s);
+      ctx.moveTo(cx + off - 12 * s, cy);
+      ctx.lineTo(cx + off + 12 * s, cy);
+      ctx.stroke();
+    }
+  } else if (themeId === 'stage25') {
+    // Vòng mặt trời vàng rực trung tâm Thái Dương Thần Điện
+    ctx.beginPath();
+    ctx.arc(cx, cy, 52 * s, 0, Math.PI * 2);
+    ctx.strokeStyle = pal.inlay;
+    ctx.lineWidth = 6 * s;
+    ctx.stroke();
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(a) * 52 * s, cy + Math.sin(a) * 52 * s);
+      ctx.lineTo(cx + Math.cos(a) * 116 * s, cy + Math.sin(a) * 116 * s);
+      ctx.strokeStyle = pal.inlay;
+      ctx.lineWidth = (i % 2 === 0 ? 4.5 : 2.2) * s;
+      ctx.stroke();
+    }
+  }
+
+  const spokes = themeId === 'stage10' ? 12 : 16;
+  for (let i = 0; i < spokes; i++) {
+    const ang = (i / spokes) * Math.PI * 2;
+    const x1 = cx + Math.cos(ang) * 36 * s;
+    const y1 = cy + Math.sin(ang) * 36 * s;
+    const x2 = cx + Math.cos(ang) * 248 * s;
+    const y2 = cy + Math.sin(ang) * 248 * s;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.strokeStyle = i % 4 === 0 ? pal.inlay : pal.seam;
+    ctx.lineWidth = (i % 4 === 0 ? 3.2 : 2.1) * s;
+    ctx.stroke();
+
+    if (bCtx) {
+      bCtx.beginPath();
+      bCtx.moveTo(x1, y1);
+      bCtx.lineTo(x2, y2);
+      bCtx.strokeStyle = '#383838';
+      bCtx.lineWidth = 2.6 * s;
+      bCtx.stroke();
+    }
+  }
+
+  const maxAniso = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+  const colorTex = trackArenaTex(new THREE.CanvasTexture(colorCanvas));
+  colorTex.colorSpace = THREE.SRGBColorSpace;
+  colorTex.anisotropy = buildPbrMaps ? maxAniso : 1;
+
+  if (!buildPbrMaps) {
+    return { colorTex, bumpTex: null, roughnessTex: null, metalnessTex: null };
+  }
+
+  const bumpTex = trackArenaTex(new THREE.CanvasTexture(bumpCanvas));
+  bumpTex.anisotropy = maxAniso;
+  const roughnessTex = trackArenaTex(new THREE.CanvasTexture(roughCanvas));
+  roughnessTex.anisotropy = maxAniso;
+  const metalnessTex = trackArenaTex(new THREE.CanvasTexture(metalCanvas));
+  metalnessTex.anisotropy = maxAniso;
+
+  return { colorTex, bumpTex, roughnessTex, metalnessTex };
+}
+
+function createMergedGeometry(parts) {
+  const geos = [];
+  const mat4 = new THREE.Matrix4();
+  const quat = new THREE.Quaternion();
+  const euler = new THREE.Euler();
+  const pos = new THREE.Vector3();
+  const scl = new THREE.Vector3();
+
+  for (const part of parts) {
+    const g = part.geo.index ? part.geo.toNonIndexed() : part.geo.clone();
+    if (g.attributes.uv) g.deleteAttribute('uv');
+    euler.set(part.rx || 0, part.ry || 0, part.rz || 0);
+    quat.setFromEuler(euler);
+    pos.set(part.px || 0, part.py || 0, part.pz || 0);
+    scl.set(part.sx ?? 1, part.sy ?? 1, part.sz ?? 1);
+    mat4.compose(pos, quat, scl);
+    g.applyMatrix4(mat4);
+    if (!g.attributes.normal) g.computeVertexNormals();
+    geos.push(g);
+  }
+
+  const merged = mergeGeometries(geos, false);
+  for (const g of geos) g.dispose();
+  return merged ? trackArenaGeo(merged) : null;
+}
+
+function buildArenaForTheme(themeId) {
+  disposeCurrentArena();
+  currentArenaThemeId = themeId;
+
+  const highTex = createArenaTextures(GRAPHICS.HIGH.textureSize, true, themeId);
+  const lowTex = createArenaTextures(GRAPHICS.LOW.textureSize, false, themeId);
+
+  const themeMats = {
+    default: { stone: 0x6f7986, stoneLow: 0x7c8694, under: 0x4b5563, underLow: 0x566170, trim: 0xc2963f, trimLow: 0xd0a24a, ruins: 0x6f7f94, rim: 0xe3b14d, floorEnv: 0.34 },
+    stage5: { stone: 0x918775, stoneLow: 0x9e9482, under: 0x595e4c, underLow: 0x666b57, trim: 0x6c8046, trimLow: 0x788e52, ruins: 0x898272, rim: 0xd97706, floorEnv: 0.32 },
+    stage10: { stone: 0x5d82a6, stoneLow: 0x6d93b8, under: 0x354d68, underLow: 0x415c7a, trim: 0xa5e6ff, trimLow: 0xbae6fd, ruins: 0x739bc2, rim: 0xbae6fd, floorEnv: 0.85 },
+    stage15: { stone: 0x2a313d, stoneLow: 0x353e4d, under: 0x181c24, underLow: 0x222833, trim: 0xe6a82e, trimLow: 0xf5b942, ruins: 0x3b4454, rim: 0xf59e0b, floorEnv: 0.44 },
+    stage20: { stone: 0xd4dde8, stoneLow: 0xe0e8f2, under: 0x7a899c, underLow: 0x8b99ab, trim: 0x7eb8e6, trimLow: 0x93c5fd, ruins: 0xc6d2e0, rim: 0xe2e8f0, floorEnv: 0.56 },
+    stage25: { stone: 0xe8ddc6, stoneLow: 0xf0e6d2, under: 0x8f7d61, underLow: 0x9e8b6d, trim: 0xe8a92c, trimLow: 0xf5b83b, ruins: 0xdacbb0, rim: 0xfbbf24, floorEnv: 0.62 },
+  }[themeId] || { stone: 0x6f7986, stoneLow: 0x7c8694, under: 0x4b5563, underLow: 0x566170, trim: 0xc2963f, trimLow: 0xd0a24a, ruins: 0x6f7f94, rim: 0xe3b14d, floorEnv: 0.34 };
 
   const floorMat = regArenaMat(
     {
       color: 0xffffff,
       map: highTex.colorTex,
       bumpMap: highTex.bumpTex,
-      bumpScale: 0.14,
+      bumpScale: themeId === 'stage10' ? 0.05 : 0.14,
       roughnessMap: highTex.roughnessTex,
       roughness: 1.0,
       metalnessMap: highTex.metalnessTex,
       metalness: 1.0,
-      envMapIntensity: 0.34,
+      envMapIntensity: themeMats.floorEnv,
     },
-    {
-      color: 0xffffff,
-      map: lowTex.colorTex,
-    },
+    { color: 0xffffff, map: lowTex.colorTex },
   );
   const stoneMat = regArenaMat(
-    { color: 0x6f7986, roughness: 0.82, metalness: 0.08, envMapIntensity: 0.32 },
-    { color: 0x7c8694 },
+    { color: themeMats.stone, roughness: themeId === 'stage10' ? 0.32 : 0.78, metalness: themeId === 'stage10' ? 0.35 : 0.1, envMapIntensity: 0.38 },
+    { color: themeMats.stoneLow },
   );
   const rockUnderMat = regArenaMat(
-    { color: 0x4b5563, roughness: 0.92, metalness: 0.04, envMapIntensity: 0.28 },
-    { color: 0x566170 },
+    { color: themeMats.under, roughness: 0.92, metalness: 0.04, envMapIntensity: 0.28 },
+    { color: themeMats.underLow },
   );
-  const brassTrimMat = regArenaMat(
-    { color: 0xc2963f, roughness: 0.32, metalness: 0.82, envMapIntensity: 0.68 },
-    { color: 0xd0a24a },
+  const trimMat = regArenaMat(
+    {
+      color: themeMats.trim,
+      roughness: themeId === 'stage10' ? 0.18 : 0.3,
+      metalness: themeId === 'stage5' ? 0.22 : 0.8,
+      emissive: themeId === 'stage25' ? 0x3b2606 : themeId === 'stage10' ? 0x0c2d48 : 0x000000,
+      emissiveIntensity: themeId === 'stage25' || themeId === 'stage10' ? 0.25 : 0,
+      envMapIntensity: 0.72,
+    },
+    { color: themeMats.trimLow },
   );
 
-  // Mặt sàn tròn chính
-  const floorGeo = new THREE.CylinderGeometry(ARENA.radius, ARENA.radius + 0.35, ARENA.floorThickness, 48);
+  // Sàn tròn chính
+  const floorGeo = trackArenaGeo(new THREE.CylinderGeometry(ARENA.radius, ARENA.radius + 0.35, ARENA.floorThickness, 48));
   const floorMesh = new THREE.Mesh(floorGeo, floorMat.std);
   floorMesh.position.y = -ARENA.floorThickness / 2;
   floorMesh.receiveShadow = true;
   floorMesh.userData.matEntry = floorMat;
-  scene.add(floorMesh);
+  arenaGroup.add(floorMesh);
 
-  // Khối đá nhọn phía dưới tạo cảm giác đảo đá cổ nổi giữa trời xanh
-  const underGeo = new THREE.ConeGeometry(ARENA.radius + 0.2, 22, 18, 2);
+  // Khối đá nhọn dưới đảo
+  const underGeo = trackArenaGeo(new THREE.ConeGeometry(ARENA.radius + 0.2, 22, 18, 2));
   underGeo.rotateX(Math.PI);
   const posAttr = underGeo.attributes.position;
   for (let i = 0; i < posAttr.count; i++) {
-    const vy = posAttr.getY(i);
-    if (vy < -0.5) {
+    if (posAttr.getY(i) < -0.5) {
       const jitter = 0.88 + Math.sin(i * 3.17) * 0.14;
       posAttr.setX(i, posAttr.getX(i) * jitter);
       posAttr.setZ(i, posAttr.getZ(i) * jitter);
@@ -807,32 +1038,122 @@ function buildArena() {
   const underMesh = new THREE.Mesh(underGeo, rockUnderMat.std);
   underMesh.position.y = -ARENA.floorThickness - 10.6;
   underMesh.userData.matEntry = rockUnderMat;
-  scene.add(underMesh);
+  arenaGroup.add(underMesh);
 
-  // Bậc đá viền ngoài & khối đá chẻ trang trí low-poly
-  const curbGeo = new THREE.TorusGeometry(ARENA.radius + 0.12, 0.42, 8, 56);
+  // Viền đá bo quanh đấu trường
+  const curbGeo = trackArenaGeo(new THREE.TorusGeometry(ARENA.radius + 0.12, 0.42, 8, 56));
   curbGeo.rotateX(Math.PI / 2);
   const curbMesh = new THREE.Mesh(curbGeo, stoneMat.std);
   curbMesh.position.y = 0.12;
   curbMesh.receiveShadow = true;
   curbMesh.userData.matEntry = stoneMat;
-  scene.add(curbMesh);
+  arenaGroup.add(curbMesh);
 
-  const curbAccentGeo = new THREE.BoxGeometry(1.15, 0.34, 0.56);
-  for (let i = 0; i < 12; i++) {
-    const ang = (i / 12) * Math.PI * 2 + 0.13;
-    const block = new THREE.Mesh(curbAccentGeo, i % 3 === 0 ? brassTrimMat.std : stoneMat.std);
-    block.position.set(Math.cos(ang) * (ARENA.radius + 0.16), 0.32, Math.sin(ang) * (ARENA.radius + 0.16));
-    block.rotation.y = -ang + Math.PI / 2;
-    block.userData.matEntry = i % 3 === 0 ? brassTrimMat : stoneMat;
-    scene.add(block);
+  // Gộp toàn bộ khối kiến trúc viền ngoài + cổng vòm (Màn 20 & 25) bằng mergeGeometries()
+  const baseBox = new THREE.BoxGeometry(1, 1, 1);
+  const baseCyl = new THREE.CylinderGeometry(0.5, 0.6, 1, 8);
+  const basePrism = new THREE.CylinderGeometry(0.45, 0.62, 1, 6);
+  const stoneParts = [];
+  const trimParts = [];
+
+  if (themeId === 'stage5') {
+    for (let i = 0; i < 16; i++) {
+      const ang = (i / 16) * Math.PI * 2 + 0.1;
+      const r = ARENA.radius + 0.25;
+      const px = Math.cos(ang) * r;
+      const pz = Math.sin(ang) * r;
+      if (i % 2 === 0) {
+        const h = 1.2 + (i % 5) * 0.42;
+        stoneParts.push({ geo: baseCyl, px, py: h * 0.5, pz, rx: (i % 3 - 1) * 0.08, ry: -ang, rz: 0.06, sx: 0.9, sy: h, sz: 0.9 });
+      } else {
+        stoneParts.push({ geo: baseBox, px, py: 0.35, pz, ry: -ang + Math.PI / 2, sx: 1.5, sy: 0.55, sz: 0.72 });
+      }
+      if (i % 4 === 0) {
+        trimParts.push({ geo: baseBox, px, py: 0.2, pz, ry: -ang, sx: 1.3, sy: 0.34, sz: 0.9 });
+      }
+    }
+  } else if (themeId === 'stage10') {
+    for (let i = 0; i < 12; i++) {
+      const ang = (i / 12) * Math.PI * 2 + 0.18;
+      const r = ARENA.radius + 0.28;
+      const px = Math.cos(ang) * r;
+      const pz = Math.sin(ang) * r;
+      const h = 1.4 + (i % 3) * 0.65;
+      trimParts.push({ geo: basePrism, px, py: h * 0.5, pz, ry: ang, sx: 0.68, sy: h, sz: 0.68 });
+      stoneParts.push({ geo: baseBox, px, py: 0.25, pz, ry: -ang, sx: 1.3, sy: 0.45, sz: 0.9 });
+    }
+  } else if (themeId === 'stage15') {
+    for (let i = 0; i < 12; i++) {
+      const ang = (i / 12) * Math.PI * 2 + 0.13;
+      const r = ARENA.radius + 0.26;
+      const px = Math.cos(ang) * r;
+      const pz = Math.sin(ang) * r;
+      const h = 1.6 + (i % 2) * 0.7;
+      stoneParts.push({ geo: baseBox, px, py: h * 0.5, pz, ry: -ang + Math.PI / 2, sx: 1.05, sy: h, sz: 0.7 });
+      trimParts.push({ geo: baseBox, px, py: h + 0.08, pz, ry: -ang + Math.PI / 2, sx: 1.15, sy: 0.18, sz: 0.78 });
+    }
+  } else if (themeId === 'stage20' || themeId === 'stage25') {
+    for (let i = 0; i < 14; i++) {
+      const ang = (i / 14) * Math.PI * 2;
+      const r = ARENA.radius + 0.24;
+      const px = Math.cos(ang) * r;
+      const pz = Math.sin(ang) * r;
+      if (pz < -16.5 && Math.abs(px) < 4.5) continue; // Chừa chỗ cho Cổng Vòm lớn sau lưng Boss
+      stoneParts.push({ geo: baseCyl, px, py: 1.05, pz, sx: 0.72, sy: 2.1, sz: 0.72 });
+      trimParts.push({ geo: baseBox, px, py: 2.18, pz, ry: -ang, sx: 0.98, sy: 0.22, sz: 0.98 });
+    }
+    // Cổng vòm thánh tích phía sau Boss (z = -19.1, trang trí ngoài vùng di chuyển)
+    const gateZ = -19.1;
+    const gateSpan = themeId === 'stage25' ? 4.4 : 3.9;
+    const gateH = themeId === 'stage25' ? 9.4 : 8.2;
+    stoneParts.push({ geo: baseBox, px: -gateSpan, py: gateH * 0.5, pz: gateZ, sx: 1.55, sy: gateH, sz: 1.55 });
+    stoneParts.push({ geo: baseBox, px: gateSpan, py: gateH * 0.5, pz: gateZ, sx: 1.55, sy: gateH, sz: 1.55 });
+    stoneParts.push({ geo: baseBox, px: 0, py: gateH + 0.65, pz: gateZ, sx: gateSpan * 2 + 2.6, sy: 1.35, sz: 1.8 });
+    trimParts.push({ geo: baseBox, px: 0, py: gateH + 1.45, pz: gateZ, sx: gateSpan * 1.4, sy: 0.42, sz: 1.4 });
+    trimParts.push({ geo: baseBox, px: -gateSpan, py: 1.2, pz: gateZ, sx: 1.72, sy: 0.3, sz: 1.72 });
+    trimParts.push({ geo: baseBox, px: gateSpan, py: 1.2, pz: gateZ, sx: 1.72, sy: 0.3, sz: 1.72 });
+    if (themeId === 'stage25') {
+      const sunDiscGeo = new THREE.CylinderGeometry(1.75, 1.75, 0.32, 16);
+      sunDiscGeo.rotateX(Math.PI / 2);
+      trimParts.push({ geo: sunDiscGeo, px: 0, py: gateH + 3.15, pz: gateZ, sx: 1, sy: 1, sz: 1 });
+      sunDiscGeo.dispose();
+    }
+  } else {
+    for (let i = 0; i < 12; i++) {
+      const ang = (i / 12) * Math.PI * 2 + 0.13;
+      const px = Math.cos(ang) * (ARENA.radius + 0.16);
+      const pz = Math.sin(ang) * (ARENA.radius + 0.16);
+      const target = i % 3 === 0 ? trimParts : stoneParts;
+      target.push({ geo: baseBox, px, py: 0.32, pz, ry: -ang + Math.PI / 2, sx: 1.15, sy: 0.34, sz: 0.56 });
+    }
   }
 
-  // Đường viền khảm đồng sắc nét quanh mép đấu trường (dùng NormalBlending để không lóa trắng)
-  const glowRingGeo = new THREE.RingGeometry(ARENA.radius - 0.52, ARENA.radius - 0.18, 64);
+  baseBox.dispose();
+  baseCyl.dispose();
+  basePrism.dispose();
+
+  if (stoneParts.length > 0) {
+    const mergedStone = createMergedGeometry(stoneParts);
+    if (mergedStone) {
+      const m = new THREE.Mesh(mergedStone, stoneMat.std);
+      m.userData.matEntry = stoneMat;
+      arenaGroup.add(m);
+    }
+  }
+  if (trimParts.length > 0) {
+    const mergedTrim = createMergedGeometry(trimParts);
+    if (mergedTrim) {
+      const m = new THREE.Mesh(mergedTrim, trimMat.std);
+      m.userData.matEntry = trimMat;
+      arenaGroup.add(m);
+    }
+  }
+
+  // Đường viền khảm quanh mép đấu trường
+  const glowRingGeo = trackArenaGeo(new THREE.RingGeometry(ARENA.radius - 0.52, ARENA.radius - 0.18, 64));
   glowRingGeo.rotateX(-Math.PI / 2);
   rimGlowMat = new THREE.MeshBasicMaterial({
-    color: 0xe3b14d,
+    color: themeMats.rim,
     transparent: true,
     opacity: 0.32,
     side: THREE.DoubleSide,
@@ -841,17 +1162,19 @@ function buildArena() {
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2,
   });
+  arenaDisposables.materials.push(rimGlowMat);
   const glowRing = new THREE.Mesh(glowRingGeo, rimGlowMat);
   glowRing.position.y = 0.025;
-  scene.add(glowRing);
+  arenaGroup.add(glowRing);
 
-  // 6 cột đá cổ có thể bị boss lao trúng làm vỡ (kèm đá vụn low-poly sát chân cột)
-  const plinthGeo = new THREE.BoxGeometry(2.2, 0.72, 2.2);
-  const capGeo = new THREE.BoxGeometry(1.9, 0.42, 1.9);
-  const stubGeo = new THREE.CylinderGeometry(0.88, 1.02, 0.92, 7);
-  const shardGeo = new THREE.DodecahedronGeometry(0.36, 0);
-  const chipGeo = new THREE.DodecahedronGeometry(0.24, 0);
-  const brassBandGeo = new THREE.CylinderGeometry(1.02, 1.04, 0.18, 8);
+  // 6 cột đá cổ có thể bị boss lao trúng làm vỡ (cùng tọa độ & bán kính va chạm ở mọi màn)
+  const plinthGeo = trackArenaGeo(new THREE.BoxGeometry(2.2, 0.72, 2.2));
+  const capGeo = trackArenaGeo(new THREE.BoxGeometry(1.9, 0.42, 1.9));
+  const stubGeo = trackArenaGeo(new THREE.CylinderGeometry(0.88, 1.02, 0.92, 7));
+  const shardGeo = trackArenaGeo(new THREE.DodecahedronGeometry(0.36, 0));
+  const chipGeo = trackArenaGeo(new THREE.DodecahedronGeometry(0.24, 0));
+  const bandGeo = trackArenaGeo(new THREE.CylinderGeometry(1.02, 1.04, 0.18, 8));
+
   for (const p of ARENA.pillars) {
     const px = Math.cos(p.angle) * p.radius;
     const pz = Math.sin(p.angle) * p.radius;
@@ -866,7 +1189,6 @@ function buildArena() {
     plinth.userData.matEntry = stoneMat;
     pGroup.add(plinth);
 
-    // 3 mảnh đá vụn nhỏ sát chân bệ tăng chi tiết kiến trúc
     for (let c = 0; c < 3; c++) {
       const a = c * 2.25 + p.angle * 1.3;
       const chip = new THREE.Mesh(chipGeo, stoneMat.std);
@@ -878,7 +1200,7 @@ function buildArena() {
     }
 
     const intactGroup = new THREE.Group();
-    const colGeo = new THREE.CylinderGeometry(p.colRadius * 0.9, p.colRadius, p.height, 8);
+    const colGeo = trackArenaGeo(new THREE.CylinderGeometry(p.colRadius * 0.9, p.colRadius, p.height, 8));
     const col = new THREE.Mesh(colGeo, stoneMat.std);
     col.position.y = p.height / 2 + 0.55;
     col.rotation.z = (p.angle % 0.3 - 0.15) * 0.12;
@@ -887,9 +1209,9 @@ function buildArena() {
     col.userData.matEntry = stoneMat;
     intactGroup.add(col);
 
-    const band = new THREE.Mesh(brassBandGeo, brassTrimMat.std);
+    const band = new THREE.Mesh(bandGeo, trimMat.std);
     band.position.y = 1.15;
-    band.userData.matEntry = brassTrimMat;
+    band.userData.matEntry = trimMat;
     intactGroup.add(band);
 
     if (p.height > 4.8) {
@@ -918,7 +1240,7 @@ function buildArena() {
     stubGroup.visible = false;
     pGroup.add(stubGroup);
 
-    scene.add(pGroup);
+    arenaGroup.add(pGroup);
     pillars.push({
       x: px,
       z: pz,
@@ -931,8 +1253,8 @@ function buildArena() {
     });
   }
 
-  // Các tảng đá bay xa xa trên nền trời xanh trưa
-  const rockGeo = new THREE.ConeGeometry(1.0, 2.2, 7);
+  // Các tảng đá bay xa xa
+  const rockGeo = trackArenaGeo(new THREE.ConeGeometry(1.0, 2.2, 7));
   rockGeo.rotateX(Math.PI);
   const distantDefs = [
     { angle: 0.65, dist: 50, y: -7, s: [4.8, 5.2, 4.4] },
@@ -950,95 +1272,72 @@ function buildArena() {
     m.scale.set(d.s[0], d.s[1], d.s[2]);
     m.rotation.set(0.08, i * 0.9, (i % 2 === 0 ? 1 : -1) * 0.08);
     m.userData.matEntry = rockUnderMat;
-    scene.add(m);
+    arenaGroup.add(m);
     floatingRocks.push({ mesh: m, baseY: d.y, phase: i * 1.1 });
   }
-}
 
-function buildDistantRuins() {
-  // Vành đai tàn tích xa (r = 34..56) gộp 1 draw call duy nhất bằng mergeGeometries, chỉ hiện ở mức Cao
-  const geos = [];
-  const mat4 = new THREE.Matrix4();
-  const quat = new THREE.Quaternion();
-  const euler = new THREE.Euler();
-  const pos = new THREE.Vector3();
-  const scl = new THREE.Vector3();
-
-  const pushPart = (rawGeo, px, py, pz, rx, ry, rz, sx, sy, sz) => {
-    const g = rawGeo.index ? rawGeo.toNonIndexed() : rawGeo.clone();
-    if (g.attributes.uv) g.deleteAttribute('uv');
-    euler.set(rx, ry, rz);
-    quat.setFromEuler(euler);
-    pos.set(px, py, pz);
-    scl.set(sx, sy, sz);
-    mat4.compose(pos, quat, scl);
-    g.applyMatrix4(mat4);
-    if (!g.attributes.normal) g.computeVertexNormals();
-    geos.push(g);
-  };
-
-  const baseCol = new THREE.CylinderGeometry(0.95, 1.25, 1.0, 6);
-  const baseBlock = new THREE.BoxGeometry(1.0, 1.0, 1.0);
-  const baseShard = new THREE.OctahedronGeometry(1.0, 0);
-
-  let seed = 4201;
+  // Vành đai tàn tích xa (1 draw call duy nhất, chỉ hiện ở mức Cao)
+  const rParts = [];
+  const dCol = new THREE.CylinderGeometry(0.95, 1.25, 1.0, 6);
+  const dBlock = new THREE.BoxGeometry(1.0, 1.0, 1.0);
+  const dShard = new THREE.OctahedronGeometry(1.0, 0);
+  let seed = 4201 + themeId.length * 131;
   const rand = () => {
     seed = (seed * 16807) % 2147483647;
     return (seed - 1) / 2147483646;
   };
-
-  const count = 14;
-  for (let i = 0; i < count; i++) {
-    const ang = (i / count) * Math.PI * 2 + (rand() - 0.5) * 0.18;
+  for (let i = 0; i < 14; i++) {
+    const ang = (i / 14) * Math.PI * 2 + (rand() - 0.5) * 0.18;
     const dist = 35 + rand() * 19;
     const bx = Math.cos(ang) * dist;
     const bz = Math.sin(ang) * dist;
     const baseY = -10.5 - rand() * 4.5;
-
     if (i % 3 === 0) {
-      // Cặp cột vòm đá gãy
       const h = 11 + rand() * 7;
       const spread = 2.6;
       const tx = -Math.sin(ang) * spread;
       const tz = Math.cos(ang) * spread;
-      pushPart(baseCol, bx + tx, baseY + h * 0.5, bz + tz, 0, ang, (rand() - 0.5) * 0.12, 1.0, h, 1.0);
-      pushPart(baseCol, bx - tx, baseY + h * 0.42, bz - tz, 0, ang, (rand() - 0.5) * 0.16, 1.0, h * 0.84, 1.0);
-      pushPart(baseBlock, bx, baseY + h * 0.9, bz, 0, -ang, (rand() - 0.5) * 0.08, spread * 2.2, 1.4, 1.9);
+      rParts.push({ geo: dCol, px: bx + tx, py: baseY + h * 0.5, pz: bz + tz, ry: ang, rz: (rand() - 0.5) * 0.12, sy: h });
+      rParts.push({ geo: dCol, px: bx - tx, py: baseY + h * 0.42, pz: bz - tz, ry: ang, rz: (rand() - 0.5) * 0.16, sy: h * 0.84 });
+      rParts.push({ geo: dBlock, px: bx, py: baseY + h * 0.9, pz: bz, ry: -ang, rz: (rand() - 0.5) * 0.08, sx: spread * 2.2, sy: 1.4, sz: 1.9 });
     } else if (i % 3 === 1) {
-      // Cột đá đơn nghiêng khổng lồ
       const h = 13 + rand() * 9;
-      pushPart(baseBlock, bx, baseY + h * 0.5, bz, (rand() - 0.5) * 0.14, -ang, (rand() - 0.5) * 0.24, 2.2, h, 1.8);
+      rParts.push({ geo: dBlock, px: bx, py: baseY + h * 0.5, pz: bz, rx: (rand() - 0.5) * 0.14, ry: -ang, rz: (rand() - 0.5) * 0.24, sx: 2.2, sy: h, sz: 1.8 });
     } else {
-      // Mảnh đá tàn tích lơ lửng xa xa
-      pushPart(baseShard, bx, -2 + rand() * 9.5, bz, rand() * 0.5, rand() * 3.1, rand() * 0.4, 1.6 + rand() * 1.4, 2.8 + rand() * 2.4, 1.4 + rand());
+      rParts.push({ geo: dShard, px: bx, py: -2 + rand() * 9.5, pz: bz, rx: rand() * 0.5, ry: rand() * 3.1, rz: rand() * 0.4, sx: 1.6 + rand() * 1.4, sy: 2.8 + rand() * 2.4, sz: 1.4 + rand() });
     }
   }
+  dCol.dispose();
+  dBlock.dispose();
+  dShard.dispose();
 
-  baseCol.dispose();
-  baseBlock.dispose();
-  baseShard.dispose();
+  const mergedRuins = createMergedGeometry(rParts);
+  if (mergedRuins) {
+    const ruinsMat = new THREE.MeshStandardMaterial({
+      color: themeMats.ruins,
+      roughness: themeId === 'stage10' ? 0.35 : 0.88,
+      metalness: themeId === 'stage10' ? 0.3 : 0.06,
+      envMapIntensity: 0.24,
+      flatShading: true,
+    });
+    arenaDisposables.materials.push(ruinsMat);
+    distantRuinsMesh = new THREE.Mesh(mergedRuins, ruinsMat);
+    distantRuinsMesh.castShadow = false;
+    distantRuinsMesh.receiveShadow = false;
+    arenaGroup.add(distantRuinsMesh);
+  }
+}
 
-  const merged = mergeGeometries(geos, false);
-  for (const g of geos) g.dispose();
-  if (!merged) return;
-
-  const ruinsMat = new THREE.MeshStandardMaterial({
-    color: 0x6f7f94,
-    roughness: 0.9,
-    metalness: 0.05,
-    envMapIntensity: 0.22,
-    flatShading: true,
-  });
-  distantRuinsMesh = new THREE.Mesh(merged, ruinsMat);
-  distantRuinsMesh.castShadow = false;
-  distantRuinsMesh.receiveShadow = false;
-  scene.add(distantRuinsMesh);
+function ensureArenaTheme(themeId) {
+  const target = themeId || 'default';
+  if (currentArenaThemeId !== target) {
+    buildArenaForTheme(target);
+    applyGraphicsQuality(currentQuality);
+  }
 }
 
 buildSkyDome();
 buildSunAndAtmosphere();
-buildArena();
-buildDistantRuins();
 
 // ===== Thực thể game =====
 const particles = new ParticlePool(scene, GRAPHICS.HIGH.sparkPoolSize, GRAPHICS.HIGH.dustPoolSize);
@@ -1049,12 +1348,17 @@ const progress = loadProgress();
 const player = new Player(scene);
 player.setVfx(vfx);
 player.applyStatLevels(progress.stats, false);
+player.setEquippedFruit(progress.equippedFruit);
+player.setEquippedSword(progress.equippedSword);
 player.reset();
 const boss = new Boss(scene);
-boss.spawnWave(0, 4, 0, -5.5, 0); // Trưng bày Boss Màn 1 trên màn hình bắt đầu
+boss.spawnWave(0, 4, 0, -5.5, 0);
 
-let viewportW = window.innerWidth;
-let viewportH = window.innerHeight;
+let rawViewportW = window.innerWidth;
+let rawViewportH = window.innerHeight;
+let viewportW = rawViewportW;
+let viewportH = rawViewportH;
+let isPortraitRotated = false;
 let lockOn = false;
 
 function triggerHaptic(pattern) {
@@ -1079,7 +1383,7 @@ function resetPillars() {
   }
 }
 
-// ===== Số sát thương nổi chiếu từ 3D -> 2D =====
+// ===== Số sát thương & Xu nổi chiếu từ 3D -> 2D =====
 const floatingNumbers = [];
 const _projVec = new THREE.Vector3();
 
@@ -1092,6 +1396,7 @@ function spawnDamageNumber(wx, wy, wz, value, kind) {
   const isCrit = kind === 'crit';
   floatingNumbers.push({
     el,
+    isCoin,
     wx: wx + (isCoin ? 0 : (Math.random() - 0.5) * 0.65),
     wy,
     wz: wz + (isCoin ? 0 : (Math.random() - 0.5) * 0.65),
@@ -1102,9 +1407,7 @@ function spawnDamageNumber(wx, wy, wz, value, kind) {
 }
 
 function clearFloatingNumbers() {
-  for (const n of floatingNumbers) {
-    n.el.remove();
-  }
+  for (const n of floatingNumbers) n.el.remove();
   floatingNumbers.length = 0;
 }
 
@@ -1125,7 +1428,8 @@ function updateFloatingNumbers(dt) {
       continue;
     }
     const sx = (_projVec.x * 0.5 + 0.5) * viewportW;
-    const sy = (-_projVec.y * 0.5 + 0.5) * viewportH;
+    // Số xu nổi lệch lên trên cao hơn số sát thương 28px để không đè lên nhau
+    const sy = (-_projVec.y * 0.5 + 0.5) * viewportH - (n.isCoin ? 28 : 0);
     const p = n.life / n.maxLife;
     const scale = p > 0.78 ? 1.25 : 1.0;
     n.el.style.opacity = String(Math.min(1, p * 2.2));
@@ -1134,11 +1438,12 @@ function updateFloatingNumbers(dt) {
 }
 
 function updateLockReticle() {
-  if (gameState !== 'playing' || !lockOn || wavePhase !== 'fighting' || boss.state === 'DEAD') {
+  const show = gameState === 'playing' && lockOn && wavePhase === 'fighting' && boss.state !== 'DEAD' && !boss.dissolving;
+  if (!show) {
     lockReticleEl.hidden = true;
     return;
   }
-  _projVec.set(boss.x, boss.chestHeight, boss.z).project(camera);
+  _projVec.set(boss.x, boss.chestHeight || 2.2, boss.z).project(camera);
   if (_projVec.z < -1 || _projVec.z > 1) {
     lockReticleEl.hidden = true;
     return;
@@ -1184,8 +1489,9 @@ const combat = new CombatSystem(particles, sound, {
   },
   onDamageNumber: spawnDamageNumber,
 }, debris, vfx);
+player.setCombat(combat);
 
-// ===== Hệ thống 2 mức đồ họa (chuyển đổi nóng không reset trận) =====
+// ===== Hệ thống 2 mức đồ họa =====
 let currentQuality = detectDefaultGraphicsQuality();
 
 function applyGraphicsQuality(qualityId) {
@@ -1227,7 +1533,7 @@ function applyGraphicsQuality(qualityId) {
     beam.material.opacity = preset.useStandardMaterial ? beam.userData.baseOpacity : 0.075;
   }
 
-  scene.traverse((obj) => {
+  arenaGroup.traverse((obj) => {
     if (obj.isMesh && obj.userData.matEntry && arenaMaterialEntries.includes(obj.userData.matEntry)) {
       obj.material = preset.useStandardMaterial ? obj.userData.matEntry.std : obj.userData.matEntry.low;
       obj.castShadow = preset.shadowsEnabled && obj.geometry.type !== 'CylinderGeometry';
@@ -1255,30 +1561,134 @@ function syncAudioUI() {
   if (btnPauseAudio) btnPauseAudio.textContent = muted ? 'Âm thanh: Tắt' : 'Âm thanh: Bật';
 }
 
-function syncHotbarUI() {
+// ===== Đồng bộ thanh trang bị, nút Đánh & 2 chiêu Z/X theo Trái đang cầm =====
+function syncFruitAndWeaponHUD() {
+  const fruit = progress.equippedFruit ? FRUIT_BY_ID[progress.equippedFruit] : null;
+  const sword = SWORD_BY_ID[progress.equippedSword] || SWORD_BY_ID.rune;
+  const isFruitSelected = Boolean(fruit && player.equippedSlot === 'fruit');
+  const activeWeapon = player._activeWeaponKind();
+
+  // Icon nút Đánh khớp vũ khí đang dùng (Quyền / Kiếm đang trang bị)
+  touchAttackIcon.innerHTML = activeWeapon === 'brawler' ? WEAPON_SVG.brawler : getSwordSvg(sword.id, 30);
+  touchAttackLabel.textContent = activeWeapon === 'brawler' ? 'Đấm' : sword.id === 'rune' ? 'Chém' : sword.name;
+  deskAttackTitle.textContent = activeWeapon === 'brawler' ? 'Đấm' : sword.name;
+
+  // Ô 2 (Kiếm) trên thanh trang bị đáy giữa
+  if (hotbarSlotSword && hotbarSwordIconWrap && hotbarSwordLabel) {
+    const isCustomSword = sword.id !== 'rune';
+    hotbarSlotSword.classList.toggle('is-sword-custom', isCustomSword);
+    if (isCustomSword) {
+      hotbarSlotSword.style.setProperty('--sword-color', sword.cssPrimary);
+    } else {
+      hotbarSlotSword.style.removeProperty('--sword-color');
+    }
+    hotbarSwordIconWrap.innerHTML = getSwordSvg(sword.id, 22);
+    hotbarSwordLabel.textContent = sword.id === 'rune' ? 'Kiếm' : sword.name;
+  }
+
+  // Ô 3 trên thanh trang bị đáy giữa
+  hotbarSlotFruit.classList.toggle('is-fruit-empty', !fruit);
+  hotbarSlotFruit.classList.toggle('is-fruit-ready', Boolean(fruit));
+  if (fruit) {
+    hotbarSlotFruit.style.setProperty('--fruit-color', fruit.cssPrimary);
+    if (hotbarFruitIconWrap.dataset.renderedFruit !== fruit.id) {
+      mountFruitIconImg(hotbarFruitIconWrap, fruit.id, 22, 'is-fruit-img-box');
+      hotbarFruitIconWrap.dataset.renderedFruit = fruit.id;
+    }
+    hotbarFruitLabel.textContent = fruit.name;
+  } else {
+    hotbarSlotFruit.style.removeProperty('--fruit-color');
+    hotbarFruitIconWrap.classList.remove('is-fruit-img-box');
+    if (hotbarFruitIconWrap.dataset.renderedFruit !== '') {
+      hotbarFruitIconWrap.innerHTML = EMPTY_FRUIT_SVG;
+      hotbarFruitIconWrap.dataset.renderedFruit = '';
+    }
+    hotbarFruitLabel.textContent = 'Trái';
+  }
+
   for (const btn of hotbarButtons) {
-    const slotId = btn.dataset.slot;
-    btn.classList.toggle('is-equipped', slotId === player.equippedSlot);
+    btn.classList.toggle('is-equipped', btn.dataset.slot === player.equippedSlot);
+  }
+
+  // Nút Z & X chỉ nổi bật động khi chọn Ô 3 và đã trang bị Trái
+  btnSkillZ.hidden = !isFruitSelected;
+  btnSkillX.hidden = !isFruitSelected;
+  deskSlotSkillZ.hidden = !isFruitSelected;
+  deskSlotSkillX.hidden = !isFruitSelected;
+
+  if (fruit) {
+    btnSkillZ.style.setProperty('--fruit-color', fruit.cssPrimary);
+    btnSkillX.style.setProperty('--fruit-color', fruit.cssPrimary);
+    touchSkillZIcon.innerHTML = getFruitSkillSvg(fruit.id, 'z');
+    touchSkillXIcon.innerHTML = getFruitSkillSvg(fruit.id, 'x');
+    touchSkillZLabel.textContent = fruit.z.name.split(' ').slice(0, 2).join(' ');
+    touchSkillXLabel.textContent = fruit.x.name.split(' ').slice(0, 2).join(' ');
+    deskSkillZTitle.textContent = fruit.z.name;
+    deskSkillXTitle.textContent = fruit.x.name;
   }
 }
 
-function selectHotbarSlot(slotId) {
+function selectHotbarSlot(slotId, silent = false) {
   const def = HOTBAR_SLOTS.find((s) => s.id === slotId);
   if (!def) return;
   sound.unlock();
   if (def.locked) {
-    showCallout('SẮP MỞ!', false, 0.72);
+    if (!isDevModeActive()) {
+      if (!silent) showCallout('SẮP MỞ!', false, 0.72);
+      return;
+    }
+    if (slotId === 'locked_4') {
+      player.empowered = true;
+      player.empowerTimer = PLAYER.perfectDodge.empowerDuration;
+      sound.playPerfectDodge();
+      if (!silent) showCallout('CƯỜNG HÓA 2X!', false, 0.9);
+      updateHud(0.016);
+      return;
+    }
+    const ids = FRUITS.map((f) => f.id);
+    const curIdx = ids.indexOf(progress.equippedFruit);
+    const nextId = ids[(curIdx + 1) % ids.length];
+    progress.equippedFruit = nextId;
+    saveProgress(progress);
+    player.setEquippedFruit(nextId);
+    player.setEquippedSlot('fruit');
+    syncFruitAndWeaponHUD();
+    sound.playCoin();
+    const f = FRUIT_BY_ID[nextId];
+    if (f && !silent) showCallout(f.fullName.toUpperCase(), false, 0.85);
     return;
   }
-  if (def.kind === 'skill') {
-    if (gameState === 'playing') player.requestAction('skill');
+  if (def.kind === 'fruit') {
+    if (!progress.equippedFruit) {
+      openModal('skills');
+      return;
+    }
+    player.setEquippedSlot('fruit');
+    syncFruitAndWeaponHUD();
+    if (!silent && gameState === 'playing') {
+      const f = FRUIT_BY_ID[progress.equippedFruit];
+      showCallout(f ? f.fullName.toUpperCase() : 'TRÁI NĂNG LỰC', false, 0.7);
+    }
     return;
   }
   player.setEquippedSlot(slotId);
-  syncHotbarUI();
-  if (gameState === 'playing') {
+  syncFruitAndWeaponHUD();
+  if (!silent && gameState === 'playing') {
     showCallout(def.name.toUpperCase(), false, 0.65);
   }
+}
+
+function triggerFruitSkill(key) {
+  if (gameState !== 'playing') return;
+  if (!progress.equippedFruit) {
+    showCallout('CHƯA CÓ TRÁI!', false, 0.85);
+    return;
+  }
+  if (player.equippedSlot !== 'fruit') {
+    player.setEquippedSlot('fruit');
+    syncFruitAndWeaponHUD();
+  }
+  player.requestAction(key === 'x' ? 'fruit_x' : 'fruit_z');
 }
 
 for (const btn of hotbarButtons) {
@@ -1296,6 +1706,20 @@ btnStats.addEventListener('click', (e) => {
   else openModal('stats');
 });
 
+btnSkills.addEventListener('click', (e) => {
+  sound.unlock();
+  e.currentTarget.blur();
+  if (activeModal === 'skills') closeActiveModal();
+  else openModal('skills');
+});
+
+btnStages.addEventListener('click', (e) => {
+  sound.unlock();
+  e.currentTarget.blur();
+  if (activeModal === 'stages') closeActiveModal();
+  else openModal('stages');
+});
+
 btnPause.addEventListener('click', (e) => {
   sound.unlock();
   e.currentTarget.blur();
@@ -1303,11 +1727,38 @@ btnPause.addEventListener('click', (e) => {
   else openModal('pause');
 });
 
+btnTitleStages.addEventListener('click', () => {
+  sound.unlock();
+  if (isIntroRunning) return;
+  openModal('stages');
+});
+
+btnTitleSkills.addEventListener('click', () => {
+  sound.unlock();
+  if (isIntroRunning) return;
+  openModal('skills');
+});
+
+if (btnTitleSettings) {
+  btnTitleSettings.addEventListener('click', () => {
+    sound.unlock();
+    if (isIntroRunning) return;
+    openModal('pause');
+  });
+}
+
 btnStatsClose.addEventListener('click', () => {
   sound.unlock();
   closeActiveModal();
 });
-
+btnShopClose.addEventListener('click', () => {
+  sound.unlock();
+  closeActiveModal();
+});
+btnStagesClose.addEventListener('click', () => {
+  sound.unlock();
+  closeActiveModal();
+});
 btnPauseResume.addEventListener('click', () => {
   sound.unlock();
   closeActiveModal();
@@ -1322,6 +1773,17 @@ btnPauseAudio.addEventListener('click', () => {
   sound.unlock();
   sound.toggleMute();
   syncAudioUI();
+  sound.playUiClick();
+});
+
+btnPauseSkills.addEventListener('click', () => {
+  sound.unlock();
+  openModal('skills');
+});
+
+btnPauseStages.addEventListener('click', () => {
+  sound.unlock();
+  openModal('stages');
 });
 
 btnPauseRestart.addEventListener('click', () => {
@@ -1342,9 +1804,19 @@ btnClearStats.addEventListener('click', () => {
   openModal('stats');
 });
 
+btnClearSkills.addEventListener('click', () => {
+  sound.unlock();
+  openModal('skills');
+});
+
 btnEndStats.addEventListener('click', () => {
   sound.unlock();
   openModal('stats');
+});
+
+btnEndSkills.addEventListener('click', () => {
+  sound.unlock();
+  openModal('skills');
 });
 
 btnNextStage.addEventListener('click', () => {
@@ -1363,10 +1835,11 @@ btnAudio.addEventListener('click', (e) => {
   sound.unlock();
   sound.toggleMute();
   syncAudioUI();
+  sound.playUiClick();
   e.currentTarget.blur();
 });
 
-// Nút đóng × dùng chung + bấm nền mờ ngoài hộp thoại
+// Chuẩn đóng mọi pop-up: nút × góc trên phải + bấm nền mờ bên ngoài
 document.querySelectorAll('[data-close-modal="true"]').forEach((btn) => {
   btn.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -1375,7 +1848,8 @@ document.querySelectorAll('[data-close-modal="true"]').forEach((btn) => {
   });
 });
 
-for (const backdrop of [statsModal, pauseModal, stageClearModal, screenEnd]) {
+for (const backdrop of [statsModal, skillShopModal, stageSelectModal, pauseModal, devModal, stageClearModal, screenEnd]) {
+  if (!backdrop) continue;
   backdrop.addEventListener('click', (e) => {
     if (e.target === backdrop) {
       sound.unlock();
@@ -1384,27 +1858,301 @@ for (const backdrop of [statsModal, pauseModal, stageClearModal, screenEnd]) {
   });
 }
 
-// ===== Quản lý kích thước viewport / visualViewport =====
+// ===== Chế độ kiểm thử DEV (ẩn hoàn toàn với người chơi bình thường) =====
+function replaceActiveProgress(next) {
+  progress.coins = next.coins;
+  progress.stats.melee = next.stats.melee;
+  progress.stats.defense = next.stats.defense;
+  progress.stats.energy = next.stats.energy;
+  progress.stats.sword = next.stats.sword;
+  progress.ownedFruits = [...next.ownedFruits];
+  progress.equippedFruit = next.equippedFruit;
+  progress.ownedSwords = [...(next.ownedSwords || ['rune'])];
+  progress.equippedSword = next.equippedSword || 'rune';
+  progress.unlockedStage = next.unlockedStage;
+}
+
+function setDevFeedback(text, kind = '') {
+  if (!devCodeFeedback) return;
+  if (!text) {
+    devCodeFeedback.hidden = true;
+    devCodeFeedback.textContent = '';
+    devCodeFeedback.className = 'dev-code-feedback';
+    return;
+  }
+  devCodeFeedback.textContent = text;
+  devCodeFeedback.className = `dev-code-feedback${kind ? ` is-${kind}` : ''}`;
+  devCodeFeedback.hidden = false;
+}
+
+function playDevErrorSound() {
+  if (!sound._canPlay('devErr', 80)) return;
+  sound._tone(0.11, 138, 70, 0.24, 'triangle', 0, 320, 0.08, 0.004);
+  sound._noiseBurst(0.085, 340, 115, 0.2, 'lowpass', 1.15, 0, 0.08, 0.004);
+}
+
+function syncDevUI() {
+  const active = isDevModeActive();
+  if (btnDevMenu) {
+    btnDevMenu.hidden = !active;
+  }
+  for (const btn of hotbarButtons) {
+    const slotId = btn.dataset.slot;
+    if (slotId !== 'locked_4' && slotId !== 'locked_plus') continue;
+    btn.classList.toggle('is-locked', !active);
+    btn.classList.toggle('is-dev-unlocked', active);
+    const labelEl = btn.querySelector('.hotbar-label');
+    if (labelEl) {
+      labelEl.textContent = active ? (slotId === 'locked_4' ? 'Cường hóa' : 'Đổi Trái') : 'Sắp mở';
+    }
+  }
+}
+
+function handleDevCodeSubmit() {
+  sound.unlock();
+  const raw = devCodeInput ? devCodeInput.value : '';
+  if (!verifyDevAccessCode(raw)) {
+    playDevErrorSound();
+    setDevFeedback('Mã kiểm thử không đúng', 'error');
+    return;
+  }
+
+  const devProg = activateDevMode();
+  replaceActiveProgress(devProg);
+  player.applyStatLevels(progress.stats, false);
+  player.setEquippedFruit(progress.equippedFruit);
+  player.setEquippedSword(progress.equippedSword);
+  playerHpLag = Math.min(playerHpLag, player.maxHp);
+  syncCoinUI();
+  syncFruitAndWeaponHUD();
+  syncDevUI();
+  sound.playFruitPurchase();
+  setDevFeedback('Đã kích hoạt chế độ kiểm thử', 'success');
+  if (devCodeInput) {
+    devCodeInput.value = '';
+    devCodeInput.blur();
+  }
+}
+
+if (btnDevConfirm) {
+  btnDevConfirm.addEventListener('click', handleDevCodeSubmit);
+}
+
+if (btnDevMenu) {
+  btnDevMenu.addEventListener('click', (e) => {
+    sound.unlock();
+    e.currentTarget.blur();
+    if (!isDevModeActive()) return;
+    if (activeModal === 'dev') closeActiveModal();
+    else openModal('dev');
+  });
+}
+
+if (btnDevAddCoins) {
+  btnDevAddCoins.addEventListener('click', () => {
+    if (!isDevModeActive()) return;
+    sound.unlock();
+    progress.coins += 100;
+    saveProgress(progress);
+    syncCoinUI();
+    sound.playCoin();
+    showCallout('+100 XU (DEV)', false, 0.85);
+  });
+}
+
+if (btnDevJumpBoss) {
+  btnDevJumpBoss.addEventListener('click', () => {
+    if (!isDevModeActive()) return;
+    sound.unlock();
+    const fromTitle = pausedFromState === 'title' || gameState === 'title';
+    devModal.hidden = true;
+    activeModal = null;
+    if (fromTitle) {
+      pausedFromState = null;
+      startStage(stageIndex, true, false);
+    } else {
+      closeActiveModal();
+    }
+    waveIndex = 4;
+    wavePhase = 'fighting';
+    portalTimer = 0;
+    pendingOutcome = null;
+    endBeatTimer = 0;
+    boss.hidePortal();
+    resetPillars();
+    combat.reset();
+    player.healRatio(1.0, true);
+    playerHpLag = player.hp;
+    const bossX = 0;
+    const bossZ = -3.2;
+    const facePlayerYaw = Math.atan2(player.x - bossX, player.z - bossZ);
+    boss.spawnWave(stageIndex, 4, bossX, bossZ, facePlayerYaw);
+    bossHpLag = boss.maxHp;
+    bossBarTrackEl.classList.remove('is-phase2');
+    document.body.dataset.bossPhase = '1';
+    sound.playBossSpawnRoar();
+    syncSoundAmbience();
+    showCallout(STAGES[stageIndex].bossName, true, 1.25);
+    updateHud(0.016);
+  });
+}
+
+if (btnDevHeal) {
+  btnDevHeal.addEventListener('click', () => {
+    if (!isDevModeActive()) return;
+    sound.unlock();
+    player.healRatio(1.0, true);
+    if (player.state === 'hit' || player.state === 'dead') {
+      player.state = 'idle';
+      player.stateTimer = 0;
+    }
+    playerHpLag = player.maxHp;
+    closeActiveModal();
+    sound.playPerfectDodge();
+    showCallout('ĐẦY MÁU & THỂ LỰC!', false, 0.9);
+    updateHud(0.016);
+  });
+}
+
+if (btnDevExit) {
+  btnDevExit.addEventListener('click', () => {
+    sound.unlock();
+    const restored = deactivateDevMode();
+    replaceActiveProgress(restored);
+    player.applyStatLevels(progress.stats, false);
+    player.setEquippedFruit(progress.equippedFruit);
+    player.setEquippedSword(progress.equippedSword);
+    if (player.equippedSlot === 'fruit' && !progress.equippedFruit) {
+      player.setEquippedSlot('sword');
+    }
+    playerHpLag = Math.min(playerHpLag, player.maxHp);
+    if (stageIndex + 1 > (progress.unlockedStage || 1)) {
+      stageIndex = Math.max(0, (progress.unlockedStage || 1) - 1);
+    }
+    syncCoinUI();
+    syncFruitAndWeaponHUD();
+    syncDevUI();
+    setDevFeedback('');
+    if (devCodeInput) devCodeInput.value = '';
+    closeActiveModal();
+    showCallout('ĐÃ TẮT CHẾ ĐỘ DEV', false, 0.95);
+  });
+}
+
+// ===== Tiện ích mở ngoài trình duyệt (Zalo WebView) =====
+function setBrowserTipOpen(open) {
+  if (!browserTipPopover || !btnOpenBrowser) return;
+  browserTipPopover.hidden = !open;
+  btnOpenBrowser.setAttribute('aria-expanded', String(open));
+}
+
+if (btnOpenBrowser) {
+  btnOpenBrowser.addEventListener('click', (e) => {
+    e.stopPropagation();
+    sound.unlock();
+    setBrowserTipOpen(browserTipPopover.hidden);
+  });
+}
+
+if (btnCloseBrowserTip) {
+  btnCloseBrowserTip.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setBrowserTipOpen(false);
+  });
+}
+
+if (btnCopyLink) {
+  btnCopyLink.addEventListener('click', async (e) => {
+    e.stopPropagation();
+    const url = window.location.href;
+    let copied = false;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(url);
+        copied = true;
+      }
+    } catch {
+      copied = false;
+    }
+    if (!copied) {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = url;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        copied = document.execCommand('copy');
+        ta.remove();
+      } catch {
+        copied = false;
+      }
+    }
+    btnCopyLink.textContent = copied ? 'Đã chép link!' : 'Nhấn giữ URL để chép';
+    window.setTimeout(() => {
+      btnCopyLink.textContent = 'Sao chép link';
+    }, 1800);
+  });
+}
+
+screenTitle.addEventListener('click', (e) => {
+  if (browserTipPopover && !browserTipPopover.hidden && !e.target.closest('.title-browser-helper')) {
+    setBrowserTipOpen(false);
+  }
+});
+
+// ===== Quản lý kích thước viewport / visualViewport & tự xoay ngang 90° trong WebView dọc =====
+function toAppCoords(clientX, clientY) {
+  if (!isPortraitRotated) {
+    return { x: clientX, y: clientY };
+  }
+  return {
+    x: clientY,
+    y: rawViewportW - clientX,
+  };
+}
+
 function updateViewportSize() {
   const vv = window.visualViewport;
-  viewportW = Math.max(1, Math.round(vv ? vv.width : window.innerWidth));
-  viewportH = Math.max(1, Math.round(vv ? vv.height : window.innerHeight));
-  document.documentElement.style.setProperty('--app-h', `${viewportH}px`);
+  const rawW = Math.max(1, Math.round(vv ? vv.width : window.innerWidth));
+  const rawH = Math.max(1, Math.round(vv ? vv.height : window.innerHeight));
+  const nextRotated = touchMode && rawH > rawW;
+  const rotatedChanged = nextRotated !== isPortraitRotated;
+
+  rawViewportW = rawW;
+  rawViewportH = rawH;
+  isPortraitRotated = nextRotated;
+  viewportW = isPortraitRotated ? rawH : rawW;
+  viewportH = isPortraitRotated ? rawW : rawH;
+
+  document.documentElement.style.setProperty('--app-w', `${rawViewportW}px`);
+  document.documentElement.style.setProperty('--app-h', `${rawViewportH}px`);
+  document.documentElement.style.setProperty('--game-w', `${viewportW}px`);
+  document.documentElement.style.setProperty('--game-h', `${viewportH}px`);
+  document.body.classList.toggle('is-rotated', isPortraitRotated);
+
+  if (rotatedChanged && typeof clearAllInputs === 'function') {
+    clearAllInputs();
+  }
+
   camera.aspect = viewportW / viewportH;
   camera.updateProjectionMatrix();
   renderer.setSize(viewportW, viewportH, false);
 }
 
 window.addEventListener('resize', updateViewportSize);
+window.addEventListener('orientationchange', () => {
+  updateViewportSize();
+  window.setTimeout(updateViewportSize, 80);
+});
 if (window.visualViewport) {
   window.visualViewport.addEventListener('resize', updateViewportSize);
   window.visualViewport.addEventListener('scroll', updateViewportSize);
 }
 
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-canvas.addEventListener('webglcontextlost', (e) => {
-  e.preventDefault();
-});
+canvas.addEventListener('webglcontextlost', (e) => e.preventDefault());
 
 // ===== Điều khiển thích nghi (Bàn phím / Chuột & Đa chạm PointerEvent) =====
 const keysHeld = new Set();
@@ -1463,14 +2211,16 @@ function clearAllInputs() {
   btnAttack.classList.remove('is-pressed');
   btnParry.classList.remove('is-pressed');
   btnDash.classList.remove('is-pressed');
-  btnSkill.classList.remove('is-pressed');
+  btnSkillZ.classList.remove('is-pressed');
+  btnSkillX.classList.remove('is-pressed');
 }
 
 function toggleLockOn() {
-  if (gameState !== 'playing' || wavePhase !== 'fighting' || boss.state === 'DEAD') return;
+  if (gameState !== 'playing') return;
   lockOn = !lockOn;
   syncLockOnUI();
-  triggerHaptic(10);
+  updateLockReticle();
+  triggerHaptic(12);
 }
 
 function syncLockOnUI() {
@@ -1480,6 +2230,40 @@ function syncLockOnUI() {
   btnLock.setAttribute('aria-pressed', String(lockOn));
 }
 
+deskSlotLock.addEventListener('click', (e) => {
+  e.stopPropagation();
+  sound.unlock();
+  toggleLockOn();
+});
+
+window.addEventListener('pointerdown', () => {
+  sound.unlock();
+  syncSoundAmbience();
+}, { capture: true, once: true });
+document.addEventListener(
+  'click',
+  (e) => {
+    const btn = e.target?.closest?.('button, #desk-slot-lock');
+    if (!btn || btn.disabled) return;
+    if (
+      btn.id === 'btn-audio' ||
+      btn.id === 'btn-pause-audio' ||
+      btn.id === 'btn-dev-confirm' ||
+      btn.classList.contains('touch-btn') ||
+      btn.id === 'btn-attack' ||
+      btn.id === 'btn-parry' ||
+      btn.id === 'btn-dash' ||
+      btn.id === 'btn-skill-z' ||
+      btn.id === 'btn-skill-x' ||
+      btn.id === 'btn-lock'
+    ) {
+      return;
+    }
+    sound.unlock();
+    sound.playUiClick();
+  },
+  true,
+);
 window.addEventListener('blur', clearAllInputs);
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) clearAllInputs();
@@ -1507,16 +2291,24 @@ function updateKeyboardMove() {
 }
 
 window.addEventListener('keydown', (e) => {
+  const activeTag = document.activeElement?.tagName;
+  const isTyping = activeTag === 'INPUT' || activeTag === 'TEXTAREA';
+  if (isTyping) {
+    if (e.code === 'Enter' && document.activeElement === devCodeInput) {
+      e.preventDefault();
+      handleDevCodeSubmit();
+    } else if (e.code === 'Escape') {
+      document.activeElement.blur();
+      if (gameState === 'paused') closeActiveModal();
+    }
+    return;
+  }
+
   if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab'].includes(e.code)) {
     e.preventDefault();
   }
   sound.unlock();
 
-  if (!e.repeat && (e.code === 'KeyC' || e.code === 'Tab')) {
-    if (activeModal === 'stats') closeActiveModal();
-    else openModal('stats');
-    return;
-  }
   if (!e.repeat && e.code === 'Escape') {
     if (gameState === 'paused' || gameState === 'stage_clear' || gameState === 'gameover') {
       closeActiveModal();
@@ -1525,11 +2317,21 @@ window.addEventListener('keydown', (e) => {
     }
     return;
   }
+  if (!e.repeat && (e.code === 'KeyC' || e.code === 'Tab')) {
+    if (activeModal === 'stats') closeActiveModal();
+    else openModal('stats');
+    return;
+  }
+  if (!e.repeat && e.code === 'KeyK') {
+    if (activeModal === 'skills') closeActiveModal();
+    else openModal('skills');
+    return;
+  }
 
-  if (gameState === 'paused') return;
+  if (gameState === 'paused' || gameState === 'intro') return;
 
   if (gameState === 'title') {
-    if (e.code === 'Enter' || e.code === 'Space') startGame();
+    if (e.code === 'Enter' || e.code === 'Space') startGameWithIntro(true);
     return;
   }
   if (gameState === 'stage_clear') {
@@ -1555,14 +2357,18 @@ window.addEventListener('keydown', (e) => {
       player.requestAction('parry');
     } else if (e.code === 'KeyQ') {
       toggleLockOn();
-    } else if (e.code === 'KeyE' || e.code === 'Digit3') {
-      player.requestAction('skill');
+    } else if (e.code === 'KeyZ') {
+      triggerFruitSkill('z');
+    } else if (e.code === 'KeyX') {
+      triggerFruitSkill('x');
     } else if (e.code === 'KeyJ') {
       player.requestAction('attack');
     } else if (e.code === 'Digit1') {
       selectHotbarSlot('brawler');
     } else if (e.code === 'Digit2') {
       selectHotbarSlot('sword');
+    } else if (e.code === 'Digit3') {
+      selectHotbarSlot('fruit');
     } else if (e.code === 'Digit4') {
       selectHotbarSlot('locked_4');
     }
@@ -1573,19 +2379,19 @@ window.addEventListener('keyup', (e) => {
   keysHeld.delete(e.code);
 });
 
-// Chuột trên canvas (phân biệt nhấp nhanh < 6px & < 200ms để đánh với kéo xoay camera)
 canvas.addEventListener('pointerdown', (e) => {
   if (touchMode && e.pointerType === 'touch') return;
   if (e.button === 1) e.preventDefault();
   sound.unlock();
   if (gameState !== 'playing') return;
   if (mouseDragState.pointerId !== null) return;
+  const pt = toAppCoords(e.clientX, e.clientY);
   mouseDragState.pointerId = e.pointerId;
   mouseDragState.button = e.button;
-  mouseDragState.startX = e.clientX;
-  mouseDragState.startY = e.clientY;
-  mouseDragState.lastX = e.clientX;
-  mouseDragState.lastY = e.clientY;
+  mouseDragState.startX = pt.x;
+  mouseDragState.startY = pt.y;
+  mouseDragState.lastX = pt.x;
+  mouseDragState.lastY = pt.y;
   mouseDragState.downTime = performance.now();
   mouseDragState.dragging = false;
   try {
@@ -1597,17 +2403,18 @@ canvas.addEventListener('pointerdown', (e) => {
 
 canvas.addEventListener('pointermove', (e) => {
   if (e.pointerId !== mouseDragState.pointerId) return;
-  const distFromStart = Math.hypot(e.clientX - mouseDragState.startX, e.clientY - mouseDragState.startY);
+  const pt = toAppCoords(e.clientX, e.clientY);
+  const distFromStart = Math.hypot(pt.x - mouseDragState.startX, pt.y - mouseDragState.startY);
   if (distFromStart >= CAMERA.dragThresholdPx) {
     mouseDragState.dragging = true;
   }
   if (mouseDragState.dragging) {
-    const dx = e.clientX - mouseDragState.lastX;
-    const dy = e.clientY - mouseDragState.lastY;
+    const dx = pt.x - mouseDragState.lastX;
+    const dy = pt.y - mouseDragState.lastY;
     player.rotateCamera(dx * CAMERA.mouseSensitivity, dy * CAMERA.mouseSensitivity);
   }
-  mouseDragState.lastX = e.clientX;
-  mouseDragState.lastY = e.clientY;
+  mouseDragState.lastX = pt.x;
+  mouseDragState.lastY = pt.y;
 });
 
 function handleMouseUp(e) {
@@ -1626,24 +2433,25 @@ function handleMouseUp(e) {
   if (!wasDrag && elapsedMs < CAMERA.clickMaxMs) {
     if (btn === 0) player.requestAction('attack');
     else if (btn === 1) toggleLockOn();
-    else if (btn === 2) player.requestAction('skill');
+    else if (btn === 2) player.requestAction('parry');
   }
 }
 
 canvas.addEventListener('pointerup', handleMouseUp);
 canvas.addEventListener('pointercancel', handleMouseUp);
 
-// Cần điều khiển ảo dạng nổi (hiện tại điểm chạm vùng trái, đẩy hết biên tự chạy nhanh)
+// Cần điều khiển ảo dạng nổi (tự chạy nhanh khi đẩy hết biên)
 joystickZone.addEventListener('pointerdown', (e) => {
   sound.unlock();
   if (gameState !== 'playing' || joystickState.pointerId !== null) return;
   e.preventDefault();
+  const pt = toAppCoords(e.clientX, e.clientY);
   joystickState.pointerId = e.pointerId;
-  joystickState.originX = e.clientX;
-  joystickState.originY = e.clientY;
+  joystickState.originX = pt.x;
+  joystickState.originY = pt.y;
   const half = joystickBase.offsetWidth / 2 || 56;
-  joystickBase.style.left = `${(e.clientX - half).toFixed(1)}px`;
-  joystickBase.style.top = `${(e.clientY - half).toFixed(1)}px`;
+  joystickBase.style.left = `${(pt.x - half).toFixed(1)}px`;
+  joystickBase.style.top = `${(pt.y - half).toFixed(1)}px`;
   joystickBase.style.bottom = 'auto';
   joystickBase.classList.add('is-active');
   joystickState.maxRadius = Math.max(36, half * 0.8);
@@ -1652,13 +2460,14 @@ joystickZone.addEventListener('pointerdown', (e) => {
   } catch {
     // ignore
   }
-  updateJoystickPointer(e.clientX, e.clientY);
+  updateJoystickPointer(pt.x, pt.y);
 });
 
 joystickZone.addEventListener('pointermove', (e) => {
   if (e.pointerId !== joystickState.pointerId) return;
   e.preventDefault();
-  updateJoystickPointer(e.clientX, e.clientY);
+  const pt = toAppCoords(e.clientX, e.clientY);
+  updateJoystickPointer(pt.x, pt.y);
 });
 
 function releaseJoystick(e) {
@@ -1697,14 +2506,15 @@ function updateJoystickPointer(cx, cy) {
   joystickBase.classList.toggle('is-sprinting', joystickState.sprinting);
 }
 
-// Vùng vuốt xoay camera nửa phải màn hình
+// Vuốt xoay camera nửa phải màn hình
 cameraSwipeZone.addEventListener('pointerdown', (e) => {
   sound.unlock();
   if (gameState !== 'playing' || camSwipeState.pointerId !== null) return;
   e.preventDefault();
+  const pt = toAppCoords(e.clientX, e.clientY);
   camSwipeState.pointerId = e.pointerId;
-  camSwipeState.lastX = e.clientX;
-  camSwipeState.lastY = e.clientY;
+  camSwipeState.lastX = pt.x;
+  camSwipeState.lastY = pt.y;
   try {
     cameraSwipeZone.setPointerCapture(e.pointerId);
   } catch {
@@ -1715,10 +2525,11 @@ cameraSwipeZone.addEventListener('pointerdown', (e) => {
 cameraSwipeZone.addEventListener('pointermove', (e) => {
   if (e.pointerId !== camSwipeState.pointerId) return;
   e.preventDefault();
-  const dx = e.clientX - camSwipeState.lastX;
-  const dy = e.clientY - camSwipeState.lastY;
-  camSwipeState.lastX = e.clientX;
-  camSwipeState.lastY = e.clientY;
+  const pt = toAppCoords(e.clientX, e.clientY);
+  const dx = pt.x - camSwipeState.lastX;
+  const dy = pt.y - camSwipeState.lastY;
+  camSwipeState.lastX = pt.x;
+  camSwipeState.lastY = pt.y;
   player.rotateCamera(dx * CAMERA.touchSensitivity, dy * CAMERA.touchSensitivity);
 });
 
@@ -1729,8 +2540,8 @@ function releaseCamSwipe(e) {
 cameraSwipeZone.addEventListener('pointerup', releaseCamSwipe);
 cameraSwipeZone.addEventListener('pointercancel', releaseCamSwipe);
 
-// Cụm nút bấm cảm ứng đa điểm (theo dõi từng pointerId độc lập)
-function bindActionButton(btn, action, hapticMs = 10) {
+// Cụm nút cảm ứng phản hồi tức thì ngay khi pointerdown (scale 0.9 + viền sáng + rung nhẹ 12ms)
+function bindActionButton(btn, onTrigger) {
   let heldPointerId = null;
   btn.addEventListener('pointerdown', (e) => {
     sound.unlock();
@@ -1744,8 +2555,8 @@ function bindActionButton(btn, action, hapticMs = 10) {
       // ignore
     }
     if (gameState === 'playing') {
-      player.requestAction(action);
-      triggerHaptic(hapticMs);
+      onTrigger();
+      triggerHaptic(12);
     }
   });
   const clear = (e) => {
@@ -1756,10 +2567,12 @@ function bindActionButton(btn, action, hapticMs = 10) {
   btn.addEventListener('pointerup', clear);
   btn.addEventListener('pointercancel', clear);
 }
-bindActionButton(btnAttack, 'attack', 8);
-bindActionButton(btnParry, 'parry', 14);
-bindActionButton(btnDash, 'dash', 12);
-bindActionButton(btnSkill, 'skill', 18);
+
+bindActionButton(btnAttack, () => player.requestAction('attack'));
+bindActionButton(btnParry, () => player.requestAction('parry'));
+bindActionButton(btnDash, () => player.requestAction('dash'));
+bindActionButton(btnSkillZ, () => triggerFruitSkill('z'));
+bindActionButton(btnSkillX, () => triggerFruitSkill('x'));
 
 let lockHeldPointerId = null;
 btnLock.addEventListener('pointerdown', (e) => {
@@ -1783,17 +2596,17 @@ const clearLockBtn = (e) => {
 btnLock.addEventListener('pointerup', clearLockBtn);
 btnLock.addEventListener('pointercancel', clearLockBtn);
 
-// ===== Trạng thái trò chơi, Màn chơi, Xu & Chỉ số =====
-let gameState = 'title'; // 'title' | 'playing' | 'paused' | 'stage_clear' | 'gameover'
+// ===== Trạng thái trò chơi, 25 Màn chơi, Xu, Chỉ số & Cửa hàng Skill =====
+let gameState = 'title'; // 'title' | 'intro' | 'playing' | 'paused' | 'stage_clear' | 'gameover'
 let pausedFromState = null;
-let activeModal = null; // 'stats' | 'pause' | null
+let activeModal = null; // 'stats' | 'skills' | 'stages' | 'pause' | null
+let isIntroRunning = false;
 let lastOutcome = null; // 'victory' | 'defeat' | null
 let stageIndex = 0;
 let waveIndex = 0;
 let wavePhase = 'fighting'; // 'fighting' | 'dissolving' | 'summoning'
 let portalTimer = 0;
 let portalTarget = { x: 0, z: -9, isBoss: false };
-let prevLockOnBeforeDissolve = false;
 
 let runTotalTime = 0;
 let runTotalDamage = 0;
@@ -1802,7 +2615,7 @@ let runTotalDodges = 0;
 let bossHpLag = boss.maxHp;
 let playerHpLag = player.maxHp;
 let endBeatTimer = 0;
-let pendingOutcome = null; // 'defeat' | null
+let pendingOutcome = null;
 
 function formatTime(seconds) {
   const s = Math.max(0, Math.floor(seconds));
@@ -1813,20 +2626,43 @@ function formatTime(seconds) {
 
 function applyStageTheme(idx) {
   const st = STAGES[Math.max(0, Math.min(STAGES.length - 1, idx))];
+  ensureArenaTheme(st.mapTheme || 'default');
   SKY_P1.top.setHex(st.skyTop);
   SKY_P1.mid.setHex(st.skyMid);
   SKY_P1.bg.setHex(st.skyMid);
   if (rimGlowMat) rimGlowMat.color.setHex(st.rimHex);
 }
 
+function hasAffordableUnownedItem() {
+  const canBuyFruit = FRUITS.some((f) => !progress.ownedFruits.includes(f.id) && progress.coins >= f.price);
+  const canBuySword = SWORDS.some((s) => !(progress.ownedSwords || ['rune']).includes(s.id) && progress.coins >= s.price);
+  return canBuyFruit || canBuySword;
+}
+
+function totalAccumulatedCoins() {
+  const spentStats = totalSpentStatPoints(progress.stats);
+  const spentFruits = progress.ownedFruits.reduce((sum, id) => sum + (FRUIT_BY_ID[id]?.price || 0), 0);
+  const spentSwords = (progress.ownedSwords || ['rune']).reduce((sum, id) => sum + (SWORD_BY_ID[id]?.price || 0), 0);
+  return progress.coins + spentStats + spentFruits + spentSwords;
+}
+
 function syncCoinUI() {
   coinCountEl.textContent = String(progress.coins);
   statsBadgeDot.hidden = progress.coins <= 0;
+  if (skillsBadgeDot) {
+    skillsBadgeDot.hidden = !hasAffordableUnownedItem();
+  }
 }
 
 function getBranchSummary(branchId, computed) {
   if (branchId === 'melee') {
-    return `Quyền ${computed.brawlerDamage} · Lao ${computed.skillDamage} · Đỡ ${computed.parryDamage}`;
+    const f = progress.equippedFruit ? FRUIT_BY_ID[progress.equippedFruit] : null;
+    if (f) {
+      const zDmg = computeFruitSkillDamage(f.id, 'z', computed.meleeLevel);
+      const xDmg = computeFruitSkillDamage(f.id, 'x', computed.meleeLevel);
+      return `Quyền ${computed.brawlerDamage} · ${f.name} Z:${zDmg} / X:${xDmg} · Đỡ ${computed.parryDamage}`;
+    }
+    return `Quyền ${computed.brawlerDamage} · Trái (Z/X) · Đỡ ${computed.parryDamage}`;
   }
   if (branchId === 'defense') {
     return `Máu tối đa ${computed.maxHp}`;
@@ -1834,10 +2670,11 @@ function getBranchSummary(branchId, computed) {
   if (branchId === 'energy') {
     return `Thể lực ${computed.maxStamina} · Hồi ${computed.staminaRegen.toFixed(1)}/s`;
   }
-  const c1 = Math.round((PLAYER.combo[0].baseDamage + computed.comboBonus) * PLAYER.combo[0].multiplier);
-  const c2 = Math.round((PLAYER.combo[1].baseDamage + computed.comboBonus) * PLAYER.combo[1].multiplier);
-  const c3 = Math.round((PLAYER.combo[2].baseDamage + computed.comboBonus) * PLAYER.combo[2].multiplier);
-  return `Combo ${c1} / ${c2} / ${c3}`;
+  const sw = SWORD_BY_ID[progress.equippedSword] || SWORD_BY_ID.rune;
+  const c1 = computeSwordComboDamage(sw.id, 0, computed.swordLevel);
+  const c2 = computeSwordComboDamage(sw.id, 1, computed.swordLevel);
+  const c3 = computeSwordComboDamage(sw.id, 2, computed.swordLevel);
+  return `${sw.name}: ${c1} / ${c2} / ${c3}`;
 }
 
 function renderStatsModal() {
@@ -1915,6 +2752,319 @@ function resetStatAllocations() {
   updateHud(0.016);
 }
 
+// ===== Cửa hàng Skill: 5 Trái năng lực (Ô 3) & 5 Thanh Kiếm (Ô 2) =====
+let activeShopTab = 'fruits';
+
+function setShopTab(tabId) {
+  activeShopTab = tabId === 'swords' ? 'swords' : 'fruits';
+  if (activeModal === 'skills') {
+    renderSkillShopModal();
+  }
+}
+
+if (tabShopFruits) {
+  tabShopFruits.addEventListener('click', () => {
+    sound.unlock();
+    sound.playUiClick();
+    setShopTab('fruits');
+  });
+}
+if (tabShopSwords) {
+  tabShopSwords.addEventListener('click', () => {
+    sound.unlock();
+    sound.playUiClick();
+    setShopTab('swords');
+  });
+}
+
+function renderSkillShopModal() {
+  shopCoinsEl.textContent = `${progress.coins} xu`;
+  skillShopListEl.innerHTML = '';
+
+  const isSwordsTab = activeShopTab === 'swords';
+  if (tabShopFruits) {
+    tabShopFruits.classList.toggle('is-active', !isSwordsTab);
+    tabShopFruits.setAttribute('aria-selected', String(!isSwordsTab));
+  }
+  if (tabShopSwords) {
+    tabShopSwords.classList.toggle('is-active', isSwordsTab);
+    tabShopSwords.setAttribute('aria-selected', String(isSwordsTab));
+  }
+  if (skillShopSubtitle) {
+    skillShopSubtitle.textContent = isSwordsTab
+      ? 'Trang bị vào Ô 2 · Mỗi thanh kiếm có tốc độ, tầm chém và nội tại riêng'
+      : 'Trang bị vào Ô 3 · Mở 2 chiêu Z & X tăng theo Cận chiến';
+  }
+
+  if (isSwordsTab) {
+    const swordLvl = progress.stats.sword || 0;
+    const ownedSwords = progress.ownedSwords || ['rune'];
+    const equippedSwordId = progress.equippedSword || 'rune';
+
+    for (const sword of SWORDS) {
+      const owned = ownedSwords.includes(sword.id);
+      const equipped = equippedSwordId === sword.id;
+      const canAfford = progress.coins >= sword.price;
+      const c1 = computeSwordComboDamage(sword.id, 0, swordLvl);
+      const c2 = computeSwordComboDamage(sword.id, 1, swordLvl);
+      const c3 = computeSwordComboDamage(sword.id, 2, swordLvl);
+
+      const card = document.createElement('div');
+      card.className = 'fruit-card' + (equipped ? ' is-equipped' : '');
+      card.style.setProperty('--fruit-color', sword.cssPrimary);
+
+      const left = document.createElement('div');
+      left.className = 'fruit-card-left';
+
+      const emblem = document.createElement('div');
+      emblem.className = 'fruit-emblem';
+      emblem.innerHTML = getSwordSvg(sword.id, 26);
+
+      const info = document.createElement('div');
+      info.className = 'fruit-info';
+
+      const titleRow = document.createElement('div');
+      titleRow.className = 'fruit-title-row';
+      const nameEl = document.createElement('span');
+      nameEl.className = 'fruit-name';
+      nameEl.textContent = sword.fullName;
+      const priceEl = document.createElement('span');
+      priceEl.className = 'fruit-price-tag tabular' + (owned ? ' is-owned' : '');
+      priceEl.textContent = owned ? (equipped ? 'Đang trang bị' : 'Đã sở hữu') : `${sword.price} xu`;
+      titleRow.append(nameEl, priceEl);
+
+      const lines = document.createElement('div');
+      lines.className = 'fruit-skill-lines';
+      const lineStats = document.createElement('div');
+      lineStats.innerHTML = `<span class="fruit-skill-key">ST</span><strong>Combo ${c1}/${c2}/${c3}</strong> · ${sword.summary}`;
+      const linePassive = document.createElement('div');
+      linePassive.innerHTML = `<span class="fruit-skill-key">NT</span>${sword.desc}`;
+      lines.append(lineStats, linePassive);
+
+      info.append(titleRow, lines);
+      left.append(emblem, info);
+
+      const actionBtn = document.createElement('button');
+      actionBtn.type = 'button';
+      actionBtn.className = 'fruit-action-btn tabular';
+      if (equipped) {
+        actionBtn.classList.add('is-equipped');
+        actionBtn.textContent = 'Đang dùng';
+        actionBtn.disabled = true;
+      } else if (owned) {
+        actionBtn.classList.add('is-equip');
+        actionBtn.textContent = 'Trang bị';
+        actionBtn.addEventListener('click', () => equipSword(sword.id));
+      } else {
+        actionBtn.textContent = `Mua (${sword.price} xu)`;
+        actionBtn.disabled = !canAfford;
+        actionBtn.addEventListener('click', () => buySword(sword.id));
+      }
+
+      card.append(left, actionBtn);
+      skillShopListEl.appendChild(card);
+    }
+    return;
+  }
+
+  const meleeLvl = progress.stats.melee || 0;
+  for (const fruit of FRUITS) {
+    const owned = progress.ownedFruits.includes(fruit.id);
+    const equipped = progress.equippedFruit === fruit.id;
+    const canAfford = progress.coins >= fruit.price;
+    const zDmg = computeFruitSkillDamage(fruit.id, 'z', meleeLvl);
+    const xDmg = computeFruitSkillDamage(fruit.id, 'x', meleeLvl);
+
+    const card = document.createElement('div');
+    card.className = 'fruit-card' + (equipped ? ' is-equipped' : '');
+    card.style.setProperty('--fruit-color', fruit.cssPrimary);
+
+    const left = document.createElement('div');
+    left.className = 'fruit-card-left';
+
+    const emblem = document.createElement('div');
+    emblem.className = 'fruit-emblem';
+    mountFruitIconImg(emblem, fruit.id, 26, 'fruit-emblem--img');
+
+    const info = document.createElement('div');
+    info.className = 'fruit-info';
+
+    const titleRow = document.createElement('div');
+    titleRow.className = 'fruit-title-row';
+    const nameEl = document.createElement('span');
+    nameEl.className = 'fruit-name';
+    nameEl.textContent = fruit.fullName;
+    const priceEl = document.createElement('span');
+    priceEl.className = 'fruit-price-tag tabular' + (owned ? ' is-owned' : '');
+    priceEl.textContent = owned ? (equipped ? 'Đang trang bị' : 'Đã sở hữu') : `${fruit.price} xu`;
+    titleRow.append(nameEl, priceEl);
+
+    const lines = document.createElement('div');
+    lines.className = 'fruit-skill-lines';
+    const lineZ = document.createElement('div');
+    lineZ.innerHTML = `<span class="fruit-skill-key">Z</span><strong>${fruit.z.name}</strong> (${zDmg} ST · CD ${fruit.z.cooldown}s) — ${fruit.z.desc}`;
+    const lineX = document.createElement('div');
+    lineX.innerHTML = `<span class="fruit-skill-key">X</span><strong>${fruit.x.name}</strong> (${xDmg} ST · CD ${fruit.x.cooldown}s) — ${fruit.x.desc}`;
+    lines.append(lineZ, lineX);
+
+    info.append(titleRow, lines);
+    left.append(emblem, info);
+
+    const actionBtn = document.createElement('button');
+    actionBtn.type = 'button';
+    actionBtn.className = 'fruit-action-btn tabular';
+    if (equipped) {
+      actionBtn.classList.add('is-equipped');
+      actionBtn.textContent = 'Đang dùng';
+      actionBtn.disabled = true;
+    } else if (owned) {
+      actionBtn.classList.add('is-equip');
+      actionBtn.textContent = 'Trang bị';
+      actionBtn.addEventListener('click', () => equipFruit(fruit.id));
+    } else {
+      actionBtn.textContent = `Mua (${fruit.price} xu)`;
+      actionBtn.disabled = !canAfford;
+      actionBtn.addEventListener('click', () => buyFruit(fruit.id));
+    }
+
+    card.append(left, actionBtn);
+    skillShopListEl.appendChild(card);
+  }
+}
+
+function buyFruit(fruitId) {
+  const fruit = FRUIT_BY_ID[fruitId];
+  if (!fruit) return;
+  if (progress.ownedFruits.includes(fruitId)) {
+    equipFruit(fruitId);
+    return;
+  }
+  if (progress.coins < fruit.price) return;
+  sound.unlock();
+  progress.coins -= fruit.price;
+  progress.ownedFruits.push(fruitId);
+  progress.equippedFruit = fruitId;
+  saveProgress(progress);
+
+  player.setEquippedFruit(fruitId);
+  player.setEquippedSlot('fruit');
+  syncCoinUI();
+  syncFruitAndWeaponHUD();
+  renderSkillShopModal();
+  sound.playFruitPurchase();
+  showCallout(`ĐÃ MỞ ${fruit.fullName.toUpperCase()}!`, false, 1.15);
+}
+
+function equipFruit(fruitId) {
+  if (!progress.ownedFruits.includes(fruitId)) return;
+  const fruit = FRUIT_BY_ID[fruitId];
+  sound.unlock();
+  progress.equippedFruit = fruitId;
+  saveProgress(progress);
+  player.setEquippedFruit(fruitId);
+  player.setEquippedSlot('fruit');
+  syncFruitAndWeaponHUD();
+  renderSkillShopModal();
+  sound.playCoin();
+  if (fruit) showCallout(`TRANG BỊ ${fruit.fullName.toUpperCase()}`, false, 0.9);
+}
+
+function buySword(swordId) {
+  const sword = SWORD_BY_ID[swordId];
+  if (!sword) return;
+  if (!Array.isArray(progress.ownedSwords)) progress.ownedSwords = ['rune'];
+  if (progress.ownedSwords.includes(swordId)) {
+    equipSword(swordId);
+    return;
+  }
+  if (progress.coins < sword.price) return;
+  sound.unlock();
+  progress.coins -= sword.price;
+  progress.ownedSwords.push(swordId);
+  progress.equippedSword = swordId;
+  saveProgress(progress);
+
+  player.setEquippedSword(swordId);
+  player.setEquippedSlot('sword');
+  syncCoinUI();
+  syncFruitAndWeaponHUD();
+  renderSkillShopModal();
+  sound.playFruitPurchase();
+  showCallout(`ĐÃ RÈN ${sword.fullName.toUpperCase()}!`, false, 1.15);
+}
+
+function equipSword(swordId) {
+  if (!Array.isArray(progress.ownedSwords)) progress.ownedSwords = ['rune'];
+  if (!progress.ownedSwords.includes(swordId)) return;
+  const sword = SWORD_BY_ID[swordId];
+  sound.unlock();
+  progress.equippedSword = swordId;
+  saveProgress(progress);
+  player.setEquippedSword(swordId);
+  player.setEquippedSlot('sword');
+  syncFruitAndWeaponHUD();
+  renderSkillShopModal();
+  sound.playCoin();
+  if (sword) showCallout(`TRANG BỊ ${sword.fullName.toUpperCase()}`, false, 0.9);
+}
+
+// ===== Bảng Chọn Màn (1–25) =====
+function renderStageSelectModal() {
+  const unlocked = Math.max(1, Math.min(STAGES.length, progress.unlockedStage || 1));
+  stageUnlockedPill.textContent = `Đã mở: ${unlocked}/${STAGES.length}`;
+  stageSelectGrid.innerHTML = '';
+
+  for (let i = 0; i < STAGES.length; i++) {
+    const st = STAGES[i];
+    const isUnlocked = st.id <= unlocked;
+    const isMilestone = st.mapTheme && st.mapTheme !== 'default';
+    const tile = document.createElement('button');
+    tile.type = 'button';
+    tile.className = 'stage-tile' + (i === stageIndex ? ' is-current' : '') + (isMilestone ? ' is-milestone' : '');
+    tile.disabled = !isUnlocked;
+
+    const top = document.createElement('div');
+    top.className = 'stage-tile-top';
+    const numEl = document.createElement('span');
+    numEl.className = 'stage-tile-num tabular';
+    numEl.textContent = `Màn ${st.id}`;
+    top.appendChild(numEl);
+
+    if (isMilestone) {
+      const tagEl = document.createElement('span');
+      tagEl.className = 'stage-tile-tag';
+      tagEl.textContent = st.bonusCoins > 0 ? `+${st.bonusCoins} xu` : 'Map mới';
+      top.appendChild(tagEl);
+    }
+
+    const nameEl = document.createElement('div');
+    nameEl.className = 'stage-tile-name';
+    nameEl.textContent = isUnlocked ? st.name : 'Chưa mở khóa';
+
+    tile.append(top, nameEl);
+    if (isUnlocked) {
+      tile.addEventListener('click', () => {
+        sound.unlock();
+        stageSelectModal.hidden = true;
+        activeModal = null;
+        pausedFromState = null;
+        startStage(i, true, i === 0);
+      });
+    }
+    stageSelectGrid.appendChild(tile);
+  }
+}
+
+function syncSoundAmbience() {
+  const inActivePlay = gameState === 'playing' || (gameState === 'paused' && pausedFromState === 'playing');
+  const bossAlive = Boolean(waveIndex >= 4 && boss && boss.state !== 'DEAD' && !boss.dissolving && inActivePlay);
+  sound.setAmbienceState({
+    active: inActivePlay,
+    bossActive: bossAlive,
+    ducked: gameState !== 'playing',
+  });
+}
+
 function openModal(kind) {
   if (activeModal === kind) return;
   if (gameState !== 'paused') {
@@ -1925,24 +3075,39 @@ function openModal(kind) {
   activeModal = kind;
   clearAllInputs();
   statsModal.hidden = kind !== 'stats';
+  skillShopModal.hidden = kind !== 'skills';
+  stageSelectModal.hidden = kind !== 'stages';
   pauseModal.hidden = kind !== 'pause';
+  if (devModal) devModal.hidden = kind !== 'dev';
+
   if (kind === 'stats') {
     renderStatsModal();
+  } else if (kind === 'skills') {
+    renderSkillShopModal();
+  } else if (kind === 'stages') {
+    renderStageSelectModal();
   } else if (kind === 'pause') {
     syncAudioUI();
     btnPauseGraphics.textContent = `Đồ họa: ${GRAPHICS[currentQuality].label}`;
+    btnPauseRestart.hidden = pausedFromState === 'title';
+    setDevFeedback(isDevModeActive() ? 'Đã kích hoạt chế độ kiểm thử' : '', isDevModeActive() ? 'success' : '');
   }
+  syncSoundAmbience();
 }
 
 function closeActiveModal() {
   if (gameState === 'paused') {
     statsModal.hidden = true;
+    skillShopModal.hidden = true;
+    stageSelectModal.hidden = true;
     pauseModal.hidden = true;
+    if (devModal) devModal.hidden = true;
     activeModal = null;
     const target = pausedFromState || 'playing';
     pausedFromState = null;
     gameState = target;
     document.body.dataset.state = target;
+    syncSoundAmbience();
     updateHud(0.016);
     return;
   }
@@ -1957,25 +3122,41 @@ function closeActiveModal() {
       gameState = 'title';
       document.body.dataset.state = 'title';
       screenTitle.hidden = false;
+      applyStageTheme(0);
       boss.spawnWave(0, 4, 0, -5.5, 0);
       player.reset();
-      syncHotbarUI();
+      syncFruitAndWeaponHUD();
+      syncSoundAmbience();
     } else {
       startStage(stageIndex, true, false);
     }
   }
 }
 
+let introTimers = [];
+
+function clearIntroTimers() {
+  for (const id of introTimers) window.clearTimeout(id);
+  introTimers = [];
+}
+
 function startStage(idx, fromGesture = true, resetRunTotals = false) {
   if (fromGesture) sound.unlock();
   clearAllInputs();
   clearFloatingNumbers();
+  clearIntroTimers();
+  isIntroRunning = false;
+  if (introOverlay) {
+    introOverlay.classList.remove('is-visible');
+    introOverlay.hidden = true;
+  }
+  screenTitle.classList.remove('is-fading-out');
 
   stageIndex = Math.max(0, Math.min(STAGES.length - 1, idx));
   waveIndex = 0;
   wavePhase = 'fighting';
   portalTimer = 0;
-  prevLockOnBeforeDissolve = false;
+  setBrowserTipOpen(false);
 
   if (resetRunTotals) {
     runTotalTime = 0;
@@ -1986,8 +3167,10 @@ function startStage(idx, fromGesture = true, resetRunTotals = false) {
 
   applyStageTheme(stageIndex);
   player.applyStatLevels(progress.stats, false);
+  player.setEquippedFruit(progress.equippedFruit);
+  player.setEquippedSword(progress.equippedSword);
   player.reset();
-  syncHotbarUI();
+  syncFruitAndWeaponHUD();
   boss.hidePortal();
   boss.spawnWave(stageIndex, 0, 0, -9.0, 0);
   particles.reset();
@@ -2020,6 +3203,8 @@ function startStage(idx, fromGesture = true, resetRunTotals = false) {
   screenEnd.hidden = true;
   stageClearModal.hidden = true;
   statsModal.hidden = true;
+  skillShopModal.hidden = true;
+  stageSelectModal.hidden = true;
   pauseModal.hidden = true;
 
   const st = STAGES[stageIndex];
@@ -2029,11 +3214,73 @@ function startStage(idx, fromGesture = true, resetRunTotals = false) {
     document.activeElement.blur();
   }
   syncCoinUI();
+  syncSoundAmbience();
   updateHud(0.016);
 }
 
 function startGame(fromGesture = true) {
   startStage(0, fromGesture, true);
+}
+
+function startGameWithIntro(fromGesture = true) {
+  if (fromGesture) sound.unlock();
+  if (isIntroRunning || gameState !== 'title') return;
+
+  clearIntroTimers();
+  isIntroRunning = true;
+  clearAllInputs();
+  setBrowserTipOpen(false);
+  if (document.activeElement && document.activeElement.blur) {
+    document.activeElement.blur();
+  }
+
+  gameState = 'intro';
+  document.body.dataset.state = 'intro';
+
+  // Chuẩn bị sẵn đấu trường nắng trưa phía sau lớp intro
+  applyStageTheme(0);
+  player.applyStatLevels(progress.stats, false);
+  player.setEquippedFruit(progress.equippedFruit);
+  player.setEquippedSword(progress.equippedSword);
+  player.setEquippedSlot('sword');
+  player.reset();
+  syncFruitAndWeaponHUD();
+  boss.hidePortal();
+  boss.spawnWave(0, 0, 0, -9.0, 0);
+  resetPillars();
+
+  screenTitle.classList.add('is-fading-out');
+  if (introOverlay) {
+    introOverlay.hidden = false;
+    introOverlay.classList.remove('is-visible');
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        if (isIntroRunning) introOverlay.classList.add('is-visible');
+      });
+    });
+  }
+
+  introTimers.push(
+    window.setTimeout(() => {
+      screenTitle.hidden = true;
+      screenTitle.classList.remove('is-fading-out');
+    }, 350),
+  );
+
+  introTimers.push(
+    window.setTimeout(() => {
+      startStage(0, false, true);
+      if (introOverlay) {
+        introOverlay.hidden = false;
+        introOverlay.classList.remove('is-visible');
+        introTimers.push(
+          window.setTimeout(() => {
+            introOverlay.hidden = true;
+          }, 340),
+        );
+      }
+    }, 1160),
+  );
 }
 
 function showStageClearModal() {
@@ -2043,9 +3290,11 @@ function showStageClearModal() {
   const st = STAGES[stageIndex];
   clearStageSub.textContent = `MÀN ${st.id} · ${st.name.toUpperCase()}`;
   clearTitle.textContent = `HOÀN THÀNH MÀN ${st.id}`;
+  clearRewardText.textContent = `+${getBossRewardCoins(stageIndex)} xu`;
   btnNextStage.textContent = `Sang Màn ${st.id + 1}`;
   stageClearModal.hidden = false;
-  sound.playVictory();
+  syncSoundAmbience();
+  sound.playStageClear();
 }
 
 function showEndScreen(outcome) {
@@ -2056,24 +3305,51 @@ function showEndScreen(outcome) {
 
   const isWin = outcome === 'victory';
   const st = STAGES[stageIndex];
-  endSub.textContent = isWin ? 'CHINH PHỤC 3/3 MÀN' : `MÀN ${st.id} · ${st.name.toUpperCase()}`;
-  endTitle.textContent = isWin ? 'CHIẾN THẮNG' : 'GỤC NGÃ';
-  endTitle.classList.toggle('is-defeat', !isWin);
-  statTimeLabel.textContent = isWin ? 'Tổng thời gian' : 'Thời gian trụ được';
-  statTime.textContent = formatTime(isWin ? runTotalTime : combat.elapsedTime);
-  statDamage.textContent = String(isWin ? runTotalDamage : combat.totalDamageDealt);
-  statDodges.textContent = String(isWin ? runTotalDodges : combat.perfectDodges);
-  btnRetry.textContent = isWin ? 'Chơi lại từ Màn 1' : 'Chơi lại màn này';
+  endCard.classList.toggle('end-card--grand', isWin);
+  endStatsGrid.classList.toggle('end-stats--grand', isWin);
+
+  if (isWin) {
+    endSub.textContent = `CHINH PHỤC ${STAGES.length}/${STAGES.length} MÀN · THÁI DƯƠNG THẦN ĐIỆN`;
+    endTitle.textContent = 'PHÁ ĐẢO TÀN TÍCH HỘ THẦN';
+    endTitle.classList.remove('is-defeat');
+    statTimeLabel.textContent = 'Tổng thời gian';
+    statTime.textContent = formatTime(runTotalTime);
+    statDamage.textContent = String(runTotalDamage);
+    statDodgesItem.hidden = true;
+    statCoinsItem.hidden = false;
+    statFruitsItem.hidden = false;
+    statCoins.textContent = `${totalAccumulatedCoins()} xu`;
+    statFruits.textContent = `${progress.ownedFruits.length}/${FRUITS.length}`;
+    endTribute.hidden = false;
+    btnRetry.textContent = 'Chơi lại';
+  } else {
+    endSub.textContent = `MÀN ${st.id} · ${st.name.toUpperCase()}`;
+    endTitle.textContent = 'GỤC NGÃ';
+    endTitle.classList.add('is-defeat');
+    statTimeLabel.textContent = 'Thời gian trụ được';
+    statTime.textContent = formatTime(combat.elapsedTime);
+    statDamage.textContent = String(combat.totalDamageDealt);
+    statDodgesItem.hidden = false;
+    statDodges.textContent = String(combat.perfectDodges);
+    statCoinsItem.hidden = true;
+    statFruitsItem.hidden = true;
+    endTribute.hidden = true;
+    btnRetry.textContent = 'Chơi lại màn này';
+  }
+
   screenEnd.hidden = false;
+  syncSoundAmbience();
 }
 
-btnStart.addEventListener('click', () => startGame(true));
+btnStart.addEventListener('click', () => startGameWithIntro(true));
 btnRetry.addEventListener('click', () => {
   const replayFromStart = lastOutcome === 'victory';
   startStage(replayFromStart ? 0 : stageIndex, true, replayFromStart);
 });
 
 syncCoinUI();
+syncFruitAndWeaponHUD();
+syncDevUI();
 applyStageTheme(0);
 
 // ===== Cập nhật HUD gọn nhẹ =====
@@ -2098,7 +3374,6 @@ function updateHud(rawDt) {
   bossHudEl.classList.toggle('is-summoning', wavePhase === 'summoning');
   bossNameEl.textContent = wavePhase === 'summoning' ? 'Đang triệu hồi...' : (boss.name || st.bossName);
 
-  // Vạch trễ thanh máu quái/boss & người chơi
   const lagK = 1 - Math.exp(-3.2 * rawDt);
   bossHpLag += (boss.hp - bossHpLag) * lagK;
   playerHpLag += (player.hp - playerHpLag) * lagK;
@@ -2146,25 +3421,28 @@ function updateHud(rawDt) {
   btnDash.classList.toggle('is-cooldown', dashFrac > 0.01);
   btnDash.classList.toggle('is-ready-flash', player.dashReadyFlash > 0);
 
-  // Hồi chiêu Kỹ năng lao chém 4.0s
-  const skillFrac = Math.max(0, Math.min(1, player.skillCooldown / PLAYER.skill.cooldown));
-  deskSkillCdBg.style.transform = `scaleY(${skillFrac.toFixed(3)})`;
-  deskSlotSkill.classList.toggle('is-cooldown', skillFrac > 0.01);
-  deskSkillTimer.textContent = skillFrac > 0.01 ? `${player.skillCooldown.toFixed(1)}s` : '';
+  // Hồi chiêu Z & X Trái năng lực
+  const zMax = Math.max(0.1, player.fruitCooldownZMax || 3.5);
+  const zFrac = Math.max(0, Math.min(1, player.fruitCooldownZ / zMax));
+  deskSkillZCdBg.style.transform = `scaleY(${zFrac.toFixed(3)})`;
+  deskSlotSkillZ.classList.toggle('is-cooldown', zFrac > 0.01);
+  deskSkillZTimer.textContent = zFrac > 0.01 ? `${player.fruitCooldownZ.toFixed(1)}s` : '';
+  skillZRingFg.style.strokeDashoffset = String((RING_CIRCUMFERENCE * (1 - zFrac)).toFixed(2));
+  btnSkillZ.classList.toggle('is-cooldown', zFrac > 0.01);
+  touchSkillZTimer.textContent = zFrac > 0.01 ? String(Math.ceil(player.fruitCooldownZ)) : '';
 
-  skillRingFg.style.strokeDashoffset = String((RING_CIRCUMFERENCE * (1 - skillFrac)).toFixed(2));
-  btnSkill.classList.toggle('is-cooldown', skillFrac > 0.01);
-  touchSkillTimer.textContent = skillFrac > 0.01 ? String(Math.ceil(player.skillCooldown)) : '';
+  const xMax = Math.max(0.1, player.fruitCooldownXMax || 5.0);
+  const xFrac = Math.max(0, Math.min(1, player.fruitCooldownX / xMax));
+  deskSkillXCdBg.style.transform = `scaleY(${xFrac.toFixed(3)})`;
+  deskSlotSkillX.classList.toggle('is-cooldown', xFrac > 0.01);
+  deskSkillXTimer.textContent = xFrac > 0.01 ? `${player.fruitCooldownX.toFixed(1)}s` : '';
+  skillXRingFg.style.strokeDashoffset = String((RING_CIRCUMFERENCE * (1 - xFrac)).toFixed(2));
+  btnSkillX.classList.toggle('is-cooldown', xFrac > 0.01);
+  touchSkillXTimer.textContent = xFrac > 0.01 ? String(Math.ceil(player.fruitCooldownX)) : '';
 
-  if (hotbarSkillCdBg) hotbarSkillCdBg.style.transform = `scaleY(${skillFrac.toFixed(3)})`;
-  if (hotbarSlotSkill) hotbarSlotSkill.classList.toggle('is-cooldown', skillFrac > 0.01);
-  if (hotbarSkillCdText) hotbarSkillCdText.textContent = skillFrac > 0.01 ? `${Math.ceil(player.skillCooldown)}` : '';
-
-  // Combo pips
   updateComboPips(deskComboPips, player.state, player.comboResetTimer, player.attackIndex);
   updateComboPips(touchComboPips, player.state, player.comboResetTimer, player.attackIndex);
 
-  // Callout & vignette Né Hoàn Hảo
   if (calloutTimer > 0) {
     calloutTimer -= rawDt;
     if (calloutTimer <= 0) calloutBannerEl.classList.remove('is-visible');
@@ -2190,14 +3468,13 @@ if (new URLSearchParams(window.location.search).get('autostart') === '1') {
   startGame(false);
 }
 
-// ===== Vòng lặp game với kẹp dt <= 0.05 & hỗ trợ pacing trên software WebGL =====
+// ===== Vòng lặp game với kẹp dt <= 0.05 =====
 let lastTime = performance.now();
-let frameId = 0;
 
 function afterDraw(cb) {
   const gl = renderer.getContext();
   if (!gl || typeof gl.fenceSync !== 'function') {
-    frameId = window.setTimeout(cb, 80);
+    window.setTimeout(cb, 80);
     return;
   }
   const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
@@ -2205,20 +3482,19 @@ function afterDraw(cb) {
   const poll = () => {
     const state = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
     if (state === gl.UNSIGNALED) {
-      frameId = window.setTimeout(poll, 5);
+      window.setTimeout(poll, 5);
     } else {
       if (sync) gl.deleteSync(sync);
-      frameId = window.setTimeout(cb, 80);
+      window.setTimeout(cb, 80);
     }
   };
-  frameId = window.setTimeout(poll, 5);
+  window.setTimeout(poll, 5);
 }
 
 function tick(now) {
   const rawDt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
   lastTime = now;
 
-  // Hoạt ảnh nhẹ cho tảng đá bay, bầu trời, tia nắng và bụi nắng
   const tSec = now * 0.0005;
   for (let i = 0; i < floatingRocks.length; i++) {
     const r = floatingRocks[i];
@@ -2266,13 +3542,18 @@ function tick(now) {
     }
   }
 
-  if (gameState === 'title') {
+  if (gameState === 'title' || gameState === 'intro') {
     boss.updateIdleVisual(rawDt);
-    player.updateCamera(camera, rawDt, boss, pillars, { x: 0, y: 0, z: 0 }, 0, true, false);
+    player.updateCamera(camera, rawDt, boss, pillars, { x: 0, y: 0, z: 0 }, 0, gameState === 'title', false);
     lockReticleEl.hidden = true;
   } else if (gameState === 'playing') {
     updateKeyboardMove();
-    const isSprintRequested = joystickState.sprinting || keysHeld.has('ShiftLeft') || keysHeld.has('ShiftRight');
+    const isSprintRequested =
+      joystickState.sprinting ||
+      keysHeld.has('ControlLeft') ||
+      keysHeld.has('ControlRight') ||
+      keysHeld.has('ShiftLeft') ||
+      keysHeld.has('ShiftRight');
     const simDt = combat.updateTiming(rawDt);
 
     if (simDt > 0) {
@@ -2285,6 +3566,7 @@ function tick(now) {
         () => (wavePhase === 'fighting' ? combat.tryTriggerPerfectDodge(player, boss) : false),
         isSprintRequested,
         pillars,
+        lockOn,
       );
 
       if (wavePhase === 'fighting') {
@@ -2296,7 +3578,13 @@ function tick(now) {
           particles,
           (shake) => combat.addShake(shake),
           pillars,
+          spawnDamageNumber,
+          () => {
+            showCallout('PHA 2', true, 1.35);
+            bossBarTrackEl.classList.add('is-phase2');
+          },
         );
+        combat.updateFruitEffects(simDt, player, boss, pillars);
         combat.resolveCombat(player, boss, pillars);
 
         if (!pendingOutcome) {
@@ -2307,18 +3595,22 @@ function tick(now) {
             syncLockOnUI();
             sound.playDefeat();
           } else if (boss.state === 'DEAD') {
-            const reward = boss.rewardCoins || (boss.isBoss ? 5 : 1);
+            const reward = boss.rewardCoins || (boss.isBoss ? getBossRewardCoins(stageIndex) : 1);
             progress.coins += reward;
+            if (boss.isBoss) {
+              progress.unlockedStage = Math.max(progress.unlockedStage || 1, Math.min(STAGES.length, stageIndex + 2));
+            }
             saveProgress(progress);
             syncCoinUI();
             spawnDamageNumber(boss.x, boss.chestHeight + 0.55, boss.z, `+${reward} xu`, 'coin');
             sound.playCoin();
+            if (boss.isBoss) {
+              sound.playBossDefeatRoar();
+            }
 
-            prevLockOnBeforeDissolve = lockOn;
-            lockOn = false;
-            syncLockOnUI();
             boss.startDissolve(particles, sound);
             wavePhase = 'dissolving';
+            syncSoundAmbience();
           }
         }
       } else if (wavePhase === 'dissolving') {
@@ -2364,13 +3656,13 @@ function tick(now) {
           boss.hidePortal();
           const facePlayerYaw = Math.atan2(player.x - portalTarget.x, player.z - portalTarget.z);
           boss.spawnWave(stageIndex, waveIndex, portalTarget.x, portalTarget.z, facePlayerYaw);
+          if (boss.isBoss) {
+            sound.playBossSpawnRoar();
+          }
+          syncSoundAmbience();
           bossHpLag = boss.maxHp;
           bossBarTrackEl.classList.remove('is-phase2');
           wavePhase = 'fighting';
-          if (prevLockOnBeforeDissolve) {
-            lockOn = true;
-            syncLockOnUI();
-          }
           showCallout(
             boss.isBoss ? STAGES[stageIndex].bossName : boss.name.toUpperCase(),
             boss.isBoss,
@@ -2384,10 +3676,9 @@ function tick(now) {
       debris.update(simDt);
       vfx.update(simDt, camera);
 
-      // Sáng nhẹ viền khảm đồng khi người chơi áp sát giới hạn đấu trường
       const pDist = Math.hypot(player.x, player.z);
       const edgeT = THREE.MathUtils.clamp((pDist - ARENA.edgeGlowStart) / (ARENA.playerMaxRadius - ARENA.edgeGlowStart), 0, 1);
-      rimGlowMat.opacity = 0.28 + edgeT * 0.42;
+      if (rimGlowMat) rimGlowMat.opacity = 0.28 + edgeT * 0.42;
     }
 
     if (pendingOutcome) {
@@ -2397,7 +3688,7 @@ function tick(now) {
       }
     }
 
-    player.updateCamera(camera, rawDt, boss, pillars, combat.shakeOffset, combat.shakeRoll, false, lockOn && wavePhase === 'fighting');
+    player.updateCamera(camera, rawDt, boss, pillars, combat.shakeOffset, combat.shakeRoll, false, lockOn);
     updateLockReticle();
     updateFloatingNumbers(rawDt);
     updateHud(rawDt);
@@ -2418,9 +3709,9 @@ function tick(now) {
   if (isSoftwareGl) {
     afterDraw(() => tick(performance.now()));
   } else {
-    frameId = requestAnimationFrame(tick);
+    requestAnimationFrame(tick);
   }
 }
 
 updateViewportSize();
-frameId = requestAnimationFrame(tick);
+requestAnimationFrame(tick);

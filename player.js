@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ARENA, BOSS, PLAYER, CAMERA, computePlayerStats } from './config.js';
+import { ARENA, BOSS, PLAYER, CAMERA, FRUIT_BY_ID, SWORD_BY_ID, computePlayerStats, computeFruitSkillDamage, computeSwordComboDamage } from './config.js';
 import { cameraPullInFraction, createSlashRibbonTexture, resolveCircleObstacles } from './combat.js';
 
 // Pre-allocated scratch helpers (zero GC in render loop)
@@ -51,6 +51,102 @@ function dampAngle(current, target, lambda, dt) {
   return current + diff * (1 - Math.exp(-lambda * dt));
 }
 
+function createExtrudedShape(points, depth, bevelSize = 0.025, bevelThickness = 0.03, bevelSegments = 2) {
+  const shape = new THREE.Shape();
+  shape.moveTo(points[0][0], points[0][1]);
+  for (let i = 1; i < points.length; i++) {
+    shape.lineTo(points[i][0], points[i][1]);
+  }
+  shape.closePath();
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth,
+    bevelEnabled: bevelSize > 0,
+    bevelSize,
+    bevelThickness,
+    bevelSegments,
+    curveSegments: 6,
+  });
+  geo.translate(0, 0, -depth / 2);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function createPauldronArcGeometry(outerR, thickness, height, arcRad) {
+  const pts = [
+    new THREE.Vector2(outerR - thickness, -height * 0.5),
+    new THREE.Vector2(outerR, -height * 0.44),
+    new THREE.Vector2(outerR * 1.05, 0.04 * height),
+    new THREE.Vector2(outerR * 0.88, height * 0.48),
+    new THREE.Vector2(outerR * 0.54, height * 0.58),
+    new THREE.Vector2(outerR * 0.48, height * 0.42),
+    new THREE.Vector2(outerR - thickness, 0),
+    new THREE.Vector2(outerR - thickness, -height * 0.5),
+  ];
+  const geo = new THREE.LatheGeometry(pts, 10, -arcRad / 2, arcRad);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function createCurvedKatanaBladeGeometry(length = 1.98, width = 0.145, curve = 0.18, depth = 0.024) {
+  const shape = new THREE.Shape();
+  shape.moveTo(-width * 0.46, 0.0);
+  shape.quadraticCurveTo(-width * 0.42 + curve * 0.46, length * 0.52, curve - width * 0.2, length * 0.9);
+  shape.lineTo(curve + width * 0.12, length + 0.14);
+  shape.quadraticCurveTo(width * 0.56 + curve * 0.48, length * 0.54, width * 0.48, 0.0);
+  shape.closePath();
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth,
+    bevelEnabled: true,
+    bevelSize: 0.012,
+    bevelThickness: 0.012,
+    bevelSegments: 2,
+    curveSegments: 10,
+  });
+  geo.translate(0, 0, -depth / 2);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function createCurvedKatanaEdgeGeometry(length = 1.95, width = 0.145, curve = 0.18, depth = 0.032) {
+  const shape = new THREE.Shape();
+  shape.moveTo(width * 0.18, 0.04);
+  shape.quadraticCurveTo(width * 0.34 + curve * 0.46, length * 0.53, curve + width * 0.02, length * 0.93);
+  shape.lineTo(curve + width * 0.12, length + 0.13);
+  shape.quadraticCurveTo(width * 0.58 + curve * 0.48, length * 0.54, width * 0.5, 0.04);
+  shape.closePath();
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth,
+    bevelEnabled: true,
+    bevelSize: 0.006,
+    bevelThickness: 0.006,
+    bevelSegments: 1,
+    curveSegments: 10,
+  });
+  geo.translate(0, 0, -depth / 2);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function createCurvedScabbardGeometry(length = 1.84, width = 0.17, curve = 0.16, depth = 0.055) {
+  const shape = new THREE.Shape();
+  shape.moveTo(-width * 0.52, 0.0);
+  shape.quadraticCurveTo(-width * 0.5 + curve * 0.46, length * 0.52, curve - width * 0.44, length);
+  shape.lineTo(curve + width * 0.44, length);
+  shape.quadraticCurveTo(width * 0.5 + curve * 0.46, length * 0.52, width * 0.52, 0.0);
+  shape.closePath();
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth,
+    bevelEnabled: true,
+    bevelSize: 0.015,
+    bevelThickness: 0.018,
+    bevelSegments: 2,
+    curveSegments: 10,
+  });
+  geo.translate(0, 0, -depth / 2);
+  geo.computeVertexNormals();
+  return geo;
+}
+
 export class Player {
   constructor(scene) {
     this.scene = scene;
@@ -68,8 +164,10 @@ export class Player {
     this.vz = 0;
     this.yaw = Math.PI; // Quay mặt về phía boss (0, 0, -4)
     const baseStats = computePlayerStats(null);
-    this.hp = baseStats.maxHp;
+    this.meleeLevel = baseStats.meleeLevel || 0;
+    this.swordLevel = 0;
     this.maxHp = baseStats.maxHp;
+    this.hp = baseStats.maxHp;
     this.stamina = baseStats.maxStamina;
     this.maxStamina = baseStats.maxStamina;
     this.staminaRegenRate = baseStats.staminaRegen;
@@ -77,28 +175,39 @@ export class Player {
     this.brawlerDamage = baseStats.brawlerDamage;
     this.skillDamage = baseStats.skillDamage;
     this.parryDamage = baseStats.parryDamage;
-    this.equippedSlot = 'sword'; // 'sword' | 'brawler'
+    this.equippedSlot = 'sword'; // 'sword' | 'brawler' | 'fruit'
+    this.lastWeaponSlot = 'sword'; // 'sword' | 'brawler'
+    this.equippedSwordId = 'rune';
+    this.equippedFruitId = null;
     this.vfx = null;
+    this.combat = null;
     this.brawlerGlows = [];
+    this.swordTsubas = {};
     this.staminaRegenTimer = 0;
     this.staminaFlashTimer = 0;
     this.isSprinting = false;
 
-    this.state = 'idle'; // idle | run | attack1 | attack2 | attack3 | skill | dash | parry | hit | dead
+    this.state = 'idle'; // idle | run | attack1 | attack2 | attack3 | skill | fruit_cast | fruit_dash | dash | parry | hit | dead
     this.stateTimer = 0;
     this.attackIndex = 0;
     this.comboResetTimer = 0;
     this.hitRegistered = false;
+    this.hit3SpecialTriggered = false;
     this.attackSwingDir = { x: 0, z: -1 };
     this.attackOrigin = { x: 0, z: 0 };
 
     // Input buffer
-    this.bufferedAction = null; // 'attack' | 'dash' | 'skill' | 'parry' | null
+    this.bufferedAction = null; // 'attack' | 'dash' | 'skill' | 'parry' | 'fruit_z' | 'fruit_x' | null
     this.bufferTimer = 0;
 
-    // Dash / skill / parry / i-frames
+    // Dash / skill / fruit / parry / i-frames
     this.dashCooldown = 0;
     this.skillCooldown = 0;
+    this.fruitCooldownZ = 0;
+    this.fruitCooldownX = 0;
+    this.fruitCooldownZMax = 3.5;
+    this.fruitCooldownXMax = 5.0;
+    this.activeFruitCast = null;
     this.parryCooldown = 0;
     this.parrySuccessFlash = 0;
     this.dashFlashTimer = 0;
@@ -160,128 +269,262 @@ export class Player {
   }
 
   _buildModel() {
-    // Vật liệu bóng loáng sắc nét trên nền đá xám nắng trưa: thép bạc sáng, áo choàng đỏ thẫm lì, viền vàng đồng bóng
+    // Giáp hiệp sĩ vát cạnh sắc nét dưới nắng trưa (tuyệt đối không dùng BoxGeometry)
     const steel = this._regMat(
-      { color: 0x9aa4b3, roughness: 0.32, metalness: 0.78, envMapIntensity: 0.55 },
-      { color: 0xb4becc },
+      { color: 0xa2adbc, roughness: 0.28, metalness: 0.82, envMapIntensity: 0.65 },
+      { color: 0xb8c2d0 },
     );
     const darkArmor = this._regMat(
-      { color: 0x262d38, roughness: 0.6, metalness: 0.36, envMapIntensity: 0.4 },
-      { color: 0x3b4454 },
+      { color: 0x28303c, roughness: 0.56, metalness: 0.4, envMapIntensity: 0.42 },
+      { color: 0x3d4758 },
     );
     const goldTrim = this._regMat(
-      { color: 0xd6a23e, roughness: 0.28, metalness: 0.86, envMapIntensity: 0.72 },
-      { color: 0xeab958 },
+      { color: 0xd9a742, roughness: 0.26, metalness: 0.88, envMapIntensity: 0.78 },
+      { color: 0xecc062 },
     );
     const capeMat = this._regMat(
-      { color: 0x8a181e, roughness: 0.94, metalness: 0.0, envMapIntensity: 0.15, side: THREE.DoubleSide },
-      { color: 0x9e2127, side: THREE.DoubleSide },
+      { color: 0x8e1920, roughness: 0.92, metalness: 0.0, envMapIntensity: 0.16, side: THREE.DoubleSide },
+      { color: 0xa3232a, side: THREE.DoubleSide },
     );
     const visorMat = this._regMat(
-      { color: 0xdcf4ff, emissive: 0x38bdf8, emissiveIntensity: 1.75, roughness: 0.16, metalness: 0.15 },
-      { color: 0xbcebff, emissive: 0x1ea1e6, emissiveIntensity: 1.1 },
+      { color: 0xdcf4ff, emissive: 0x38bdf8, emissiveIntensity: 1.8, roughness: 0.16, metalness: 0.15 },
+      { color: 0xbcebff, emissive: 0x1ea1e6, emissiveIntensity: 1.15 },
     );
     this.visorMat = visorMat;
+
     const bladeSteel = this._regMat(
-      { color: 0xe2e8f0, roughness: 0.14, metalness: 0.95 },
+      { color: 0xe2e8f0, roughness: 0.14, metalness: 0.94, envMapIntensity: 0.88 },
       { color: 0xe8edf4 },
     );
+    this.bladeBodyMat = bladeSteel;
     const bladeEdge = this._regMat(
-      { color: 0x7dd3fc, emissive: 0x0ea5e9, emissiveIntensity: 0.95, roughness: 0.18, metalness: 0.6 },
-      { color: 0x7dd3fc, emissive: 0x0284c7, emissiveIntensity: 0.8 },
+      { color: 0x7dd3fc, emissive: 0x0ea5e9, emissiveIntensity: 1.1, roughness: 0.16, metalness: 0.55 },
+      { color: 0x7dd3fc, emissive: 0x0284c7, emissiveIntensity: 0.85 },
     );
     this.bladeEdgeMat = bladeEdge;
+    const swordTrimMat = this._regMat(
+      { color: 0xd9a742, roughness: 0.24, metalness: 0.9, envMapIntensity: 0.8 },
+      { color: 0xecc062 },
+    );
+    this.swordTrimMat = swordTrimMat;
+    const scabbardMat = this._regMat(
+      { color: 0x1e293b, roughness: 0.42, metalness: 0.52, envMapIntensity: 0.45 },
+      { color: 0x334155 },
+    );
+    this.scabbardMat = scabbardMat;
 
-    // Chân trái & chân phải (pivot tại hông y = 0.82)
-    const thighGeo = new THREE.BoxGeometry(0.24, 0.44, 0.26);
-    const bootGeo = new THREE.BoxGeometry(0.26, 0.44, 0.34);
+    // Chân trái & chân phải thuôn vát cạnh (khớp cầu + khiên gối nhọn + giáp ống chân + mũi giày vát)
+    const hipJointGeo = new THREE.SphereGeometry(0.135, 8, 6);
+    const thighGeo = new THREE.CylinderGeometry(0.135, 0.11, 0.42, 8);
+    const kneeJointGeo = new THREE.SphereGeometry(0.115, 8, 6);
+    const kneeShieldGeo = createExtrudedShape(
+      [[0, 0.11], [0.1, 0.02], [0.07, -0.09], [0, -0.14], [-0.07, -0.09], [-0.1, 0.02]],
+      0.06,
+      0.015,
+      0.02,
+      1,
+    );
+    const shinGeo = new THREE.CylinderGeometry(0.12, 0.105, 0.36, 8);
+    const bootGeo = createExtrudedShape(
+      [[-0.12, -0.08], [0.12, -0.08], [0.1, 0.14], [0, 0.19], [-0.1, 0.14]],
+      0.28,
+      0.025,
+      0.025,
+      1,
+    );
+    bootGeo.rotateX(Math.PI / 2);
 
     for (const side of [-1, 1]) {
       const legPivot = new THREE.Group();
-      legPivot.position.set(side * 0.2, 0.82, 0);
+      legPivot.position.set(side * 0.195, 0.82, 0);
+      this._addMesh(legPivot, hipJointGeo, darkArmor);
       const thigh = this._addMesh(legPivot, thighGeo, darkArmor);
-      thigh.position.y = -0.2;
+      thigh.position.y = -0.21;
+      const kneeBall = this._addMesh(legPivot, kneeJointGeo, darkArmor);
+      kneeBall.position.set(0, -0.4, 0.01);
+      const kneeShield = this._addMesh(legPivot, kneeShieldGeo, goldTrim);
+      kneeShield.position.set(0, -0.39, 0.13);
+      const shin = this._addMesh(legPivot, shinGeo, steel);
+      shin.position.set(0, -0.58, 0.01);
       const boot = this._addMesh(legPivot, bootGeo, steel);
-      boot.position.set(0, -0.58, 0.04);
-      const knee = this._addMesh(legPivot, new THREE.BoxGeometry(0.22, 0.16, 0.16), goldTrim);
-      knee.position.set(0, -0.38, 0.14);
+      boot.position.set(0, -0.74, 0.07);
       this.bodyGroup.add(legPivot);
       if (side < 0) this.parts.leftLeg = legPivot;
       else this.parts.rightLeg = legPivot;
     }
 
-    // Hông / đai giáp
-    const waist = this._addMesh(this.bodyGroup, new THREE.BoxGeometry(0.66, 0.26, 0.42), darkArmor);
+    // Hông chữ V vát cạnh & thắt lưng khóa kim cương
+    const waistGeo = createExtrudedShape(
+      [[-0.33, 0.14], [0.33, 0.14], [0.25, -0.12], [0, -0.2], [-0.25, -0.12]],
+      0.34,
+      0.03,
+      0.03,
+      1,
+    );
+    const waist = this._addMesh(this.bodyGroup, waistGeo, darkArmor);
     waist.position.y = 0.92;
-    const belt = this._addMesh(this.bodyGroup, new THREE.BoxGeometry(0.7, 0.09, 0.46), goldTrim);
+    const belt = this._addMesh(this.bodyGroup, new THREE.CylinderGeometry(0.35, 0.33, 0.095, 10), goldTrim);
+    belt.scale.set(1.06, 1.0, 0.72);
     belt.position.y = 0.96;
+    const buckle = this._addMesh(
+      this.bodyGroup,
+      createExtrudedShape([[0, 0.08], [0.09, 0], [0, -0.08], [-0.09, 0]], 0.045, 0.012, 0.012, 1),
+      goldTrim,
+    );
+    buckle.position.set(0, 0.96, 0.24);
 
-    // Thân trên (pivot để xoay khi vung kiếm)
+    // Thân trên hình chữ V thuôn xuống eo
     const torsoPivot = new THREE.Group();
     torsoPivot.position.y = 1.02;
     this.bodyGroup.add(torsoPivot);
     this.parts.torso = torsoPivot;
 
-    const chest = this._addMesh(torsoPivot, new THREE.BoxGeometry(0.74, 0.64, 0.46), steel);
-    chest.position.y = 0.32;
-    const breastTrim = this._addMesh(torsoPivot, new THREE.BoxGeometry(0.56, 0.38, 0.08), goldTrim);
-    breastTrim.position.set(0, 0.38, 0.23);
+    const chestGeo = createExtrudedShape(
+      [
+        [-0.39, 0.62],
+        [-0.2, 0.68],
+        [0.2, 0.68],
+        [0.39, 0.62],
+        [0.33, 0.32],
+        [0.24, 0.02],
+        [0, -0.05],
+        [-0.24, 0.02],
+        [-0.33, 0.32],
+      ],
+      0.34,
+      0.045,
+      0.05,
+      2,
+    );
+    this._addMesh(torsoPivot, chestGeo, steel);
 
-    // Cổ & mũ giáp
-    const neck = this._addMesh(torsoPivot, new THREE.CylinderGeometry(0.14, 0.17, 0.14, 8), darkArmor);
-    neck.position.y = 0.68;
+    const breastTrimGeo = createExtrudedShape(
+      [[-0.28, 0.16], [0.28, 0.16], [0.18, -0.14], [0, -0.22], [-0.18, -0.14]],
+      0.09,
+      0.02,
+      0.025,
+      1,
+    );
+    const breastTrim = this._addMesh(torsoPivot, breastTrimGeo, goldTrim);
+    breastTrim.position.set(0, 0.39, 0.2);
 
+    const backPlate = this._addMesh(
+      torsoPivot,
+      createExtrudedShape([[-0.22, 0.24], [0.22, 0.24], [0.14, -0.22], [0, -0.28], [-0.14, -0.22]], 0.08, 0.02, 0.02, 1),
+      darkArmor,
+    );
+    backPlate.position.set(0, 0.34, -0.2);
+
+    const collar = this._addMesh(torsoPivot, new THREE.CylinderGeometry(0.18, 0.24, 0.09, 8), goldTrim);
+    collar.scale.set(1.12, 1, 0.9);
+    collar.position.y = 0.66;
+    const neck = this._addMesh(torsoPivot, new THREE.CylinderGeometry(0.13, 0.16, 0.14, 8), darkArmor);
+    neck.position.y = 0.7;
+
+    // Mũ giáp hiệp sĩ vát cạnh + mào cong + khe mắt chữ V phát sáng
     const headGroup = new THREE.Group();
-    headGroup.position.y = 0.9;
+    headGroup.position.y = 0.92;
     torsoPivot.add(headGroup);
     this.parts.head = headGroup;
 
-    const helm = this._addMesh(headGroup, new THREE.BoxGeometry(0.38, 0.42, 0.4), steel);
-    helm.position.y = 0.02;
-    const crest = this._addMesh(headGroup, new THREE.BoxGeometry(0.08, 0.22, 0.48), goldTrim);
-    crest.position.set(0, 0.24, -0.02);
-    const visor = this._addMesh(headGroup, new THREE.BoxGeometry(0.3, 0.07, 0.08), visorMat, false, false);
-    visor.position.set(0, 0.04, 0.19);
-    const cheek = this._addMesh(headGroup, new THREE.BoxGeometry(0.4, 0.12, 0.36), darkArmor);
-    cheek.position.set(0, -0.1, 0.04);
+    const helmGeo = createExtrudedShape(
+      [[-0.18, 0.21], [0.18, 0.21], [0.21, 0.02], [0.15, -0.19], [0, -0.25], [-0.15, -0.19], [-0.21, 0.02]],
+      0.32,
+      0.035,
+      0.04,
+      2,
+    );
+    this._addMesh(headGroup, helmGeo, steel);
 
-    // Giáp vai (Pauldrons)
-    const pauldronGeo = new THREE.BoxGeometry(0.36, 0.26, 0.42);
-    const pauldronTrimGeo = new THREE.BoxGeometry(0.38, 0.06, 0.44);
+    const cheekGeo = createExtrudedShape(
+      [[-0.2, 0.06], [0.2, 0.06], [0.14, -0.12], [0, -0.16], [-0.14, -0.12]],
+      0.24,
+      0.025,
+      0.025,
+      1,
+    );
+    const cheek = this._addMesh(headGroup, cheekGeo, darkArmor);
+    cheek.position.set(0, -0.09, 0.05);
+
+    const crestGeo = createExtrudedShape(
+      [[0, 0], [0.22, 0.12], [0.06, 0.24], [-0.24, 0.18], [-0.24, 0.02]],
+      0.05,
+      0.015,
+      0.015,
+      1,
+    );
+    crestGeo.rotateY(Math.PI / 2);
+    const crest = this._addMesh(headGroup, crestGeo, goldTrim);
+    crest.position.set(0, 0.18, -0.01);
+
+    const visorGeo = createExtrudedShape(
+      [[-0.15, 0.035], [0.15, 0.035], [0.12, -0.028], [0, -0.042], [-0.12, -0.028]],
+      0.05,
+      0.008,
+      0.008,
+      1,
+    );
+    const visor = this._addMesh(headGroup, visorGeo, visorMat, false, false);
+    visor.position.set(0, 0.045, 0.19);
+
+    // Giáp vai cong 2 tầng LatheGeometry + viền vàng đồng
+    const pTopGeo = createPauldronArcGeometry(0.28, 0.055, 0.22, Math.PI * 0.9);
+    const pLowGeo = createPauldronArcGeometry(0.25, 0.045, 0.15, Math.PI * 0.85);
+    const pTrimGeo = new THREE.TorusGeometry(0.23, 0.02, 5, 10, Math.PI * 0.86);
     for (const side of [-1, 1]) {
-      const p = this._addMesh(torsoPivot, pauldronGeo, steel);
-      p.position.set(side * 0.5, 0.54, 0);
-      p.rotation.z = -side * 0.28;
-      const pt = this._addMesh(torsoPivot, pauldronTrimGeo, goldTrim);
-      pt.position.set(side * 0.53, 0.44, 0);
-      pt.rotation.z = -side * 0.28;
+      const pGrp = new THREE.Group();
+      pGrp.position.set(side * 0.44, 0.56, 0);
+      pGrp.rotation.y = side > 0 ? Math.PI / 2 : -Math.PI / 2;
+      pGrp.rotation.x = 0.24;
+      const topP = this._addMesh(pGrp, pTopGeo, steel);
+      topP.position.y = 0.04;
+      const lowP = this._addMesh(pGrp, pLowGeo, darkArmor);
+      lowP.position.y = -0.1;
+      const rim = this._addMesh(pGrp, pTrimGeo, goldTrim);
+      rim.rotation.x = Math.PI / 2;
+      rim.rotation.z = -Math.PI * 0.43;
+      rim.position.y = -0.05;
+      torsoPivot.add(pGrp);
     }
 
-    // Áo choàng 4 đốt đung đưa theo vận tốc
+    // Áo choàng 4 đốt vát cạnh đung đưa theo vận tốc
     const capeRoot = new THREE.Group();
-    capeRoot.position.set(0, 0.56, -0.24);
+    capeRoot.position.set(0, 0.58, -0.22);
     torsoPivot.add(capeRoot);
     let parentSeg = capeRoot;
     const segLen = 0.32;
     for (let i = 0; i < 4; i++) {
       const segPivot = new THREE.Group();
       if (i > 0) segPivot.position.set(0, -segLen, 0);
-      const width = 0.54 + i * 0.06;
-      const segGeo = new THREE.BoxGeometry(width, segLen + 0.03, 0.045);
-      const segMesh = this._addMesh(segPivot, segGeo, capeMat, true, false);
-      segMesh.position.y = -segLen / 2;
+      const wTop = 0.26 + i * 0.028;
+      const wBot = 0.29 + i * 0.032;
+      const segGeo = i === 3
+        ? createExtrudedShape(
+            [[-wTop, 0], [wTop, 0], [wBot, -segLen], [wBot * 0.35, -segLen * 0.78], [0, -segLen * 1.12], [-wBot * 0.35, -segLen * 0.78], [-wBot, -segLen]],
+            0.032,
+            0.008,
+            0.01,
+            1,
+          )
+        : createExtrudedShape(
+            [[-wTop, 0], [wTop, 0], [wBot, -segLen - 0.02], [-wBot, -segLen - 0.02]],
+            0.032,
+            0.008,
+            0.01,
+            1,
+          );
+      this._addMesh(segPivot, segGeo, capeMat, true, false);
       parentSeg.add(segPivot);
       this.capeSegments.push(segPivot);
       parentSeg = segPivot;
     }
 
-    // Tay trái
-    const leftArm = new THREE.Group();
-    leftArm.position.set(-0.5, 0.5, 0);
-    const lUpper = this._addMesh(leftArm, new THREE.BoxGeometry(0.2, 0.52, 0.22), darkArmor);
-    lUpper.position.y = -0.26;
-    const lGauntlet = this._addMesh(leftArm, new THREE.BoxGeometry(0.22, 0.28, 0.24), steel);
-    lGauntlet.position.y = -0.46;
+    // Tay trái & tay phải thuôn gọn có khớp cầu vai/khuỷu + găng tay chiến đấu
+    const shoulderSphGeo = new THREE.SphereGeometry(0.12, 8, 6);
+    const upperArmGeo = new THREE.CylinderGeometry(0.105, 0.088, 0.26, 8);
+    const elbowSphGeo = new THREE.SphereGeometry(0.092, 8, 6);
+    const gauntGeo = new THREE.CylinderGeometry(0.108, 0.095, 0.26, 8);
+    const fistGeo = new THREE.IcosahedronGeometry(0.088, 0);
     const knuckleRingGeo = new THREE.TorusGeometry(0.145, 0.028, 6, 16);
     knuckleRingGeo.rotateX(Math.PI / 2);
     const knuckleGlowMat = new THREE.MeshBasicMaterial({
@@ -291,52 +534,128 @@ export class Player {
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
-    const lGlow = new THREE.Mesh(knuckleRingGeo, knuckleGlowMat);
-    lGlow.position.y = -0.57;
-    lGlow.visible = false;
-    leftArm.add(lGlow);
-    this.brawlerGlows.push(lGlow);
-    torsoPivot.add(leftArm);
-    this.parts.leftArm = leftArm;
 
-    // Tay phải + Đại kiếm
-    const rightArm = new THREE.Group();
-    rightArm.position.set(0.5, 0.5, 0);
-    const rUpper = this._addMesh(rightArm, new THREE.BoxGeometry(0.2, 0.52, 0.22), darkArmor);
-    rUpper.position.y = -0.26;
-    const rGauntlet = this._addMesh(rightArm, new THREE.BoxGeometry(0.22, 0.28, 0.24), steel);
-    rGauntlet.position.y = -0.46;
-    const rGlow = new THREE.Mesh(knuckleRingGeo, knuckleGlowMat);
-    rGlow.position.y = -0.57;
-    rGlow.visible = false;
-    rightArm.add(rGlow);
-    this.brawlerGlows.push(rGlow);
-    torsoPivot.add(rightArm);
+    const buildArm = (side) => {
+      const arm = new THREE.Group();
+      arm.position.set(side * 0.5, 0.5, 0);
+      this._addMesh(arm, shoulderSphGeo, darkArmor);
+      const upper = this._addMesh(arm, upperArmGeo, darkArmor);
+      upper.position.y = -0.14;
+      const elbow = this._addMesh(arm, elbowSphGeo, goldTrim);
+      elbow.position.y = -0.28;
+      const gaunt = this._addMesh(arm, gauntGeo, steel);
+      gaunt.position.y = -0.42;
+      const fist = this._addMesh(arm, fistGeo, darkArmor);
+      fist.position.y = -0.56;
+      const glow = new THREE.Mesh(knuckleRingGeo, knuckleGlowMat);
+      glow.position.y = -0.57;
+      glow.visible = false;
+      arm.add(glow);
+      this.brawlerGlows.push(glow);
+      torsoPivot.add(arm);
+      return arm;
+    };
+
+    this.parts.leftArm = buildArm(-1);
+    const rightArm = buildArm(1);
     this.parts.rightArm = rightArm;
 
-    // Đại kiếm lớn (gắn vào cổ tay phải)
+    // Katana cong vát cạnh + chuôi tiện tròn + 5 chắn tsuba hoán đổi + vỏ bao kiếm đeo hông
     const swordPivot = new THREE.Group();
     swordPivot.position.set(0, -0.54, 0.08);
     swordPivot.rotation.x = Math.PI / 2 - 0.12;
     rightArm.add(swordPivot);
     this.parts.sword = swordPivot;
 
-    const handle = this._addMesh(swordPivot, new THREE.CylinderGeometry(0.04, 0.042, 0.52, 6), darkArmor);
-    handle.position.y = -0.14;
-    const pommel = this._addMesh(swordPivot, new THREE.OctahedronGeometry(0.085, 0), goldTrim);
-    pommel.position.y = -0.44;
-    const guard = this._addMesh(swordPivot, new THREE.BoxGeometry(0.68, 0.1, 0.18), goldTrim);
-    guard.position.y = 0.14;
+    const tsukaPts = [
+      new THREE.Vector2(0.0, -0.46),
+      new THREE.Vector2(0.065, -0.42),
+      new THREE.Vector2(0.042, -0.35),
+      new THREE.Vector2(0.036, 0.0),
+      new THREE.Vector2(0.052, 0.12),
+      new THREE.Vector2(0.0, 0.13),
+    ];
+    this._addMesh(swordPivot, new THREE.LatheGeometry(tsukaPts, 8), darkArmor);
+    const pommel = this._addMesh(swordPivot, new THREE.OctahedronGeometry(0.068, 0), swordTrimMat);
+    pommel.position.y = -0.46;
+    const habaki = this._addMesh(swordPivot, new THREE.CylinderGeometry(0.064, 0.072, 0.07, 8), swordTrimMat);
+    habaki.scale.set(1.25, 1, 0.72);
+    habaki.position.y = 0.16;
 
-    const bladeBody = this._addMesh(swordPivot, new THREE.BoxGeometry(0.22, 1.85, 0.055), bladeSteel);
-    bladeBody.position.y = 1.1;
-    const tip = this._addMesh(swordPivot, new THREE.ConeGeometry(0.155, 0.42, 4), bladeSteel);
-    tip.rotation.y = Math.PI / 4;
-    tip.scale.set(1.0, 1.0, 0.28);
-    tip.position.y = 2.22;
+    // 5 chắn kiếm (Tsuba) theo từng thanh kiếm
+    const makeTsubaGroup = () => {
+      const g = new THREE.Group();
+      g.position.y = 0.13;
+      g.visible = false;
+      swordPivot.add(g);
+      return g;
+    };
 
-    const runeCore = this._addMesh(swordPivot, new THREE.BoxGeometry(0.07, 1.72, 0.072), bladeEdge, false, false);
-    runeCore.position.y = 1.08;
+    // 1. Cổ Ngữ (rune): chắn thoi vát cạnh + vòng nhỏ
+    const tRune = makeTsubaGroup();
+    this._addMesh(tRune, createExtrudedShape([[-0.22, 0.02], [0, 0.055], [0.22, 0.02], [0.16, -0.02], [0, -0.045], [-0.16, -0.02]], 0.08, 0.01, 0.01, 1), swordTrimMat);
+    tRune.visible = true;
+    this.swordTsubas.rune = tRune;
+
+    // 2. Wado: chắn tròn đơn giản tinh gọn
+    const tWado = makeTsubaGroup();
+    this._addMesh(tWado, new THREE.CylinderGeometry(0.16, 0.16, 0.032, 16), swordTrimMat);
+    this.swordTsubas.wado = tWado;
+
+    // 3. Sandai: chắn chữ thập khuyết răng quỷ
+    const tSandai = makeTsubaGroup();
+    const sandaiRing = this._addMesh(tSandai, new THREE.TorusGeometry(0.145, 0.024, 6, 12), swordTrimMat);
+    sandaiRing.rotation.x = Math.PI / 2;
+    this._addMesh(tSandai, createExtrudedShape([[-0.2, 0.035], [0.2, 0.035], [0.14, -0.035], [-0.14, -0.035]], 0.22, 0.008, 0.008, 1), swordTrimMat);
+    this.swordTsubas.sandai = tSandai;
+
+    // 4. Shusui: chắn hoa cúc 8 cánh hắc đao
+    const tShusui = makeTsubaGroup();
+    this._addMesh(tShusui, new THREE.CylinderGeometry(0.175, 0.175, 0.034, 8), swordTrimMat);
+    const shuRing = this._addMesh(tShusui, new THREE.TorusGeometry(0.13, 0.018, 5, 8), bladeEdge, false, false);
+    shuRing.rotation.x = Math.PI / 2;
+    this.swordTsubas.shusui = tShusui;
+
+    // 5. Enma: chắn 3 thùy hoa vàng lôi hỏa uy nghi
+    const tEnma = makeTsubaGroup();
+    const enmaRing = this._addMesh(tEnma, new THREE.TorusGeometry(0.175, 0.028, 6, 18), swordTrimMat);
+    enmaRing.rotation.x = Math.PI / 2;
+    const lobeGeo = new THREE.CylinderGeometry(0.068, 0.068, 0.036, 10);
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI * 2;
+      const lobe = this._addMesh(tEnma, lobeGeo, swordTrimMat);
+      lobe.position.set(Math.sin(a) * 0.11, 0, Math.cos(a) * 0.11);
+    }
+    this.swordTsubas.enma = tEnma;
+
+    // Lưỡi katana cong vát cạnh & sống mép phát sáng
+    const katanaBladeGeo = createCurvedKatanaBladeGeometry(1.98, 0.145, 0.18, 0.024);
+    katanaBladeGeo.rotateY(Math.PI / 2);
+    const bladeBody = this._addMesh(swordPivot, katanaBladeGeo, bladeSteel);
+    bladeBody.position.y = 0.17;
+
+    const katanaEdgeGeo = createCurvedKatanaEdgeGeometry(1.95, 0.145, 0.18, 0.032);
+    katanaEdgeGeo.rotateY(Math.PI / 2);
+    const runeCore = this._addMesh(swordPivot, katanaEdgeGeo, bladeEdge, false, false);
+    runeCore.position.y = 0.17;
+
+    // Vỏ bao kiếm cong đeo hông trái
+    const scabbardPivot = new THREE.Group();
+    scabbardPivot.position.set(-0.33, 0.88, -0.02);
+    scabbardPivot.rotation.set(-1.12, 0.14, 0.22);
+    this.bodyGroup.add(scabbardPivot);
+    this.parts.scabbard = scabbardPivot;
+
+    const scabbardGeo = createCurvedScabbardGeometry(1.86, 0.175, 0.16, 0.056);
+    scabbardGeo.rotateY(Math.PI / 2);
+    this._addMesh(scabbardPivot, scabbardGeo, scabbardMat);
+    const scBandGeo = new THREE.TorusGeometry(0.11, 0.018, 5, 12);
+    for (const bandY of [0.18, 0.92, 1.72]) {
+      const b = this._addMesh(scabbardPivot, scBandGeo, swordTrimMat);
+      b.rotation.x = Math.PI / 2;
+      b.scale.set(0.65, 1.05, 1.0);
+      b.position.set(0, bandY, bandY > 1.2 ? -0.1 : bandY > 0.5 ? -0.04 : 0);
+    }
   }
 
   _buildSlashArc() {
@@ -480,7 +799,8 @@ export class Player {
     const torsoGeo = new THREE.CylinderGeometry(0.32, 0.2, 0.72, 6);
     const legGeo = new THREE.CylinderGeometry(0.11, 0.09, 0.85, 5);
     const capeGeo = new THREE.PlaneGeometry(0.62, 1.05);
-    const bladeGhostGeo = new THREE.BoxGeometry(0.14, 1.95, 0.05);
+    const bladeGhostGeo = createCurvedKatanaBladeGeometry(1.9, 0.14, 0.16, 0.02);
+    bladeGhostGeo.rotateY(Math.PI / 2);
     for (let i = 0; i < PLAYER.skill.afterimageCount; i++) {
       const mat = new THREE.MeshBasicMaterial({
         color: 0x00c8ff,
@@ -520,17 +840,73 @@ export class Player {
     this.vfx = vfx;
   }
 
+  setCombat(combat) {
+    this.combat = combat;
+  }
+
+  _getSwordSpec() {
+    return SWORD_BY_ID[this.equippedSwordId] || SWORD_BY_ID.rune;
+  }
+
+  setEquippedSword(swordId) {
+    const id = swordId && SWORD_BY_ID[swordId] ? swordId : 'rune';
+    this.equippedSwordId = id;
+    const spec = SWORD_BY_ID[id];
+    const applyPairColor = (entry, colorHex, emissiveHex = null, emissiveIntensity = null) => {
+      if (!entry) return;
+      entry.baseColor.setHex(colorHex);
+      entry.std.color.setHex(colorHex);
+      entry.low.color.setHex(colorHex);
+      if (emissiveHex !== null) {
+        entry.baseEmissive.setHex(emissiveHex);
+        entry.baseEmissiveIntensity = emissiveIntensity;
+        if (this.flashTimer <= 0) {
+          entry.std.emissive.setHex(emissiveHex);
+          entry.std.emissiveIntensity = emissiveIntensity;
+          entry.low.emissive.setHex(emissiveHex);
+          entry.low.emissiveIntensity = emissiveIntensity * 0.72;
+        }
+      }
+    };
+    applyPairColor(this.bladeBodyMat, spec.bladeColor);
+    applyPairColor(this.bladeEdgeMat, spec.edgeColor, spec.edgeEmissive, 1.25);
+    applyPairColor(this.swordTrimMat, spec.tsubaColor);
+    applyPairColor(this.scabbardMat, spec.scabbardColor);
+
+    for (const [key, grp] of Object.entries(this.swordTsubas)) {
+      if (grp) grp.visible = key === id;
+    }
+  }
+
+  setEquippedFruit(fruitId) {
+    this.equippedFruitId = fruitId && FRUIT_BY_ID[fruitId] ? fruitId : null;
+    const fruit = this.equippedFruitId ? FRUIT_BY_ID[this.equippedFruitId] : null;
+    this.fruitCooldownZMax = fruit ? fruit.z.cooldown : 3.5;
+    this.fruitCooldownXMax = fruit ? fruit.x.cooldown : 5.0;
+    this.fruitCooldownZ = 0;
+    this.fruitCooldownX = 0;
+  }
+
   setEquippedSlot(slotId) {
-    const next = slotId === 'brawler' ? 'brawler' : 'sword';
+    const next = slotId === 'brawler' ? 'brawler' : slotId === 'fruit' ? 'fruit' : 'sword';
     this.equippedSlot = next;
-    const isBrawler = next === 'brawler';
+    if (next === 'brawler' || next === 'sword') {
+      this.lastWeaponSlot = next;
+    }
+    const weapon = this._activeWeaponKind();
+    const isBrawler = weapon === 'brawler';
     if (this.parts.sword) this.parts.sword.visible = !isBrawler;
+    if (this.parts.scabbard) this.parts.scabbard.visible = !isBrawler;
     for (const g of this.brawlerGlows) {
       g.visible = isBrawler;
     }
     this.attackIndex = 0;
     this.comboResetTimer = 0;
     this.slashGroup.visible = false;
+  }
+
+  _activeWeaponKind() {
+    return this.equippedSlot === 'fruit' ? this.lastWeaponSlot : this.equippedSlot;
   }
 
   setGraphicsQuality(preset) {
@@ -548,6 +924,8 @@ export class Player {
     const prevMaxHp = this.maxHp;
     const prevMaxSt = this.maxStamina;
     const s = computePlayerStats(stats);
+    this.meleeLevel = s.meleeLevel || 0;
+    this.swordLevel = stats?.sword || 0;
     this.maxHp = s.maxHp;
     this.maxStamina = s.maxStamina;
     this.staminaRegenRate = s.staminaRegen;
@@ -596,6 +974,9 @@ export class Player {
     this.bufferTimer = 0;
     this.dashCooldown = 0;
     this.skillCooldown = 0;
+    this.fruitCooldownZ = 0;
+    this.fruitCooldownX = 0;
+    this.activeFruitCast = null;
     this.parryCooldown = 0;
     this.parrySuccessFlash = 0;
     this.iFrameTimer = 0;
@@ -646,7 +1027,7 @@ export class Player {
   }
 
   isInvulnerable() {
-    return this.iFrameTimer > 0 || this.state === 'dash' || this.state === 'skill';
+    return this.iFrameTimer > 0 || this.state === 'dash' || this.state === 'skill' || this.state === 'fruit_dash';
   }
 
   isParrying() {
@@ -750,39 +1131,44 @@ export class Player {
     return true;
   }
 
-  _spawnSlashVisual(comboStep) {
+  _spawnSlashVisual(comboStep, swordSpec = null) {
+    const sword = swordSpec || this._getSwordSpec();
+    const spdMul = sword?.speedMul || 1.0;
+    const reachMul = sword?.rangeMul || 1.0;
     this.slashGroup.visible = true;
     this.slashTimer = 0;
-    this.slashDuration = comboStep.index === 2 ? 0.28 : 0.21;
+    this.slashDuration = (comboStep.index === 2 ? 0.28 : 0.21) / spdMul;
+    const swordColor = sword?.slashColors?.[comboStep.index];
     const defaultColors = [0x00d9b8, 0x2288ff, 0xffa61a];
-    this.slashMat.color.setHex(this.empowered ? 0xf59e0b : defaultColors[comboStep.index] || comboStep.slashColor);
+    const slashCol = this.empowered ? 0xf59e0b : swordColor || defaultColors[comboStep.index] || comboStep.slashColor;
+    this.slashMat.color.setHex(slashCol);
     this.slashCoreMat.color.setHex(this.empowered ? 0xe0f8ff : 0xffffff);
 
-    const scale = comboStep.slashRadius / 3.0;
+    const scale = (comboStep.slashRadius / 3.0) * reachMul;
     this.slashGroup.scale.set(scale, scale, scale);
     this.slashGroup.rotation.set(0, 0, 0);
 
     if (comboStep.index === 0) {
-      // Nhịp 1: chém ngang xanh ngọc-lam 2 lớp sắc nét
+      // Nhịp 1: chém ngang sắc nét
       this.slashGroup.position.set(0, 1.28, 0.25);
       this.slashGroup.rotation.z = -0.14;
       this.slashStartAngle = -0.95;
       this.slashEndAngle = 1.08;
     } else if (comboStep.index === 1) {
-      // Nhịp 2: chém ngược xanh lam điện
+      // Nhịp 2: chém ngược sắc nét
       this.slashGroup.position.set(0, 1.26, 0.25);
       this.slashGroup.rotation.z = 0.28;
       this.slashStartAngle = 1.05;
       this.slashEndAngle = -0.98;
     } else {
-      // Nhịp 3: bổ dọc vàng hổ phách + 2 vòng sóng đất mảnh lan nhanh
+      // Nhịp 3: bổ dọc + 2 vòng sóng đất theo màu thanh kiếm
       this.slashGroup.position.set(0, 1.4, 0.38);
       this.slashGroup.rotation.z = Math.PI / 2 - 0.08;
       this.slashStartAngle = -1.25;
       this.slashEndAngle = 0.92;
-      const rx = this.x + Math.sin(this.yaw) * 1.9;
-      const rz = this.z + Math.cos(this.yaw) * 1.9;
-      this.vfx?.spawnCombo3Impact(rx, rz);
+      const rx = this.x + Math.sin(this.yaw) * 1.9 * reachMul;
+      const rz = this.z + Math.cos(this.yaw) * 1.9 * reachMul;
+      this.vfx?.spawnCombo3Impact(rx, rz, slashCol, slashCol);
     }
     this.slashGroup.rotation.y = this.slashStartAngle;
   }
@@ -810,26 +1196,53 @@ export class Player {
     return { x: _moveVec.x, z: _moveVec.z };
   }
 
-  _startAttack(index, moveInput, bossPos, sound) {
+  _resolveAimDir(moveInput, bossPos, lockOn = false) {
+    if (lockOn && bossPos && bossPos.state !== 'DEAD' && !bossPos.dissolving) {
+      const dx = bossPos.x - this.x;
+      const dz = bossPos.z - this.z;
+      const d = Math.hypot(dx, dz);
+      if (d > 0.05) return { x: dx / d, z: dz / d };
+    }
+    const dir = this._computeMoveInputDir(moveInput);
+    if (dir) return dir;
+    if (bossPos && bossPos.state !== 'DEAD' && !bossPos.dissolving) {
+      const dx = bossPos.x - this.x;
+      const dz = bossPos.z - this.z;
+      if (Math.hypot(dx, dz) < 11.5) {
+        const d = Math.hypot(dx, dz) || 1;
+        return { x: dx / d, z: dz / d };
+      }
+    }
+    return { x: -Math.sin(this.camYaw), z: -Math.cos(this.camYaw) };
+  }
+
+  _startAttack(index, moveInput, bossPos, sound, lockOn = false) {
     const step = PLAYER.combo[index];
     this.state = step.name;
     this.stateTimer = 0;
     this.attackIndex = index;
     this.hitRegistered = false;
+    this.hit3SpecialTriggered = false;
     this.comboResetTimer = PLAYER.comboResetTime;
     this.bufferedAction = null;
     this.bufferTimer = 0;
+    const weapon = this._activeWeaponKind();
 
-    // Hướng đánh: ưu tiên hướng cần/phím nếu đang giữ; không thì tự xoay nhẹ về phía boss nếu gần
-    const dir = this._computeMoveInputDir(moveInput);
-    if (dir) {
-      this.yaw = Math.atan2(dir.x, dir.z);
-    } else if (bossPos) {
+    if (lockOn && bossPos && bossPos.state !== 'DEAD') {
       const dx = bossPos.x - this.x;
       const dz = bossPos.z - this.z;
-      const dist = Math.hypot(dx, dz);
-      if (dist < 9.5) {
-        this.yaw = Math.atan2(dx, dz);
+      if (Math.hypot(dx, dz) > 0.05) this.yaw = Math.atan2(dx, dz);
+    } else {
+      const dir = this._computeMoveInputDir(moveInput);
+      if (dir) {
+        this.yaw = Math.atan2(dir.x, dir.z);
+      } else if (bossPos && bossPos.state !== 'DEAD') {
+        const dx = bossPos.x - this.x;
+        const dz = bossPos.z - this.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist < 9.5) {
+          this.yaw = Math.atan2(dx, dz);
+        }
       }
     }
     this.attackSwingDir.x = Math.sin(this.yaw);
@@ -837,12 +1250,11 @@ export class Player {
     this.attackOrigin.x = this.x;
     this.attackOrigin.z = this.z;
 
-    // Bước nhích tới trước khi vung kiếm hoặc tung quyền
-    const stepCfg = this.equippedSlot === 'brawler' ? PLAYER.brawler : step;
+    const stepCfg = weapon === 'brawler' ? PLAYER.brawler : step;
     this.vx = this.attackSwingDir.x * stepCfg.forwardStep;
     this.vz = this.attackSwingDir.z * stepCfg.forwardStep;
 
-    if (this.equippedSlot === 'brawler') {
+    if (weapon === 'brawler') {
       sound?.playPunch?.(index);
       this.vfx?.spawnPunchCone(this.x, 1.28, this.z, this.yaw, this.empowered ? 0xfacc15 : index === 2 ? 0x00d9ff : 0x38bdf8);
     } else {
@@ -882,7 +1294,7 @@ export class Player {
     return true;
   }
 
-  _startParry(bossPos, sound) {
+  _startParry(bossPos, sound, lockOn = false) {
     if (!this._trySpendStamina(PLAYER.parry.staminaCost)) {
       this.bufferedAction = null;
       this.bufferTimer = 0;
@@ -897,80 +1309,341 @@ export class Player {
     this.slashGroup.visible = false;
     this.vx *= 0.25;
     this.vz *= 0.25;
-    if (bossPos) {
+    if (bossPos && bossPos.state !== 'DEAD') {
       const dx = bossPos.x - this.x;
       const dz = bossPos.z - this.z;
       if (Math.hypot(dx, dz) > 0.1) {
         this.yaw = Math.atan2(dx, dz);
       }
+    } else if (lockOn) {
+      this.yaw = this.camYaw + Math.PI;
     }
     sound?.playParryRaise?.();
     return true;
   }
 
-  _startSkill(moveInput, bossPos, sound) {
-    if (!this._trySpendStamina(PLAYER.skill.staminaCost)) {
+  _startFruitSkill(key, moveInput, bossPos, sound, lockOn = false) {
+    const fruit = this.equippedFruitId ? FRUIT_BY_ID[this.equippedFruitId] : null;
+    if (!fruit) {
       this.bufferedAction = null;
       this.bufferTimer = 0;
       return false;
     }
-    this.state = 'skill';
-    this.stateTimer = 0;
-    this.skillCooldown = PLAYER.skill.cooldown;
-    this.iFrameTimer = PLAYER.skill.iFrames;
-    this.hitRegistered = false;
+    const sk = fruit[key];
+    if (!sk) return false;
+    if (key === 'z' && this.fruitCooldownZ > 0) return false;
+    if (key === 'x' && this.fruitCooldownX > 0) return false;
+
+    if (!this._trySpendStamina(sk.staminaCost)) {
+      this.bufferedAction = null;
+      this.bufferTimer = 0;
+      return false;
+    }
+
+    if (key === 'z') {
+      this.fruitCooldownZ = sk.cooldown;
+      this.fruitCooldownZMax = sk.cooldown;
+    } else {
+      this.fruitCooldownX = sk.cooldown;
+      this.fruitCooldownXMax = sk.cooldown;
+    }
+
     this.bufferedAction = null;
     this.bufferTimer = 0;
     this.isSprinting = false;
     this.slashGroup.visible = false;
-    this.skillSpawnedGhosts = 0;
+    this.hitRegistered = false;
 
-    // Lao xuyên qua boss nếu đang đứng trước mặt hoặc theo hướng phím
-    const dir = this._computeMoveInputDir(moveInput);
-    if (dir) {
-      this.dashDirX = dir.x;
-      this.dashDirZ = dir.z;
-    } else if (bossPos) {
-      const dx = bossPos.x - this.x;
-      const dz = bossPos.z - this.z;
-      const d = Math.hypot(dx, dz);
-      if (d > 0.05) {
-        this.dashDirX = dx / d;
-        this.dashDirZ = dz / d;
+    const aim = this._resolveAimDir(moveInput, bossPos, lockOn);
+    this.yaw = Math.atan2(aim.x, aim.z);
+    const dmg = computeFruitSkillDamage(fruit.id, key, this.meleeLevel);
+    sound?.playFruitSkill?.(fruit.id, key);
+
+    // 1. Trái Cao Su
+    if (fruit.id === 'rubber') {
+      this.state = 'fruit_cast';
+      this.stateTimer = 0;
+      this.vx *= 0.2;
+      this.vz *= 0.2;
+      if (key === 'z') {
+        const ex = this.x + aim.x * sk.range;
+        const ez = this.z + aim.z * sk.range;
+        this.vfx?.spawnRubberPunch(this.x, 1.32, this.z, this.yaw, sk.range);
+        this.activeFruitCast = {
+          kind: 'fruit_line',
+          fruitId: fruit.id,
+          skillKey: 'z',
+          startX: this.x,
+          startZ: this.z,
+          endX: ex,
+          endZ: ez,
+          width: sk.width,
+          damage: dmg,
+          knockback: sk.knockback,
+          hitstop: sk.hitstop,
+          shake: sk.shake,
+          duration: 0.24,
+        };
       } else {
-        this.dashDirX = Math.sin(this.yaw);
-        this.dashDirZ = Math.cos(this.yaw);
+        this.vfx?.spawnWideSweep(this.x, 1.18, this.z, this.yaw, sk.range, fruit.colorHex);
+        this.vfx?.spawnRing(this.x, 0.08, this.z, fruit.accentHex, 0.5, sk.range * 0.95, 0.3, 0, 0, 0);
+        this.activeFruitCast = {
+          kind: 'fruit_sector',
+          fruitId: fruit.id,
+          skillKey: 'x',
+          originX: this.x,
+          originZ: this.z,
+          dirAngle: this.yaw,
+          range: sk.range,
+          arcDeg: sk.arcDeg,
+          damage: dmg,
+          knockback: sk.knockback,
+          hitstop: sk.hitstop,
+          shake: sk.shake,
+          duration: 0.28,
+        };
       }
-    } else {
-      this.dashDirX = Math.sin(this.yaw);
-      this.dashDirZ = Math.cos(this.yaw);
-    }
-    this.yaw = Math.atan2(this.dashDirX, this.dashDirZ);
-    this.skillStart.x = this.x;
-    this.skillStart.z = this.z;
-
-    const ex = this.x + this.dashDirX * PLAYER.skill.distance;
-    const ez = this.z + this.dashDirZ * PLAYER.skill.distance;
-    const er = Math.hypot(ex, ez);
-    if (er > ARENA.playerMaxRadius) {
-      const s = ARENA.playerMaxRadius / er;
-      this.skillEnd.x = ex * s;
-      this.skillEnd.z = ez * s;
-    } else {
-      this.skillEnd.x = ex;
-      this.skillEnd.z = ez;
+      return true;
     }
 
-    this.vfx?.spawnDashLine(this.skillStart.x, this.skillStart.z, this.skillEnd.x, this.skillEnd.z, this.empowered ? 0xfacc15 : 0x00c8ff);
-    sound?.playDashSlash();
-    return true;
+    // 2. Trái Lôi Điện
+    if (fruit.id === 'lightning') {
+      if (key === 'z') {
+        this.state = 'fruit_dash';
+        this.stateTimer = 0;
+        this.iFrameTimer = Math.max(this.iFrameTimer, sk.iFrames);
+        this.skillSpawnedGhosts = 0;
+        this.dashDirX = aim.x;
+        this.dashDirZ = aim.z;
+        this.skillStart.x = this.x;
+        this.skillStart.z = this.z;
+        let ex = this.x + aim.x * sk.distance;
+        let ez = this.z + aim.z * sk.distance;
+        const er = Math.hypot(ex, ez);
+        if (er > ARENA.playerMaxRadius) {
+          ex *= ARENA.playerMaxRadius / er;
+          ez *= ARENA.playerMaxRadius / er;
+        }
+        this.skillEnd.x = ex;
+        this.skillEnd.z = ez;
+        this.vfx?.spawnDashLine(this.x, this.z, ex, ez, fruit.colorHex);
+        this.vfx?.spawnFlare(this.x, 1.2, this.z, fruit.accentHex, 0.6, 3.0, 0.22, 0.2);
+        this.activeFruitCast = {
+          kind: 'fruit_line',
+          fruitId: fruit.id,
+          skillKey: 'z',
+          startX: this.skillStart.x,
+          startZ: this.skillStart.z,
+          endX: this.x,
+          endZ: this.z,
+          width: sk.width,
+          damage: dmg,
+          stunDuration: sk.stunDuration,
+          hitstop: sk.hitstop,
+          shake: sk.shake,
+          duration: sk.duration,
+        };
+      } else {
+        this.state = 'fruit_cast';
+        this.stateTimer = 0;
+        this.vx *= 0.2;
+        this.vz *= 0.2;
+        let tx = this.x + aim.x * sk.castRange;
+        let tz = this.z + aim.z * sk.castRange;
+        if (lockOn && bossPos && bossPos.state !== 'DEAD' && !bossPos.dissolving) {
+          tx = bossPos.x;
+          tz = bossPos.z;
+        }
+        const tr = Math.hypot(tx, tz);
+        if (tr > ARENA.playerMaxRadius) {
+          tx *= ARENA.playerMaxRadius / tr;
+          tz *= ARENA.playerMaxRadius / tr;
+        }
+        this.vfx?.spawnLightningPillar(tx, tz, sk.radius);
+        this.activeFruitCast = {
+          kind: 'fruit_aoe',
+          fruitId: fruit.id,
+          skillKey: 'x',
+          cx: tx,
+          cz: tz,
+          radius: sk.radius,
+          damage: dmg,
+          hitstop: sk.hitstop,
+          shake: sk.shake,
+          duration: 0.28,
+        };
+      }
+      return true;
+    }
+
+    // 3. Trái Hỏa Diệm
+    if (fruit.id === 'flame') {
+      this.state = 'fruit_cast';
+      this.stateTimer = 0;
+      this.vx *= 0.25;
+      this.vz *= 0.25;
+      if (key === 'z') {
+        this.vfx?.spawnFlare(this.x + aim.x * 0.9, 1.35, this.z + aim.z * 0.9, fruit.accentHex, 0.4, 2.1, 0.16, 0);
+        this.combat?.spawnFruitProjectile({
+          visualKind: 'fireball',
+          fruitId: fruit.id,
+          skillKey: 'z',
+          x: this.x + aim.x * 0.85,
+          y: 1.32,
+          z: this.z + aim.z * 0.85,
+          dx: aim.x,
+          dz: aim.z,
+          speed: sk.speed,
+          maxRange: sk.maxRange,
+          hitRadius: 0.95,
+          aoeRadius: sk.aoeRadius,
+          damage: dmg,
+          hitstop: sk.hitstop,
+          shake: sk.shake,
+          sparkColor: fruit.colorHex,
+        });
+        this.activeFruitCast = { kind: 'fruit_proj', duration: 0.22 };
+      } else {
+        this.vfx?.spawnRing(this.x, 0.1, this.z, fruit.colorHex, 0.6, sk.radius * 1.15, 0.4, 0, 0, 0);
+        this.vfx?.spawnRing(this.x, 0.12, this.z, fruit.accentHex, 0.4, sk.radius * 0.88, 0.34, 0, 0, 0.04);
+        this.vfx?.spawnFlare(this.x, 1.4, this.z, fruit.accentHex, 0.9, 4.6, 0.28, 0);
+        this.activeFruitCast = {
+          kind: 'fruit_aoe',
+          fruitId: fruit.id,
+          skillKey: 'x',
+          cx: this.x,
+          cz: this.z,
+          radius: sk.radius,
+          damage: dmg,
+          burnTicks: sk.burnTicks,
+          burnDuration: sk.burnDuration,
+          hitstop: sk.hitstop,
+          shake: sk.shake,
+          duration: 0.28,
+        };
+      }
+      return true;
+    }
+
+    // 4. Trái Băng
+    if (fruit.id === 'ice') {
+      this.state = 'fruit_cast';
+      this.stateTimer = 0;
+      this.vx *= 0.25;
+      this.vz *= 0.25;
+      if (key === 'z') {
+        const halfSpread = THREE.MathUtils.degToRad(sk.spreadDeg) * 0.5;
+        const angles = [this.yaw - halfSpread, this.yaw, this.yaw + halfSpread];
+        for (const a of angles) {
+          const sx = Math.sin(a);
+          const sz = Math.cos(a);
+          this.combat?.spawnFruitProjectile({
+            visualKind: 'ice_shard',
+            fruitId: fruit.id,
+            skillKey: 'z',
+            x: this.x + sx * 0.8,
+            y: 1.28,
+            z: this.z + sz * 0.8,
+            dx: sx,
+            dz: sz,
+            speed: sk.speed,
+            maxRange: sk.maxRange,
+            hitRadius: sk.hitRadius,
+            aoeRadius: 0,
+            damage: dmg,
+            slowFactor: sk.slowFactor,
+            slowDuration: sk.slowDuration,
+            hitstop: sk.hitstop,
+            shake: sk.shake,
+            sparkColor: fruit.colorHex,
+          });
+        }
+        this.vfx?.spawnFlare(this.x + aim.x * 0.8, 1.3, this.z + aim.z * 0.8, fruit.accentHex, 0.4, 2.2, 0.16, 0);
+        this.activeFruitCast = { kind: 'fruit_proj', duration: 0.22 };
+      } else {
+        this.vfx?.spawnFrostDecal(this.x, this.z, sk.radius, sk.decalDuration);
+        this.combat?.addFrostZone(this.x, this.z, sk.radius, sk.decalDuration, sk.slowFactor);
+        this.activeFruitCast = {
+          kind: 'fruit_aoe',
+          fruitId: fruit.id,
+          skillKey: 'x',
+          cx: this.x,
+          cz: this.z,
+          radius: sk.radius,
+          damage: dmg,
+          slowFactor: sk.slowFactor,
+          slowDuration: sk.slowDuration,
+          hitstop: sk.hitstop,
+          shake: sk.shake,
+          duration: 0.28,
+        };
+      }
+      return true;
+    }
+
+    // 5. Trái Rồng
+    if (fruit.id === 'dragon') {
+      this.state = 'fruit_cast';
+      this.stateTimer = 0;
+      this.vx *= 0.2;
+      this.vz *= 0.2;
+      if (key === 'z') {
+        this.vfx?.spawnDragonBreath(this.x, 1.36, this.z, this.yaw, sk.range);
+        this.activeFruitCast = {
+          kind: 'fruit_sector',
+          fruitId: fruit.id,
+          skillKey: 'z',
+          originX: this.x,
+          originZ: this.z,
+          dirAngle: this.yaw,
+          range: sk.range,
+          arcDeg: sk.arcDeg,
+          damage: dmg,
+          burnTicks: sk.burnTicks,
+          burnDuration: sk.burnDuration,
+          hitstop: sk.hitstop,
+          shake: sk.shake,
+          duration: 0.3,
+        };
+      } else {
+        let tx = this.x + aim.x * sk.castRange;
+        let tz = this.z + aim.z * sk.castRange;
+        if (lockOn && bossPos && bossPos.state !== 'DEAD' && !bossPos.dissolving) {
+          tx = bossPos.x;
+          tz = bossPos.z;
+        }
+        const tr = Math.hypot(tx, tz);
+        if (tr > ARENA.playerMaxRadius) {
+          tx *= ARENA.playerMaxRadius / tr;
+          tz *= ARENA.playerMaxRadius / tr;
+        }
+        this.vfx?.spawnDragonMeteor(tx, tz, sk.radius, sk.delay);
+        this.combat?.scheduleDelayedImpact({
+          x: tx,
+          z: tz,
+          radius: sk.radius,
+          delay: sk.delay,
+          damage: dmg,
+          hitstop: sk.hitstop,
+          shake: sk.shake,
+          colorHex: fruit.colorHex,
+          fruitId: fruit.id,
+          skillKey: 'x',
+        });
+        this.activeFruitCast = { kind: 'fruit_proj', duration: 0.28 };
+      }
+      return true;
+    }
+
+    return false;
   }
 
   getActiveAttackInfo() {
     if (this.hitRegistered) return null;
+    const weapon = this._activeWeaponKind();
     if (this.state === 'attack1' || this.state === 'attack2' || this.state === 'attack3') {
       const idx = this.state === 'attack1' ? 0 : this.state === 'attack2' ? 1 : 2;
-      if (this.equippedSlot === 'brawler') {
+      if (weapon === 'brawler') {
         const b = PLAYER.brawler;
         if (this.stateTimer >= b.windup && this.stateTimer <= b.windup + b.active) {
           const mul = idx === 2 ? b.finisherMultiplier : 1.0;
@@ -989,41 +1662,43 @@ export class Player {
         }
       } else {
         const step = PLAYER.combo[idx];
-        if (this.stateTimer >= step.windup && this.stateTimer <= step.windup + step.active) {
+        const sword = this._getSwordSpec();
+        const windup = step.windup / sword.speedMul;
+        const active = step.active / sword.speedMul;
+        if (this.stateTimer >= windup && this.stateTimer <= windup + active) {
           return {
             kind: 'combo',
             comboStep: step,
             originX: this.x,
             originZ: this.z,
             dirAngle: this.yaw,
-            range: step.range,
+            range: step.range * sword.rangeMul,
             arcDeg: step.arcDeg,
-            damage: Math.round((step.baseDamage + this.comboBonus) * step.multiplier),
+            damage: computeSwordComboDamage(sword.id, idx, this.swordLevel),
+            critChance: sword.critChance || 0,
+            critMultiplier: sword.critMultiplier || 1.0,
             hitstop: step.hitstop,
             shake: step.shake,
           };
         }
       }
-    } else if (this.state === 'skill') {
-      if (this.stateTimer >= 0.03 && this.stateTimer <= PLAYER.skill.duration) {
+    } else if (this.state === 'fruit_dash' && this.activeFruitCast) {
+      if (this.stateTimer >= 0.02 && this.stateTimer <= this.activeFruitCast.duration) {
         return {
-          kind: 'skill',
-          startX: this.skillStart.x,
-          startZ: this.skillStart.z,
+          ...this.activeFruitCast,
           endX: this.x,
           endZ: this.z,
-          width: PLAYER.skill.width,
-          damage: this.skillDamage,
-          hitstop: PLAYER.skill.hitstop,
-          shake: PLAYER.skill.shake,
         };
+      }
+    } else if (this.state === 'fruit_cast' && this.activeFruitCast && this.activeFruitCast.kind !== 'fruit_proj') {
+      if (this.stateTimer >= 0.02 && this.stateTimer <= this.activeFruitCast.duration) {
+        return this.activeFruitCast;
       }
     }
     return null;
   }
 
-  update(simDt, rawDt, moveInput, bossPos, sound, onDashStart, isSprintRequested = false, pillars = null) {
-    // Cooldown & timers dùng rawDt cho flash, simDt cho hồi chiêu chiến đấu
+  update(simDt, rawDt, moveInput, bossPos, sound, onDashStart, isSprintRequested = false, pillars = null, lockOn = false) {
     if (this.flashTimer > 0) {
       this.flashTimer = Math.max(0, this.flashTimer - rawDt);
       if (this.flashTimer === 0) this._applyFlashVisual(false);
@@ -1039,6 +1714,8 @@ export class Player {
     }
     if (this.dashCooldown > 0) this.dashCooldown = Math.max(0, this.dashCooldown - simDt);
     if (this.skillCooldown > 0) this.skillCooldown = Math.max(0, this.skillCooldown - simDt);
+    if (this.fruitCooldownZ > 0) this.fruitCooldownZ = Math.max(0, this.fruitCooldownZ - simDt);
+    if (this.fruitCooldownX > 0) this.fruitCooldownX = Math.max(0, this.fruitCooldownX - simDt);
     if (this.parryCooldown > 0) this.parryCooldown = Math.max(0, this.parryCooldown - simDt);
     if (this.iFrameTimer > 0) this.iFrameTimer = Math.max(0, this.iFrameTimer - simDt);
     if (this.staminaRegenTimer > 0) {
@@ -1064,7 +1741,6 @@ export class Player {
       }
     }
 
-    // Xử lý state machine
     this.stateTimer += simDt;
     const inputDir = this._computeMoveInputDir(moveInput);
     this.isSprinting = false;
@@ -1072,13 +1748,16 @@ export class Player {
     const tryConsumeBuffer = () => {
       if (!this.bufferedAction) return false;
       if (this.bufferedAction === 'parry' && this.parryCooldown <= 0) {
-        return this._startParry(bossPos, sound);
+        return this._startParry(bossPos, sound, lockOn);
       }
       if (this.bufferedAction === 'dash' && this.dashCooldown <= 0) {
         return this._startDash(moveInput, bossPos, sound, onDashStart);
       }
-      if (this.bufferedAction === 'skill' && this.skillCooldown <= 0) {
-        return this._startSkill(moveInput, bossPos, sound);
+      if (this.bufferedAction === 'fruit_z' && this.fruitCooldownZ <= 0) {
+        return this._startFruitSkill('z', moveInput, bossPos, sound, lockOn);
+      }
+      if (this.bufferedAction === 'fruit_x' && this.fruitCooldownX <= 0) {
+        return this._startFruitSkill('x', moveInput, bossPos, sound, lockOn);
       }
       if (this.bufferedAction === 'attack') {
         const nextIdx = this.state.startsWith('attack')
@@ -1086,7 +1765,7 @@ export class Player {
           : this.comboResetTimer > 0
             ? (this.attackIndex + 1) % 3
             : 0;
-        this._startAttack(nextIdx, moveInput, bossPos, sound);
+        this._startAttack(nextIdx, moveInput, bossPos, sound, lockOn);
         return true;
       }
       return false;
@@ -1108,12 +1787,20 @@ export class Player {
           const k = 1 - Math.exp(-PLAYER.acceleration * simDt);
           this.vx += (targetVx - this.vx) * k;
           this.vz += (targetVz - this.vz) * k;
-          this.yaw = dampAngle(this.yaw, Math.atan2(inputDir.x, inputDir.z), PLAYER.turnSpeed, simDt);
+          const desiredYaw = Math.atan2(inputDir.x, inputDir.z);
+          this.yaw = dampAngle(this.yaw, desiredYaw, PLAYER.turnSpeed, simDt);
         } else {
           this.state = 'idle';
           const k = 1 - Math.exp(-16 * simDt);
           this.vx *= 1 - k;
           this.vz *= 1 - k;
+          if (lockOn && bossPos && bossPos.state !== 'DEAD') {
+            const dx = bossPos.x - this.x;
+            const dz = bossPos.z - this.z;
+            if (Math.hypot(dx, dz) > 0.1) {
+              this.yaw = dampAngle(this.yaw, Math.atan2(dx, dz), PLAYER.turnSpeed * 1.2, simDt);
+            }
+          }
         }
       }
     } else if (this.state === 'parry') {
@@ -1133,8 +1820,9 @@ export class Player {
         this.stateTimer = 0;
         tryConsumeBuffer();
       }
-    } else if (this.state === 'skill') {
-      const t = Math.min(1, this.stateTimer / PLAYER.skill.duration);
+    } else if (this.state === 'fruit_dash') {
+      const dur = this.activeFruitCast?.duration || 0.21;
+      const t = Math.min(1, this.stateTimer / dur);
       const eased = 1 - Math.pow(1 - t, 2.2);
       const nx = THREE.MathUtils.lerp(this.skillStart.x, this.skillEnd.x, eased);
       const nz = THREE.MathUtils.lerp(this.skillStart.z, this.skillEnd.z, eased);
@@ -1152,29 +1840,104 @@ export class Player {
       if (t >= 1) {
         this.vx *= 0.2;
         this.vz *= 0.2;
-        this.state = 'idle';
+        this.activeFruitCast = null;
+        this.state = inputDir ? 'run' : 'idle';
+        this.stateTimer = 0;
+        tryConsumeBuffer();
+      }
+    } else if (this.state === 'fruit_cast') {
+      const drag = Math.exp(-10.0 * simDt);
+      this.vx *= drag;
+      this.vz *= drag;
+      const dur = this.activeFruitCast?.duration || 0.26;
+      if (this.stateTimer >= dur) {
+        this.activeFruitCast = null;
+        this.state = inputDir ? 'run' : 'idle';
         this.stateTimer = 0;
         tryConsumeBuffer();
       }
     } else if (this.state.startsWith('attack')) {
       const idx = this.state === 'attack1' ? 0 : this.state === 'attack2' ? 1 : 2;
-      const isBrawler = this.equippedSlot === 'brawler';
+      const isBrawler = this._activeWeaponKind() === 'brawler';
       const step = isBrawler ? PLAYER.brawler : PLAYER.combo[idx];
-      if (!isBrawler && this.stateTimer >= step.windup && !this.slashGroup.visible && this.stateTimer < step.windup + step.active) {
-        this._spawnSlashVisual(PLAYER.combo[idx]);
+      const sword = isBrawler ? null : this._getSwordSpec();
+      const spdMul = sword ? sword.speedMul : 1.0;
+      const windup = step.windup / spdMul;
+      const active = step.active / spdMul;
+      const recovery = step.recovery / spdMul;
+
+      if (!isBrawler && this.stateTimer >= windup) {
+        if (!this.slashGroup.visible && this.stateTimer < windup + active) {
+          this._spawnSlashVisual(PLAYER.combo[idx], sword);
+        }
+        if (idx === 2 && !this.hit3SpecialTriggered) {
+          this.hit3SpecialTriggered = true;
+          const fx = Math.sin(this.yaw);
+          const fz = Math.cos(this.yaw);
+          if (sword.hit3Wave) {
+            const waveDmg = Math.round(computeSwordComboDamage(sword.id, 2, this.swordLevel) * 0.72);
+            this.combat?.spawnFruitProjectile({
+              visualKind: 'sword_wave',
+              fruitId: 'shusui_wave',
+              skillKey: 'wave',
+              x: this.x + fx * 1.15,
+              y: 1.25,
+              z: this.z + fz * 1.15,
+              dx: fx,
+              dz: fz,
+              speed: 23,
+              maxRange: 17,
+              hitRadius: 1.35,
+              aoeRadius: 0,
+              damage: waveDmg,
+              hitstop: 0.036,
+              shake: 0.34,
+              sparkColor: 0xa855f7,
+            });
+            sound?.playSwordSpecial?.('wave');
+          } else if (sword.hit3Lightning && this._trySpendStamina(sword.hit3StaminaCost || 4)) {
+            let tx = this.x + fx * 2.4;
+            let tz = this.z + fz * 2.4;
+            const tr = Math.hypot(tx, tz);
+            if (tr > ARENA.playerMaxRadius) {
+              tx *= ARENA.playerMaxRadius / tr;
+              tz *= ARENA.playerMaxRadius / tr;
+            }
+            const burstDmg = Math.round(computeSwordComboDamage(sword.id, 2, this.swordLevel) * 0.62);
+            this.vfx?.spawnEnmaLightning(tx, tz, 4.2);
+            sound?.playSwordSpecial?.('enma');
+            this.combat?.triggerEnmaBurst(
+              {
+                cx: tx,
+                cz: tz,
+                radius: 4.2,
+                damage: burstDmg,
+                hitstop: 0.055,
+                shake: 0.56,
+              },
+              this,
+              bossPos,
+              pillars,
+            );
+          }
+        }
       }
       const drag = Math.exp(-8.5 * simDt);
       this.vx *= drag;
       this.vz *= drag;
 
-      // Cho phép hủy lướt né hoặc phản đòn nhanh để cảm giác đánh sắc nét
-      if (this.bufferedAction === 'parry' && this.parryCooldown <= 0 && this.stateTimer >= step.windup * 0.5) {
-        this._startParry(bossPos, sound);
-      } else if (this.bufferedAction === 'dash' && this.dashCooldown <= 0 && this.stateTimer >= step.windup * 0.7) {
+      // Animation Cancel ngay từ giai đoạn hồi/vung đòn sang Lướt, Phản đòn hoặc Chiêu Trái Z/X
+      if (this.bufferedAction === 'parry' && this.parryCooldown <= 0 && this.stateTimer >= windup * 0.4) {
+        this._startParry(bossPos, sound, lockOn);
+      } else if (this.bufferedAction === 'dash' && this.dashCooldown <= 0 && this.stateTimer >= windup * 0.45) {
         this._startDash(moveInput, bossPos, sound, onDashStart);
-      } else if (this.stateTimer >= step.windup + step.active + step.recovery * 0.45 && this.bufferedAction) {
+      } else if (this.bufferedAction === 'fruit_z' && this.fruitCooldownZ <= 0 && this.stateTimer >= windup * 0.45) {
+        this._startFruitSkill('z', moveInput, bossPos, sound, lockOn);
+      } else if (this.bufferedAction === 'fruit_x' && this.fruitCooldownX <= 0 && this.stateTimer >= windup * 0.45) {
+        this._startFruitSkill('x', moveInput, bossPos, sound, lockOn);
+      } else if (this.stateTimer >= windup + active + recovery * 0.42 && this.bufferedAction) {
         tryConsumeBuffer();
-      } else if (this.stateTimer >= step.windup + step.active + step.recovery) {
+      } else if (this.stateTimer >= windup + active + recovery) {
         this.state = inputDir ? 'run' : 'idle';
         this.stateTimer = 0;
       }
@@ -1193,14 +1956,12 @@ export class Player {
       this.vz *= drag;
     }
 
-    // Tích phân vị trí (trừ khi skill tự lerp vị trí)
-    if (this.state !== 'skill') {
+    if (this.state !== 'fruit_dash') {
       this.x += this.vx * simDt;
       this.z += this.vz * simDt;
     }
 
-    // Va chạm thân mềm với boss (không chặn khi đang lao kỹ năng xuyên người boss)
-    if (bossPos && this.state !== 'skill' && this.state !== 'dead') {
+    if (bossPos && this.state !== 'fruit_dash' && this.state !== 'dead') {
       const dx = this.x - bossPos.x;
       const dz = this.z - bossPos.z;
       const dist = Math.hypot(dx, dz);
@@ -1332,24 +2093,34 @@ export class Player {
       rightArm.rotation.x = 0.85;
       rightArm.rotation.z = -0.35;
       torso.rotation.set(0.45, 0, 0);
-    } else if (this.state === 'skill') {
+    } else if (this.state === 'fruit_dash') {
       leftLeg.rotation.x = -0.65;
       rightLeg.rotation.x = 0.7;
       leftArm.rotation.x = 0.8;
       rightArm.rotation.set(-1.3, 0.1, -1.2);
       torso.rotation.set(0.55, 0.6, 0);
+    } else if (this.state === 'fruit_cast') {
+      leftLeg.rotation.x = 0.25;
+      rightLeg.rotation.x = -0.25;
+      torso.rotation.set(0.24, 0, 0);
+      rightArm.rotation.set(-1.55, 0, -0.15);
+      leftArm.rotation.set(-0.95, 0, 0.18);
     } else if (this.state.startsWith('attack')) {
       const idx = this.state === 'attack1' ? 0 : this.state === 'attack2' ? 1 : 2;
-      const isBrawler = this.equippedSlot === 'brawler';
+      const isBrawler = this._activeWeaponKind() === 'brawler';
       const step = isBrawler ? PLAYER.brawler : PLAYER.combo[idx];
-      const total = step.windup + step.active + step.recovery;
+      const spdMul = isBrawler ? 1.0 : this._getSwordSpec().speedMul;
+      const windup = step.windup / spdMul;
+      const active = step.active / spdMul;
+      const recovery = step.recovery / spdMul;
+      const total = windup + active + recovery;
       const p = Math.min(1, this.stateTimer / total);
-      const wP = Math.min(1, this.stateTimer / step.windup);
-      const aP = THREE.MathUtils.clamp((this.stateTimer - step.windup) / step.active, 0, 1);
+      const wP = Math.min(1, this.stateTimer / windup);
+      const aP = THREE.MathUtils.clamp((this.stateTimer - windup) / active, 0, 1);
 
       if (isBrawler) {
         // Hoạt ảnh đấm cận chiến nhanh dứt khoát (trái -> phải -> móc đôi)
-        const punch = this.stateTimer < step.windup ? -0.45 * wP : 1.0 - aP * 0.25;
+        const punch = this.stateTimer < windup ? -0.45 * wP : 1.0 - aP * 0.25;
         if (idx === 0) {
           torso.rotation.set(0.22, -0.52 * punch, 0);
           leftArm.rotation.set(-1.58 * punch, -0.1, 0.12);
@@ -1365,7 +2136,7 @@ export class Player {
         }
       } else if (idx === 0) {
         // Nhịp 1: vung ngang phải -> trái
-        const swingYaw = this.stateTimer < step.windup
+        const swingYaw = this.stateTimer < windup
           ? THREE.MathUtils.lerp(0, -1.15, wP)
           : THREE.MathUtils.lerp(-1.15, 1.15, aP);
         torso.rotation.set(0.16, swingYaw * 0.7, 0);
@@ -1373,7 +2144,7 @@ export class Player {
         leftArm.rotation.set(-0.6, 0.5, 0.25);
       } else if (idx === 1) {
         // Nhịp 2: chém ngược trái -> phải
-        const swingYaw = this.stateTimer < step.windup
+        const swingYaw = this.stateTimer < windup
           ? THREE.MathUtils.lerp(0.95, 1.25, wP)
           : THREE.MathUtils.lerp(1.25, -1.15, aP);
         torso.rotation.set(0.18, swingYaw * 0.7, 0);
@@ -1381,7 +2152,7 @@ export class Player {
         leftArm.rotation.set(-0.5, -0.4, 0.2);
       } else {
         // Nhịp 3: giơ cao bổ thẳng xuống mạnh
-        if (this.stateTimer < step.windup) {
+        if (this.stateTimer < windup) {
           torso.rotation.set(-0.28 * wP, 0, 0);
           rightArm.rotation.set(-2.65 * wP, 0, -0.15);
           leftArm.rotation.set(-2.15 * wP, 0, 0.28);
@@ -1431,7 +2202,6 @@ export class Player {
 
   updateCamera(camera, rawDt, bossPos, pillars, shakeOffset, shakeRoll, isTitle, lockOn = false) {
     if (isTitle) {
-      // Góc máy xoay chậm điện ảnh phô diễn cả chiến binh lẫn Boss trên đấu trường hoàng hôn
       const t = performance.now() * 0.00014;
       const orbitAngle = Math.sin(t) * 0.42 + 0.38;
       const distTitle = 17.5;
@@ -1446,24 +2216,22 @@ export class Player {
     }
 
     const isPortrait = camera.aspect < 0.85;
-    const isLocked = Boolean(lockOn && bossPos && bossPos.state !== 'DEAD');
-    if (isLocked) {
-      const dx = this.x - bossPos.x;
-      const dz = this.z - bossPos.z;
-      const desiredYaw = Math.atan2(dx, dz);
-      this.camTargetYaw = desiredYaw;
-      this.camYaw = dampAngle(this.camYaw, desiredYaw, CAMERA.dampLock, rawDt);
-      const targetPitch = isPortrait ? 0.16 : 0.15;
-      this.camTargetPitch = targetPitch;
-      this.camPitch += (targetPitch - this.camPitch) * (1 - Math.exp(-CAMERA.dampLock * rawDt));
+    if (lockOn && bossPos && bossPos.state !== 'DEAD' && !bossPos.dissolving) {
+      const dx = bossPos.x - this.x;
+      const dz = bossPos.z - this.z;
+      if (Math.hypot(dx, dz) > 0.25) {
+        this.camTargetYaw = Math.atan2(-dx, -dz);
+        this.camTargetPitch = THREE.MathUtils.clamp(this.camTargetPitch, -0.05, 0.42);
+      }
+      this.camYaw = dampAngle(this.camYaw, this.camTargetYaw, CAMERA.dampLock, rawDt);
     } else {
-      const kr = 1 - Math.exp(-CAMERA.dampRot * rawDt);
       this.camYaw = dampAngle(this.camYaw, this.camTargetYaw, CAMERA.dampRot, rawDt);
-      this.camPitch += (this.camTargetPitch - this.camPitch) * kr;
     }
+    const kr = 1 - Math.exp(-CAMERA.dampRot * rawDt);
+    this.camPitch += (this.camTargetPitch - this.camPitch) * kr;
 
-    // Trục camera qua vai phải (giảm lệch ngang trên màn dọc để nhân vật nằm gọn trên vùng nút)
-    const aspectScale = isPortrait ? 0.15 : camera.aspect < 1.15 ? 0.6 : 1.0;
+    // Trục camera qua vai phải
+    const aspectScale = isPortrait ? 0.22 : camera.aspect < 1.15 ? 0.65 : 1.0;
     const effectiveShoulder = CAMERA.shoulderOffset * aspectScale;
     const rx = Math.cos(this.camYaw);
     const rz = -Math.sin(this.camYaw);
@@ -1474,14 +2242,17 @@ export class Player {
     const pivotY = CAMERA.heightOffset;
     const pivotZ = this.z + rz * effectiveShoulder;
 
-    const isDashing = this.state === 'skill' || this.state === 'dash';
+    const isDashing = this.state === 'fruit_dash' || this.state === 'dash';
     const portraitBoost = isPortrait ? 1.85 : 0;
     const dist = CAMERA.distance + portraitBoost + (isDashing ? 0.65 : this.isSprinting ? 0.35 : 0);
     const cp = Math.cos(this.camPitch);
     const sp = Math.sin(this.camPitch);
 
+    const isTallBossLock = Boolean(lockOn && bossPos && bossPos.state !== 'DEAD' && !bossPos.dissolving && (bossPos.chestHeight || 3.35) > 3.6);
+    const bossLift = isTallBossLock ? Math.min(0.85, ((bossPos.chestHeight || 3.35) - 3.35) * 0.35) : 0;
+
     let desiredX = pivotX + Math.sin(this.camYaw) * cp * dist;
-    let desiredY = pivotY + sp * dist;
+    let desiredY = pivotY + sp * dist + bossLift;
     let desiredZ = pivotZ + Math.cos(this.camYaw) * cp * dist;
 
     // Tự kéo gần và nâng nhẹ khi sát cột đá hoặc mép đấu trường
@@ -1496,10 +2267,12 @@ export class Player {
     }
     _camTargetPos.set(desiredX, desiredY, desiredZ);
 
-    // Điểm nhìn phía trước nhân vật theo hướng yaw/pitch, hoặc xuyên qua vai vào ngực boss khi khóa
-    if (isLocked) {
-      const lookY = isPortrait ? 0.25 : 0.8;
-      _camLookTarget.set(bossPos.x, lookY, bossPos.z);
+    if (lockOn && bossPos && bossPos.state !== 'DEAD' && !bossPos.dissolving) {
+      _camLookTarget.set(
+        bossPos.x,
+        Math.max(1.1, Math.min(3.55, (bossPos.chestHeight || 2.2) * 0.72)),
+        bossPos.z,
+      );
     } else {
       _camLookTarget.set(
         pivotX + fx * cp * CAMERA.lookAheadDist,
