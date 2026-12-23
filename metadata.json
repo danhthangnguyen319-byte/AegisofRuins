@@ -1,0 +1,6 @@
+{
+  "name": "Tàn Tích Hộ Thần",
+  "description": "Game hành động đấu boss 3D góc nhìn thứ ba trong đấu trường đá cổ hoàng hôn, chạy thuần web tĩnh với Three.js.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
