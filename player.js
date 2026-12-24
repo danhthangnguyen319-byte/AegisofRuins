@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { ARENA, BOSS, PLAYER, CAMERA, FRUIT_BY_ID, SWORD_BY_ID, computePlayerStats, computeFruitSkillDamage, computeSwordComboDamage } from './config.js';
-import { cameraPullInFraction, createSlashRibbonTexture, resolveCircleObstacles } from './combat.js';
+import { ARENA, BOSS, PLAYER, CAMERA, GRAPHICS, FRUIT_BY_ID, SWORD_BY_ID, computePlayerStats, computeFruitSkillDamage, computeSwordComboDamage } from './config.js';
+import { cameraPullInFraction, createSlashArcTextures, resolveCircleObstacles } from './combat.js';
 
 // Pre-allocated scratch helpers (zero GC in render loop)
 const _forward = new THREE.Vector3();
@@ -32,6 +32,38 @@ function createSlashArcGeometry(innerR, outerR, arcRad, segments = 24) {
   geom.rotateX(-Math.PI / 2);
   geom.rotateY(Math.PI);
   return geom;
+}
+
+function createBladeAuraTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  const g = ctx.createLinearGradient(0, 128, 0, 0);
+  g.addColorStop(0.0, 'rgba(255, 255, 255, 0.0)');
+  g.addColorStop(0.14, 'rgba(255, 255, 255, 0.72)');
+  g.addColorStop(0.58, 'rgba(255, 255, 255, 0.96)');
+  g.addColorStop(0.92, 'rgba(255, 255, 255, 0.85)');
+  g.addColorStop(1.0, 'rgba(255, 255, 255, 0.0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 64, 128);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createEnmaArcBranchGeometry(radius, arcRad, segs, offsetR = 0.08, seed = 0) {
+  const pts = [];
+  for (let i = 0; i <= segs; i++) {
+    const t = i / segs;
+    const ang = (t - 0.5) * arcRad;
+    const jag = Math.sin(t * Math.PI) * ((i % 2 === 0 ? 1 : -1) * (0.16 + ((i + seed) % 3) * 0.05));
+    const r = radius + offsetR + jag;
+    const y = Math.sin(t * Math.PI) * ((i % 3 === 0 ? 0.14 : -0.1));
+    pts.push(new THREE.Vector3(Math.sin(ang) * r, y, Math.cos(ang) * r));
+  }
+  return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), segs, 0.048, 5, false);
 }
 
 function createMatPair(stdOpts, lambertOpts) {
@@ -180,7 +212,9 @@ export class Player {
     this.equippedSwordId = 'rune';
     this.equippedFruitId = null;
     this.vfx = null;
+    this.particles = null;
     this.combat = null;
+    this.onBloomPulse = null;
     this.brawlerGlows = [];
     this.swordTsubas = {};
     this.staminaRegenTimer = 0;
@@ -287,7 +321,7 @@ export class Player {
       { color: 0xa3232a, side: THREE.DoubleSide },
     );
     const visorMat = this._regMat(
-      { color: 0xdcf4ff, emissive: 0x38bdf8, emissiveIntensity: 1.8, roughness: 0.16, metalness: 0.15 },
+      { color: 0xdcf4ff, emissive: 0x38bdf8, emissiveIntensity: 2.1, toneMapped: false, roughness: 0.16, metalness: 0.15 },
       { color: 0xbcebff, emissive: 0x1ea1e6, emissiveIntensity: 1.15 },
     );
     this.visorMat = visorMat;
@@ -298,7 +332,7 @@ export class Player {
     );
     this.bladeBodyMat = bladeSteel;
     const bladeEdge = this._regMat(
-      { color: 0x7dd3fc, emissive: 0x0ea5e9, emissiveIntensity: 1.1, roughness: 0.16, metalness: 0.55 },
+      { color: 0x7dd3fc, emissive: 0x0ea5e9, emissiveIntensity: 1.55, toneMapped: false, roughness: 0.16, metalness: 0.55 },
       { color: 0x7dd3fc, emissive: 0x0284c7, emissiveIntensity: 0.85 },
     );
     this.bladeEdgeMat = bladeEdge;
@@ -639,6 +673,36 @@ export class Player {
     const runeCore = this._addMesh(swordPivot, katanaEdgeGeo, bladeEdge, false, false);
     runeCore.position.y = 0.17;
 
+    // Vỏ hào quang 2 lớp ôm dọc lưỡi kiếm khi đứng yên & di chuyển
+    const bladeAuraTex = createBladeAuraTexture();
+    this.bladeAuraGroup = new THREE.Group();
+    this.bladeAuraGroup.position.y = 0.17;
+    this.bladeAuraOuterMat = new THREE.MeshBasicMaterial({
+      map: bladeAuraTex,
+      color: 0x0d9488,
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.NormalBlending,
+    });
+    this.bladeAuraInnerMat = new THREE.MeshBasicMaterial({
+      map: bladeAuraTex,
+      color: new THREE.Color(0xa7f3d0).multiplyScalar(1.32),
+      transparent: true,
+      opacity: 0.56,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      toneMapped: false,
+    });
+    this.bladeAuraOuter = new THREE.Mesh(katanaBladeGeo, this.bladeAuraOuterMat);
+    this.bladeAuraOuter.scale.set(1.48, 1.03, 2.35);
+    this.bladeAuraInner = new THREE.Mesh(katanaBladeGeo, this.bladeAuraInnerMat);
+    this.bladeAuraInner.scale.set(1.22, 1.015, 1.48);
+    this.bladeAuraGroup.add(this.bladeAuraOuter, this.bladeAuraInner);
+    swordPivot.add(this.bladeAuraGroup);
+
     // Vỏ bao kiếm cong đeo hông trái
     const scabbardPivot = new THREE.Group();
     scabbardPivot.position.set(-0.33, 0.88, -0.02);
@@ -658,74 +722,147 @@ export class Player {
     }
   }
 
+  _getSlashTexSet(qualityKey) {
+    const k = qualityKey === 'LOW' ? 'LOW' : 'HIGH';
+    if (!this.slashTexSets[k]) {
+      const sz = k === 'HIGH' ? GRAPHICS.HIGH.slashTexSize : GRAPHICS.LOW.slashTexSize;
+      this.slashTexSets[k] = createSlashArcTextures(sz);
+    }
+    return this.slashTexSets[k];
+  }
+
   _buildSlashArc() {
     this.slashGroup = new THREE.Group();
     this.slashGroup.position.y = 1.25;
     this.slashGroup.visible = false;
     this.group.add(this.slashGroup);
 
-    const ribbonTex = createSlashRibbonTexture();
-    // Dải ngoài (halo màu sắc nét)
-    const outerGeo = createSlashArcGeometry(1.35, 3.55, Math.PI * 0.96, 28);
-    // Chuẩn hóa UV cung tròn để gradient sắc nhọn chạy dọc 2 đầu vệt chém
-    const oPos = outerGeo.attributes.position;
-    const oUv = outerGeo.attributes.uv;
-    for (let i = 0; i < oPos.count; i++) {
-      const px = oPos.getX(i);
-      const pz = oPos.getZ(i);
-      const r = Math.hypot(px, pz);
-      const ang = Math.atan2(px, pz);
-      const u = THREE.MathUtils.clamp((ang + Math.PI * 0.48) / (Math.PI * 0.96), 0, 1);
-      const v = THREE.MathUtils.clamp((r - 1.35) / (3.55 - 1.35), 0, 1);
-      oUv.setXY(i, u, v);
-    }
-    oUv.needsUpdate = true;
+    this.slashTexSets = {};
+    this.activeSlashQuality = 'HIGH';
+    const texSet = this._getSlashTexSet('HIGH');
 
-    this.slashMat = new THREE.MeshBasicMaterial({
-      map: ribbonTex,
-      color: 0x00d9b8,
+    const mapArcUV = (geo, rMin, rMax, arcRad) => {
+      const pos = geo.attributes.position;
+      const uv = geo.attributes.uv;
+      for (let i = 0; i < pos.count; i++) {
+        const px = pos.getX(i);
+        const pz = pos.getZ(i);
+        const r = Math.hypot(px, pz);
+        const ang = Math.atan2(px, pz);
+        const u = THREE.MathUtils.clamp((ang + arcRad * 0.5) / arcRad, 0, 1);
+        const v = THREE.MathUtils.clamp((r - rMin) / (rMax - rMin), 0, 1);
+        uv.setXY(i, u, v);
+      }
+      uv.needsUpdate = true;
+    };
+
+    // Lớp 1 (trong cùng): Vệt khói xé gió tối màu (NormalBlending) giữ độ nổi khối trên đá sáng Màn 25
+    const smokeArc = Math.PI * 0.94;
+    const smokeGeo = createSlashArcGeometry(1.16, 3.28, smokeArc, 26);
+    mapArcUV(smokeGeo, 1.16, 3.28, smokeArc);
+    this.slashSmokeMat = new THREE.MeshBasicMaterial({
+      map: texSet.smokeTex,
+      color: 0x161b26,
       transparent: true,
       opacity: 0,
       side: THREE.DoubleSide,
       depthWrite: false,
-      blending: THREE.AdditiveBlending,
+      blending: THREE.NormalBlending,
+    });
+    this.slashSmokeMesh = new THREE.Mesh(smokeGeo, this.slashSmokeMat);
+    this.slashSmokeMesh.position.y = -0.02;
+    this.slashGroup.add(this.slashSmokeMesh);
+
+    // Lớp 2 (thân chính): Cung chém bão hòa cao có viền tối (NormalBlending, chống cháy trắng)
+    const outerArc = Math.PI * 0.96;
+    const outerGeo = createSlashArcGeometry(1.38, 3.6, outerArc, 30);
+    mapArcUV(outerGeo, 1.38, 3.6, outerArc);
+    this.slashMat = new THREE.MeshBasicMaterial({
+      map: texSet.borderTex,
+      color: 0x00bfa5,
+      transparent: true,
+      opacity: 0,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.NormalBlending,
     });
     this.slashMesh = new THREE.Mesh(outerGeo, this.slashMat);
     this.slashGroup.add(this.slashMesh);
 
-    // Dải lõi trắng rực mảnh đặt nghiêng nhẹ để tạo chiều sâu năng lượng 2 lớp
-    const innerGeo = createSlashArcGeometry(2.15, 3.38, Math.PI * 0.9, 24);
-    const iPos = innerGeo.attributes.position;
-    const iUv = innerGeo.attributes.uv;
-    for (let i = 0; i < iPos.count; i++) {
-      const px = iPos.getX(i);
-      const pz = iPos.getZ(i);
-      const r = Math.hypot(px, pz);
-      const ang = Math.atan2(px, pz);
-      const u = THREE.MathUtils.clamp((ang + Math.PI * 0.45) / (Math.PI * 0.9), 0, 1);
-      const v = THREE.MathUtils.clamp((r - 2.15) / (3.38 - 2.15), 0, 1);
-      iUv.setXY(i, u, v);
-    }
-    iUv.needsUpdate = true;
-
+    // Lớp 3 (lõi sáng sắc nét): Dải lõi mảnh AdditiveBlending (giới hạn cường độ chống lóa)
+    const coreArc = Math.PI * 0.9;
+    const innerGeo = createSlashArcGeometry(2.26, 3.44, coreArc, 26);
+    mapArcUV(innerGeo, 2.26, 3.44, coreArc);
     this.slashCoreMat = new THREE.MeshBasicMaterial({
-      map: ribbonTex,
-      color: 0xffffff,
+      map: texSet.coreTex,
+      color: new THREE.Color(0xffffff).multiplyScalar(1.42),
       transparent: true,
       opacity: 0,
       side: THREE.DoubleSide,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
+      toneMapped: false,
     });
     this.slashCoreMesh = new THREE.Mesh(innerGeo, this.slashCoreMat);
-    this.slashCoreMesh.position.y = 0.05;
-    this.slashCoreMesh.rotation.x = 0.09;
+    this.slashCoreMesh.position.y = 0.04;
+    this.slashCoreMesh.rotation.x = 0.08;
     this.slashGroup.add(this.slashCoreMesh);
+
+    // Lớp chữ cổ ngữ dọc cung chém cho Kiếm Cổ Ngữ
+    const runeGeo = createSlashArcGeometry(1.82, 3.16, outerArc, 26);
+    mapArcUV(runeGeo, 1.82, 3.16, outerArc);
+    this.slashRuneMat = new THREE.MeshBasicMaterial({
+      map: texSet.runeTex,
+      color: new THREE.Color(0x5eead4).multiplyScalar(1.35),
+      transparent: true,
+      opacity: 0,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      toneMapped: false,
+    });
+    this.slashRuneMesh = new THREE.Mesh(runeGeo, this.slashRuneMat);
+    this.slashRuneMesh.position.y = 0.055;
+    this.slashRuneMesh.visible = false;
+    this.slashGroup.add(this.slashRuneMesh);
+
+    // Nhánh sét 3D dọc cung chém cho Enma Lôi Hỏa (HIGH 18 segs / LOW 8 segs)
+    this.enmaArcOuterMat = new THREE.MeshBasicMaterial({
+      color: 0x7e22ce,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      blending: THREE.NormalBlending,
+    });
+    this.enmaArcCoreMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(0xfef08a).multiplyScalar(1.55),
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      toneMapped: false,
+    });
+    const buildEnmaGroup = (segs) => {
+      const grp = new THREE.Group();
+      const b1 = new THREE.Mesh(createEnmaArcBranchGeometry(2.95, Math.PI * 0.88, segs, 0.06, 0), this.enmaArcOuterMat);
+      const b2 = new THREE.Mesh(createEnmaArcBranchGeometry(2.55, Math.PI * 0.82, segs, -0.05, 1), this.enmaArcCoreMat);
+      grp.add(b1, b2);
+      grp.position.y = 0.06;
+      grp.visible = false;
+      this.slashGroup.add(grp);
+      return grp;
+    };
+    this.enmaArcHigh = buildEnmaGroup(GRAPHICS.HIGH.enmaTubeSegs);
+    this.enmaArcLow = buildEnmaGroup(GRAPHICS.LOW.enmaTubeSegs);
 
     this.slashTimer = 0;
     this.slashDuration = 0.22;
     this.slashStartAngle = 0;
     this.slashEndAngle = 0;
+    this.slashActiveSignature = 'rune';
+    this.slashBorderMaxOpacity = 0.92;
+    this.slashCoreMaxOpacity = 0.68;
+    this.slashSmokeMaxOpacity = 0.56;
   }
 
   _buildParryShield() {
@@ -840,8 +977,16 @@ export class Player {
     this.vfx = vfx;
   }
 
+  setParticles(particles) {
+    this.particles = particles;
+  }
+
   setCombat(combat) {
     this.combat = combat;
+  }
+
+  setBloomPulseCallback(cb) {
+    this.onBloomPulse = cb || null;
   }
 
   _getSwordSpec() {
@@ -869,9 +1014,16 @@ export class Player {
       }
     };
     applyPairColor(this.bladeBodyMat, spec.bladeColor);
-    applyPairColor(this.bladeEdgeMat, spec.edgeColor, spec.edgeEmissive, 1.25);
+    applyPairColor(this.bladeEdgeMat, spec.edgeColor, spec.edgeEmissive, 1.55);
     applyPairColor(this.swordTrimMat, spec.tsubaColor);
     applyPairColor(this.scabbardMat, spec.scabbardColor);
+
+    if (this.bladeAuraOuterMat) {
+      this.bladeAuraOuterMat.color.setHex(spec.auraOuterColor || spec.edgeColor);
+    }
+    if (this.bladeAuraInnerMat) {
+      this.bladeAuraInnerMat.color.setHex(spec.auraInnerColor || 0xffffff).multiplyScalar(1.32);
+    }
 
     for (const [key, grp] of Object.entries(this.swordTsubas)) {
       if (grp) grp.visible = key === id;
@@ -896,6 +1048,7 @@ export class Player {
     const weapon = this._activeWeaponKind();
     const isBrawler = weapon === 'brawler';
     if (this.parts.sword) this.parts.sword.visible = !isBrawler;
+    if (this.bladeAuraGroup) this.bladeAuraGroup.visible = !isBrawler;
     if (this.parts.scabbard) this.parts.scabbard.visible = !isBrawler;
     for (const g of this.brawlerGlows) {
       g.visible = isBrawler;
@@ -911,6 +1064,15 @@ export class Player {
 
   setGraphicsQuality(preset) {
     this.useStandard = preset.useStandardMaterial;
+    this.activeSlashQuality = preset.useStandardMaterial ? 'HIGH' : 'LOW';
+    const texSet = this._getSlashTexSet(this.activeSlashQuality);
+    if (this.slashSmokeMat) this.slashSmokeMat.map = texSet.smokeTex;
+    if (this.slashCoreMat) this.slashCoreMat.map = texSet.coreTex;
+    if (this.slashRuneMat) this.slashRuneMat.map = texSet.runeTex;
+    if (this.slashMat) {
+      const sig = this.slashActiveSignature || 'rune';
+      this.slashMat.map = sig === 'sandai' ? texSet.serratedTex : texSet.borderTex;
+    }
     this.contactShadowMat.opacity = preset.contactShadowOpacity;
     this.group.traverse((obj) => {
       if (obj.isMesh && obj.userData.matEntry) {
@@ -1133,18 +1295,51 @@ export class Player {
 
   _spawnSlashVisual(comboStep, swordSpec = null) {
     const sword = swordSpec || this._getSwordSpec();
+    const sig = sword?.signature || sword?.id || 'rune';
     const spdMul = sword?.speedMul || 1.0;
     const reachMul = sword?.rangeMul || 1.0;
+    const texSet = this._getSlashTexSet(this.activeSlashQuality);
+
+    this.slashActiveSignature = sig;
     this.slashGroup.visible = true;
     this.slashTimer = 0;
     this.slashDuration = (comboStep.index === 2 ? 0.28 : 0.21) / spdMul;
-    const swordColor = sword?.slashColors?.[comboStep.index];
-    const defaultColors = [0x00d9b8, 0x2288ff, 0xffa61a];
-    const slashCol = this.empowered ? 0xf59e0b : swordColor || defaultColors[comboStep.index] || comboStep.slashColor;
-    this.slashMat.color.setHex(slashCol);
-    this.slashCoreMat.color.setHex(this.empowered ? 0xe0f8ff : 0xffffff);
 
-    const scale = (comboStep.slashRadius / 3.0) * reachMul;
+    const swordColor = sword?.slashColors?.[comboStep.index];
+    const defaultColors = [0x00bfa5, 0x0284c7, 0xd97706];
+    const slashCol = this.empowered ? 0xd97706 : swordColor || defaultColors[comboStep.index] || comboStep.slashColor;
+
+    this.slashMat.map = sig === 'sandai' ? texSet.serratedTex : texSet.borderTex;
+    this.slashMat.needsUpdate = true;
+
+    if (sig === 'shusui') {
+      // Shusui Hắc Đao: lõi đen tuyền + viền tím thẫm nổi rõ trên đá sáng
+      this.slashSmokeMat.color.setHex(0x06060a);
+      this.slashMat.color.setHex(sword?.slashBorderColors?.[comboStep.index] || 0x581c87);
+      this.slashCoreMat.color.setHex(this.empowered ? 0xfef08a : 0xd8b4fe).multiplyScalar(1.42);
+      this.slashSmokeMaxOpacity = 0.9;
+      this.slashBorderMaxOpacity = 0.92;
+      this.slashCoreMaxOpacity = 0.56;
+    } else {
+      this.slashSmokeMat.color.setHex(0x161b26);
+      this.slashMat.color.setHex(slashCol);
+      this.slashCoreMat.color.setHex(this.empowered ? 0xfef08a : sword?.auraInnerColor || 0xffffff).multiplyScalar(1.42);
+      this.slashSmokeMaxOpacity = 0.58;
+      this.slashBorderMaxOpacity = 0.92;
+      this.slashCoreMaxOpacity = 0.68;
+    }
+
+    this.slashRuneMesh.visible = sig === 'rune';
+    if (sig === 'rune') {
+      this.slashRuneMat.color.setHex(this.empowered ? 0xfef08a : 0x5eead4).multiplyScalar(1.35);
+    }
+
+    const showEnma = sig === 'enma';
+    const isHigh = this.activeSlashQuality === 'HIGH';
+    if (this.enmaArcHigh) this.enmaArcHigh.visible = showEnma && isHigh;
+    if (this.enmaArcLow) this.enmaArcLow.visible = showEnma && !isHigh;
+
+    const scale = (comboStep.slashRadius / 3.0) * reachMul * PLAYER.slashRadiusScale;
     this.slashGroup.scale.set(scale, scale, scale);
     this.slashGroup.rotation.set(0, 0, 0);
 
@@ -1168,17 +1363,24 @@ export class Player {
       this.slashEndAngle = 0.92;
       const rx = this.x + Math.sin(this.yaw) * 1.9 * reachMul;
       const rz = this.z + Math.cos(this.yaw) * 1.9 * reachMul;
-      this.vfx?.spawnCombo3Impact(rx, rz, slashCol, slashCol);
+      this.vfx?.spawnCombo3Impact(rx, rz, sig === 'shusui' ? 0x6b21a8 : slashCol, sword?.edgeColor || 0xfde047);
+      this.onBloomPulse?.(0.31, 0.12);
     }
     this.slashGroup.rotation.y = this.slashStartAngle;
+
+    if (sig === 'wado') {
+      this.vfx?.spawnWadoWindBlades(this.x, 1.3, this.z, this.yaw);
+    } else if (sig === 'sandai') {
+      this.vfx?.spawnSandaiEmbers(this.x, 1.26, this.z, this.yaw);
+    }
   }
 
-  _spawnAfterimage(idx, px, pz, yaw) {
+  _spawnAfterimage(idx, px, pz, yaw, colorHex = null) {
     const slot = this.afterimages[idx % this.afterimages.length];
     slot.group.position.set(px, 0, pz);
     slot.group.rotation.y = yaw;
     slot.life = slot.maxLife;
-    slot.mat.color.setHex(this.empowered ? 0xfacc15 : 0x00b4d8);
+    slot.mat.color.setHex(colorHex || (this.empowered ? 0xfacc15 : 0x00b4d8));
     slot.mat.opacity = 0.62;
     slot.group.visible = true;
   }
@@ -1358,6 +1560,7 @@ export class Player {
     this.yaw = Math.atan2(aim.x, aim.z);
     const dmg = computeFruitSkillDamage(fruit.id, key, this.meleeLevel);
     sound?.playFruitSkill?.(fruit.id, key);
+    this.onBloomPulse?.(key === 'x' ? 0.33 : 0.3, key === 'x' ? 0.14 : 0.11);
 
     // 1. Trái Cao Su
     if (fruit.id === 'rubber') {
@@ -1385,8 +1588,9 @@ export class Player {
           duration: 0.24,
         };
       } else {
-        this.vfx?.spawnWideSweep(this.x, 1.18, this.z, this.yaw, sk.range, fruit.colorHex);
+        this.vfx?.spawnWideSweep(this.x, 1.15, this.z, this.yaw, sk.range, 0xbe123c);
         this.vfx?.spawnRing(this.x, 0.08, this.z, fruit.accentHex, 0.5, sk.range * 0.95, 0.3, 0, 0, 0);
+        this.particles?.spawnDust(this.x, this.z, 12);
         this.activeFruitCast = {
           kind: 'fruit_sector',
           fruitId: fruit.id,
@@ -1504,9 +1708,11 @@ export class Player {
         });
         this.activeFruitCast = { kind: 'fruit_proj', duration: 0.22 };
       } else {
-        this.vfx?.spawnRing(this.x, 0.1, this.z, fruit.colorHex, 0.6, sk.radius * 1.15, 0.4, 0, 0, 0);
+        this.vfx?.spawnFlamePillarsRing(this.x, this.z, sk.radius);
+        this.vfx?.spawnRing(this.x, 0.1, this.z, 0xb91c1c, 0.6, sk.radius * 1.15, 0.4, 0, 0, 0);
         this.vfx?.spawnRing(this.x, 0.12, this.z, fruit.accentHex, 0.4, sk.radius * 0.88, 0.34, 0, 0, 0.04);
-        this.vfx?.spawnFlare(this.x, 1.4, this.z, fruit.accentHex, 0.9, 4.6, 0.28, 0);
+        this.vfx?.spawnFlare(this.x, 1.6, this.z, fruit.accentHex, 0.9, 4.8, 0.28, 0);
+        this.particles?.spawnDust(this.x, this.z, 10);
         this.activeFruitCast = {
           kind: 'fruit_aoe',
           fruitId: fruit.id,
@@ -1669,6 +1875,12 @@ export class Player {
           return {
             kind: 'combo',
             comboStep: step,
+            swordId: sword.id,
+            vfxColor: sword.slashColors?.[idx],
+            combo3FlareColor: sword.edgeColor,
+            sparkBorderColor: sword.sparkBorderColor,
+            tangX: Math.cos(this.yaw),
+            tangZ: -Math.sin(this.yaw),
             originX: this.x,
             originZ: this.z,
             dirAngle: this.yaw,
@@ -1720,7 +1932,8 @@ export class Player {
     if (this.iFrameTimer > 0) this.iFrameTimer = Math.max(0, this.iFrameTimer - simDt);
     if (this.staminaRegenTimer > 0) {
       this.staminaRegenTimer = Math.max(0, this.staminaRegenTimer - simDt);
-    } else if (this.state !== 'dead' && !this.isSprinting) {
+    } else if (this.state !== 'dead') {
+      // Thể lực chuẩn Blox Fruits: tự hồi bình thường ngay cả khi đang đi hoặc chạy
       this.stamina = Math.min(this.maxStamina, this.stamina + this.staminaRegenRate * simDt);
     }
     if (this.comboResetTimer > 0) {
@@ -1776,11 +1989,13 @@ export class Player {
         if (inputDir) {
           this.state = 'run';
           let speed = PLAYER.moveSpeed;
-          if (isSprintRequested && this.stamina > 1.5) {
+          if (isSprintRequested && (PLAYER.sprintStaminaCost <= 0 || this.stamina > 1.5)) {
             this.isSprinting = true;
             speed = PLAYER.sprintSpeed;
-            this.stamina = Math.max(0, this.stamina - PLAYER.sprintStaminaCost * simDt);
-            this.staminaRegenTimer = PLAYER.staminaRegenDelay * 0.55;
+            if (PLAYER.sprintStaminaCost > 0) {
+              this.stamina = Math.max(0, this.stamina - PLAYER.sprintStaminaCost * simDt);
+              this.staminaRegenTimer = PLAYER.staminaRegenDelay * 0.55;
+            }
           }
           const targetVx = inputDir.x * speed;
           const targetVz = inputDir.z * speed;
@@ -1832,8 +2047,9 @@ export class Player {
       this.z = nz;
 
       const wantedGhosts = Math.floor(t * PLAYER.skill.afterimageCount);
+      const ghostCol = this.activeFruitCast?.fruitId === 'lightning' ? 0x38bdf8 : null;
       while (this.skillSpawnedGhosts < wantedGhosts) {
-        this._spawnAfterimage(this.skillSpawnedGhosts, this.x, this.z, this.yaw);
+        this._spawnAfterimage(this.skillSpawnedGhosts, this.x, this.z, this.yaw, ghostCol);
         this.skillSpawnedGhosts++;
       }
 
@@ -2014,15 +2230,31 @@ export class Player {
       }
     }
 
-    // Cập nhật vệt chém 3D
+    // Cập nhật vệt chém 3D (3 lớp chống cháy trắng + overlay Cổ Ngữ / Enma)
     if (this.slashGroup.visible) {
       this.slashTimer += simDt;
       const st = Math.min(1, this.slashTimer / this.slashDuration);
       this.slashGroup.rotation.y = THREE.MathUtils.lerp(this.slashStartAngle, this.slashEndAngle, 1 - Math.pow(1 - st, 2));
-      const fade = st < 0.3 ? 1.0 : 1.0 - (st - 0.3) / 0.7;
-      this.slashMat.opacity = fade * 0.9;
-      this.slashCoreMat.opacity = fade * 0.96;
+      const fade = st < 0.32 ? 1.0 : 1.0 - (st - 0.32) / 0.68;
+      this.slashSmokeMat.opacity = fade * (this.slashSmokeMaxOpacity || 0.58);
+      this.slashMat.opacity = fade * (this.slashBorderMaxOpacity || 0.92);
+      this.slashCoreMat.opacity = fade * (this.slashCoreMaxOpacity || 0.68);
+      if (this.slashRuneMesh.visible) {
+        this.slashRuneMat.opacity = fade * 0.85;
+      }
+      if (this.enmaArcHigh?.visible || this.enmaArcLow?.visible) {
+        this.enmaArcOuterMat.opacity = fade * 0.92;
+        this.enmaArcCoreMat.opacity = fade * 0.96;
+      }
       if (st >= 1) this.slashGroup.visible = false;
+    }
+
+    // Nhịp thở hào quang lưỡi kiếm khi đứng yên / di chuyển
+    if (this.bladeAuraGroup && this.bladeAuraGroup.visible) {
+      const auraPulse = 0.84 + Math.sin(performance.now() * 0.0062) * 0.16;
+      const empBoost = this.empowered ? 1.25 : 1.0;
+      this.bladeAuraOuterMat.opacity = 0.42 * auraPulse * empBoost;
+      this.bladeAuraInnerMat.opacity = 0.54 * auraPulse * empBoost;
     }
 
     // Cập nhật hào quang xanh lam-vàng sau Né Hoàn Hảo
@@ -2034,7 +2266,7 @@ export class Player {
       if (this.flashTimer <= 0) {
         const hueMix = Math.sin(performance.now() * 0.015) > 0 ? 0x38bdf8 : 0xfacc15;
         this.bladeEdgeMat.std.emissive.setHex(hueMix);
-        this.bladeEdgeMat.std.emissiveIntensity = 2.4;
+        this.bladeEdgeMat.std.emissiveIntensity = 2.55;
         this.bladeEdgeMat.low.emissive.setHex(hueMix);
         this.bladeEdgeMat.low.emissiveIntensity = 1.5;
       }

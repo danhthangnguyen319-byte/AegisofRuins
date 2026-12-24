@@ -706,7 +706,8 @@ body[data-state="paused"] .hotbar-dock {
   font-weight: 800;
   line-height: 1;
   color: var(--accent-gold);
-  z-index: 2;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95);
+  z-index: 3;
 }
 
 .hotbar-slot.is-locked .hotbar-key {
@@ -717,7 +718,7 @@ body[data-state="paused"] .hotbar-dock {
 .hotbar-fruit-icon-wrap {
   position: relative;
   z-index: 1;
-  margin-top: 3px;
+  margin-top: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -727,15 +728,15 @@ body[data-state="paused"] .hotbar-dock {
   margin-top: 0;
 }
 
-.hotbar-slot.is-fruit-ready .hotbar-fruit-icon-wrap.is-fruit-img-box {
-  width: 34px;
-  height: 34px;
-  padding: 4px;
-  margin-top: 2px;
-  border-radius: 7px;
+.hotbar-slot .hotbar-fruit-icon-wrap.is-fruit-img-box {
+  width: 92%;
+  height: 92%;
+  padding: 2px;
+  margin-top: 0;
+  border-radius: 5px;
   background: rgba(14, 18, 28, 0.55);
   border: 1px solid rgba(255, 255, 255, 0.22);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.36), 0 0 10px color-mix(in srgb, var(--fruit-color, #7dd3fc) 32%, transparent);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.36), 0 0 10px color-mix(in srgb, var(--sword-color, var(--fruit-color, #7dd3fc)) 32%, transparent);
   backdrop-filter: blur(4px);
   -webkit-backdrop-filter: blur(4px);
   box-sizing: border-box;
@@ -747,16 +748,7 @@ body[data-state="paused"] .hotbar-dock {
 }
 
 .hotbar-label {
-  position: relative;
-  z-index: 1;
-  font-size: 8.5px;
-  font-weight: 700;
-  letter-spacing: 0.02em;
-  line-height: 1;
-  white-space: nowrap;
-  max-width: 52px;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  display: none;
 }
 
 .hotbar-cd-bg {
@@ -1131,6 +1123,10 @@ body.is-touch[data-state="playing"] .touch-layer {
   white-space: nowrap;
 }
 
+.touch-btn--fruit .touch-btn-label {
+  display: none;
+}
+
 .touch-btn-label--sm {
   font-size: 8px;
   line-height: 1.05;
@@ -1244,6 +1240,12 @@ body.is-touch[data-state="playing"] .touch-layer {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
+  gap: 8px;
+}
+
+.title-helper-row {
+  display: flex;
+  align-items: center;
   gap: 8px;
 }
 
@@ -2017,7 +2019,7 @@ body[data-graphics="LOW"] .glass-cta {
 .fruit-emblem--img {
   width: 48px;
   height: 48px;
-  padding: 4px;
+  padding: 2px;
   border-radius: 8px;
   background: rgba(14, 18, 28, 0.55);
   border: 1px solid rgba(255, 255, 255, 0.22);
@@ -2033,6 +2035,7 @@ body[data-graphics="LOW"] .glass-cta {
   height: 100%;
   object-fit: contain;
   display: block;
+  transform: scale(1.1);
   pointer-events: none;
   filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.45));
 }
@@ -2381,8 +2384,11 @@ body[data-graphics="LOW"] .glass-cta {
     height: 48px;
   }
 
-  .hotbar-label {
-    font-size: 7.5px;
+  .hotbar-slot .hotbar-fruit-icon-wrap.is-fruit-img-box {
+    width: 92%;
+    height: 92%;
+    padding: 1.5px;
+    border-radius: 5px;
   }
 
   body.is-touch .joystick-base {
@@ -2423,11 +2429,11 @@ body[data-graphics="LOW"] .glass-cta {
     height: 42px;
   }
 
-  .hotbar-slot.is-fruit-ready .hotbar-fruit-icon-wrap.is-fruit-img-box {
-    width: 26px;
-    height: 26px;
-    padding: 3px;
-    border-radius: 6px;
+  .hotbar-slot .hotbar-fruit-icon-wrap.is-fruit-img-box {
+    width: 92%;
+    height: 92%;
+    padding: 1px;
+    border-radius: 4px;
   }
 
   .boss-hud {
@@ -2558,11 +2564,11 @@ body.is-rotated .hotbar-slot {
   height: 42px;
 }
 
-body.is-rotated .hotbar-slot.is-fruit-ready .hotbar-fruit-icon-wrap.is-fruit-img-box {
-  width: 26px;
-  height: 26px;
-  padding: 3px;
-  border-radius: 6px;
+body.is-rotated .hotbar-slot .hotbar-fruit-icon-wrap.is-fruit-img-box {
+  width: 92%;
+  height: 92%;
+  padding: 1px;
+  border-radius: 4px;
 }
 
 body.is-rotated .joystick-base {

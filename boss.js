@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ARENA, BOSS, ENCOUNTER_FX, MINIONS, PLAYER, STAGES, getBossEvolutionSpec, getBossRewardCoins } from './config.js';
+import { ARENA, BOSS, ENCOUNTER_FX, JUICE, MINIONS, PLAYER, STAGES, getBossEvolutionSpec, getBossRewardCoins } from './config.js';
 import { normalizeAngle, pointInSector, pointInOrientedBox, resolveCircleObstacles } from './combat.js';
 
 const _pillarOut = { x: 0, z: 0, hitIndex: -1 };
@@ -274,6 +274,10 @@ export class Boss {
     this.stunTimer = 0;
     this.stunDuration = 1.5;
     this.flashTimer = 0;
+    this.shakeTimer = 0;
+    this.shakeDuration = 0;
+    this.shakeAmp = 0;
+    this.shakePhase = 0;
     this.stepPhase = 0;
     this.lastStepSign = 1;
     this.parts = {};
@@ -305,7 +309,8 @@ export class Boss {
   }
 
   _regMat(stdOpts, lambertOpts, isCoreGlow = false) {
-    const entry = createMatPair(stdOpts, lambertOpts);
+    const resolvedStd = isCoreGlow ? { ...stdOpts, toneMapped: false } : stdOpts;
+    const entry = createMatPair(resolvedStd, lambertOpts);
     this.materialEntries.push(entry);
     if (isCoreGlow) this.glowEntries.push(entry);
     return entry;
@@ -1590,7 +1595,7 @@ export class Boss {
     const p1Emissive = this.stageCfg?.portalHex ?? 0xd95800;
     const colorHex = isP2 ? 0xc81d4e : p1Color;
     const emissiveHex = isP2 ? 0x8b2cf5 : p1Emissive;
-    const intensity = isP2 ? 2.9 : 2.2;
+    const intensity = isP2 ? 3.05 : 2.3;
     for (const e of this.glowEntries) {
       e.baseColor.setHex(colorHex);
       e.baseEmissive.setHex(emissiveHex);
@@ -1775,6 +1780,9 @@ export class Boss {
     this.burnTickAccum = 0;
     this.burnTickDamage = 0;
     this.flashTimer = 0;
+    this.shakeTimer = 0;
+    this.shakeDuration = 0;
+    this.shakeAmp = 0;
 
     this._applyCorePalette();
     this._applyFlashVisual(false);
@@ -1897,6 +1905,30 @@ export class Boss {
     this._applyFlashVisual(true);
   }
 
+  triggerMicroShake(duration = 0.065, amp = JUICE.targetShakeAmp) {
+    const d = Math.max(0.025, duration || 0.065);
+    this.shakeDuration = Math.max(this.shakeTimer, d);
+    this.shakeTimer = this.shakeDuration;
+    this.shakeAmp = Math.max(this.shakeAmp, amp || JUICE.targetShakeAmp);
+    this.shakePhase = Math.random() * Math.PI * 2;
+  }
+
+  updateVisualShake(rawDt) {
+    if (this.shakeTimer > 0) {
+      this.shakeTimer = Math.max(0, this.shakeTimer - rawDt);
+      const frac = this.shakeDuration > 0 ? this.shakeTimer / this.shakeDuration : 0;
+      const amp = this.shakeAmp * frac;
+      this.shakePhase += rawDt * 96;
+      const ox = Math.sin(this.shakePhase * 1.13) * amp;
+      const oz = Math.cos(this.shakePhase * 1.47) * amp;
+      this.group.position.set(this.x + ox, 0, this.z + oz);
+      if (this.shakeTimer <= 0) {
+        this.shakeAmp = 0;
+        this.group.position.set(this.x, 0, this.z);
+      }
+    }
+  }
+
   _applyFlashVisual(isFlashing) {
     for (const entry of this.materialEntries) {
       if (isFlashing) {
@@ -1946,7 +1978,7 @@ export class Boss {
       this.roarPulseScale = 1.0;
       this.roarMesh.visible = true;
       this._applyCorePalette();
-      sound?.playPhase2Roar();
+      sound?.playPhase2Roar(this.stageIndex);
       onPhase2?.();
     }
     return true;

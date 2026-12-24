@@ -6,10 +6,14 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
-    <meta name="theme-color" content="#3a6a9c" />
+    <meta name="theme-color" content="#7F1D1D" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Aegis of Ruins" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" type="image/png" sizes="192x192" href="./assets/icon-192.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="./assets/icon-180.png" />
     <title>Tàn Tích Hộ Thần</title>
     <meta
       name="description"
@@ -28,7 +32,7 @@
       href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@600;700;800&family=Cinzel+Decorative:wght@700;900&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="./style.css?v=4" />
+    <link rel="stylesheet" href="./style.css?v=6" />
     <script type="importmap">
       {
         "imports": {
@@ -468,23 +472,41 @@
           </g>
         </svg>
 
-        <!-- Tiện ích mở trình duyệt ngoài cho Zalo WebView (góc trên phải) -->
+        <!-- Tiện ích mở trình duyệt ngoài & cài đặt PWA (góc trên phải) -->
         <div class="title-browser-helper">
-          <button
-            id="btn-open-browser"
-            class="util-btn title-browser-btn"
-            type="button"
-            tabindex="-1"
-            aria-expanded="false"
-            aria-controls="browser-tip-popover"
-          >
-            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
-              <polyline points="15 3 21 3 21 9"></polyline>
-              <line x1="10" y1="14" x2="21" y2="3"></line>
-            </svg>
-            <span>Mở trình duyệt</span>
-          </button>
+          <div class="title-helper-row">
+            <button
+              id="btn-install-app"
+              class="util-btn title-browser-btn"
+              type="button"
+              tabindex="-1"
+              aria-expanded="false"
+              aria-controls="ios-install-popover"
+              hidden
+            >
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                <polyline points="7 10 12 15 17 10"></polyline>
+                <line x1="12" y1="15" x2="12" y2="3"></line>
+              </svg>
+              <span>Cài App</span>
+            </button>
+            <button
+              id="btn-open-browser"
+              class="util-btn title-browser-btn"
+              type="button"
+              tabindex="-1"
+              aria-expanded="false"
+              aria-controls="browser-tip-popover"
+            >
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
+                <polyline points="15 3 21 3 21 9"></polyline>
+                <line x1="10" y1="14" x2="21" y2="3"></line>
+              </svg>
+              <span>Mở trình duyệt</span>
+            </button>
+          </div>
           <div id="browser-tip-popover" class="browser-tip-popover" role="status" hidden>
             <button id="btn-close-browser-tip" class="browser-tip-close" type="button" aria-label="Đóng gợi ý">×</button>
             <p class="browser-tip-title">Mở ngoài Zalo để chơi mượt hơn</p>
@@ -494,6 +516,13 @@
             <div class="browser-tip-actions">
               <button id="btn-copy-link" class="browser-tip-copy" type="button">Sao chép link</button>
             </div>
+          </div>
+          <div id="ios-install-popover" class="browser-tip-popover" role="status" hidden>
+            <button id="btn-close-ios-install" class="browser-tip-close" type="button" aria-label="Đóng hướng dẫn cài đặt">×</button>
+            <p class="browser-tip-title">Cài Aegis of Ruins ra Màn hình chính</p>
+            <p class="browser-tip-desc">
+              Mở bằng <strong>Safari</strong> → chạm nút <strong>Chia sẻ</strong> (hình vuông có mũi tên lên) → chọn <strong>Thêm vào MH chính</strong>.
+            </p>
           </div>
         </div>
 
@@ -875,6 +904,6 @@
       </section>
     </div>
 
-    <script type="module" src="./main.js?v=4"></script>
+    <script type="module" src="./main.js?v=6"></script>
   </body>
 </html>

@@ -10,6 +10,8 @@ const STATIC_GAME_FILES = new Map<string, string>([
   ['/boss.js', 'application/javascript; charset=utf-8'],
   ['/combat.js', 'application/javascript; charset=utf-8'],
   ['/main.js', 'application/javascript; charset=utf-8'],
+  ['/manifest.webmanifest', 'application/manifest+json; charset=utf-8'],
+  ['/sw.js', 'application/javascript; charset=utf-8'],
 ]);
 
 export default defineConfig(() => {

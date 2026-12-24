@@ -147,6 +147,29 @@ export function cameraPullInFraction(targetX, targetZ, camX, camZ, obstacles, ma
 
 const _dummy = new THREE.Object3D();
 const _tmpColor = new THREE.Color();
+const _lookTarget = new THREE.Vector3();
+
+function createCrossedQuadGeometry(width, length) {
+  // Hai mặt phẳng chữ nhật giao nhau theo trục Z để tia lửa sắc nét từ mọi góc nhìn
+  const hw = width * 0.5;
+  const hl = length * 0.5;
+  const positions = new Float32Array([
+    -hw, 0, -hl,   hw, 0, -hl,   hw, 0, hl,
+    -hw, 0, -hl,   hw, 0, hl,   -hw, 0, hl,
+    0, -hw, -hl,   0, hw, -hl,   0, hw, hl,
+    0, -hw, -hl,   0, hw, hl,    0, -hw, hl,
+  ]);
+  const normals = new Float32Array([
+    0, 1, 0,  0, 1, 0,  0, 1, 0,
+    0, 1, 0,  0, 1, 0,  0, 1, 0,
+    1, 0, 0,  1, 0, 0,  1, 0, 0,
+    1, 0, 0,  1, 0, 0,  1, 0, 0,
+  ]);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  return geo;
+}
 
 export class ParticlePool {
   constructor(scene, maxSparks = 96, maxDust = 64) {
@@ -190,6 +213,59 @@ export class ParticlePool {
     this.sparkCursor = 0;
     this.scene.add(this.sparkMesh);
 
+    // Tia lửa 2 lớp mảnh dẹt khi trúng mục tiêu (viền màu tối NormalBlending + lõi trắng-vàng Additive)
+    this.maxQuadSparks = 72;
+    this.activeQuadCap = 72;
+    const quadBorderGeo = createCrossedQuadGeometry(0.16, 0.72);
+    const quadCoreGeo = createCrossedQuadGeometry(0.075, 0.58);
+    const quadBorderMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.95,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.NormalBlending,
+    });
+    const quadCoreMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(1.65, 1.65, 1.65),
+      transparent: true,
+      opacity: 0.98,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      toneMapped: false,
+    });
+    this.quadBorderMesh = new THREE.InstancedMesh(quadBorderGeo, quadBorderMat, this.maxQuadSparks);
+    this.quadCoreMesh = new THREE.InstancedMesh(quadCoreGeo, quadCoreMat, this.maxQuadSparks);
+    this.quadBorderMesh.frustumCulled = false;
+    this.quadCoreMesh.frustumCulled = false;
+    this.quadSparks = [];
+    for (let i = 0; i < this.maxQuadSparks; i++) {
+      this.quadSparks.push({
+        active: false,
+        x: 0,
+        y: -50,
+        z: 0,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        life: 0,
+        maxLife: 0.28,
+        wScale: 1,
+        lenScale: 1,
+        gravity: 19.5,
+      });
+      _dummy.position.set(0, -50, 0);
+      _dummy.scale.set(0, 0, 0);
+      _dummy.updateMatrix();
+      this.quadBorderMesh.setMatrixAt(i, _dummy.matrix);
+      this.quadCoreMesh.setMatrixAt(i, _dummy.matrix);
+      this.quadBorderMesh.setColorAt(i, _tmpColor.setHex(0x064e3b));
+      this.quadCoreMesh.setColorAt(i, _tmpColor.setHex(0xfff7d6));
+    }
+    this.quadCursor = 0;
+    this.scene.add(this.quadBorderMesh, this.quadCoreMesh);
+
     // Bụi đá xám sáng dưới nắng trưa
     const dustGeo = new THREE.IcosahedronGeometry(0.28, 0);
     const dustMat = new THREE.MeshBasicMaterial({
@@ -226,6 +302,7 @@ export class ParticlePool {
   setGraphicsQuality(preset) {
     this.activeSparkCap = Math.min(this.maxSparks, preset.sparkPoolSize);
     this.activeDustCap = Math.min(this.maxDust, preset.dustPoolSize);
+    this.activeQuadCap = Math.min(this.maxQuadSparks, preset.useStandardMaterial ? 72 : 36);
     this.burstScale = preset.burstScale;
 
     for (let i = this.activeSparkCap; i < this.maxSparks; i++) {
@@ -236,6 +313,17 @@ export class ParticlePool {
       this.sparkMesh.setMatrixAt(i, _dummy.matrix);
     }
     this.sparkMesh.instanceMatrix.needsUpdate = true;
+
+    for (let i = this.activeQuadCap; i < this.maxQuadSparks; i++) {
+      this.quadSparks[i].active = false;
+      _dummy.position.set(0, -50, 0);
+      _dummy.scale.set(0, 0, 0);
+      _dummy.updateMatrix();
+      this.quadBorderMesh.setMatrixAt(i, _dummy.matrix);
+      this.quadCoreMesh.setMatrixAt(i, _dummy.matrix);
+    }
+    this.quadBorderMesh.instanceMatrix.needsUpdate = true;
+    this.quadCoreMesh.instanceMatrix.needsUpdate = true;
 
     for (let i = this.activeDustCap; i < this.maxDust; i++) {
       this.dusts[i].active = false;
@@ -256,6 +344,17 @@ export class ParticlePool {
       this.sparkMesh.setMatrixAt(i, _dummy.matrix);
     }
     this.sparkMesh.instanceMatrix.needsUpdate = true;
+
+    for (let i = 0; i < this.maxQuadSparks; i++) {
+      this.quadSparks[i].active = false;
+      _dummy.position.set(0, -50, 0);
+      _dummy.scale.set(0, 0, 0);
+      _dummy.updateMatrix();
+      this.quadBorderMesh.setMatrixAt(i, _dummy.matrix);
+      this.quadCoreMesh.setMatrixAt(i, _dummy.matrix);
+    }
+    this.quadBorderMesh.instanceMatrix.needsUpdate = true;
+    this.quadCoreMesh.instanceMatrix.needsUpdate = true;
 
     for (let i = 0; i < this.maxDust; i++) {
       this.dusts[i].active = false;
@@ -337,6 +436,67 @@ export class ParticlePool {
     }
   }
 
+  spawnHitQuadSparks(x, y, z, awayX, awayZ, count = 7, borderColorHex = 0x064e3b, coreColorHex = 0xfff8d6) {
+    const n = Math.max(1, count);
+    const baseAng = Math.atan2(awayZ, awayX);
+    for (let i = 0; i < n; i++) {
+      const idx = this.quadCursor % this.activeQuadCap;
+      this.quadCursor++;
+      const q = this.quadSparks[idx];
+      const fanFrac = n > 1 ? (i / (n - 1)) - 0.5 : 0;
+      const ang = baseAng + fanFrac * 1.65 + (Math.random() - 0.5) * 0.34;
+      const spd = 7.2 + Math.random() * 8.6;
+      q.active = true;
+      q.x = x;
+      q.y = y + (Math.random() - 0.3) * 0.28;
+      q.z = z;
+      q.vx = Math.cos(ang) * spd;
+      q.vy = 2.6 + Math.random() * 5.2;
+      q.vz = Math.sin(ang) * spd;
+      q.life = 0.22 + Math.random() * 0.16;
+      q.maxLife = q.life;
+      q.wScale = 0.85 + Math.random() * 0.45;
+      q.lenScale = 0.9 + Math.random() * 0.75;
+      q.gravity = 18.5;
+      this.quadBorderMesh.setColorAt(idx, _tmpColor.setHex(borderColorHex));
+      this.quadCoreMesh.setColorAt(idx, _tmpColor.setHex(coreColorHex));
+    }
+    if (this.quadBorderMesh.instanceColor) this.quadBorderMesh.instanceColor.needsUpdate = true;
+    if (this.quadCoreMesh.instanceColor) this.quadCoreMesh.instanceColor.needsUpdate = true;
+  }
+
+  spawnTangentNeedles(x, y, z, tangX, tangZ, count = 5, borderColorHex = 0x0c4a6e, coreColorHex = 0xffffff) {
+    const n = Math.max(1, count);
+    const len = Math.hypot(tangX, tangZ) || 1;
+    const tx = tangX / len;
+    const tz = tangZ / len;
+    for (let i = 0; i < n; i++) {
+      const idx = this.quadCursor % this.activeQuadCap;
+      this.quadCursor++;
+      const q = this.quadSparks[idx];
+      const sign = i % 2 === 0 ? 1 : -0.65;
+      const spread = (Math.random() - 0.5) * 0.35;
+      const baseAng = Math.atan2(tz * sign, tx * sign) + spread;
+      const spd = 13.5 + Math.random() * 7.5;
+      q.active = true;
+      q.x = x;
+      q.y = y + (Math.random() - 0.5) * 0.32;
+      q.z = z;
+      q.vx = Math.cos(baseAng) * spd;
+      q.vy = (Math.random() - 0.35) * 3.8;
+      q.vz = Math.sin(baseAng) * spd;
+      q.life = 0.16 + Math.random() * 0.08;
+      q.maxLife = q.life;
+      q.wScale = 0.62;
+      q.lenScale = 1.65 + Math.random() * 0.65;
+      q.gravity = 4.0;
+      this.quadBorderMesh.setColorAt(idx, _tmpColor.setHex(borderColorHex));
+      this.quadCoreMesh.setColorAt(idx, _tmpColor.setHex(coreColorHex));
+    }
+    if (this.quadBorderMesh.instanceColor) this.quadBorderMesh.instanceColor.needsUpdate = true;
+    if (this.quadCoreMesh.instanceColor) this.quadCoreMesh.instanceColor.needsUpdate = true;
+  }
+
   update(dt) {
     let dirtySparks = false;
     for (let i = 0; i < this.activeSparkCap; i++) {
@@ -368,6 +528,49 @@ export class ParticlePool {
       this.sparkMesh.setMatrixAt(i, _dummy.matrix);
     }
     if (dirtySparks) this.sparkMesh.instanceMatrix.needsUpdate = true;
+
+    let dirtyQuads = false;
+    for (let i = 0; i < this.activeQuadCap; i++) {
+      const q = this.quadSparks[i];
+      if (!q.active) continue;
+      dirtyQuads = true;
+      q.life -= dt;
+      if (q.life <= 0) {
+        q.active = false;
+        _dummy.position.set(0, -50, 0);
+        _dummy.scale.set(0, 0, 0);
+        _dummy.updateMatrix();
+        this.quadBorderMesh.setMatrixAt(i, _dummy.matrix);
+        this.quadCoreMesh.setMatrixAt(i, _dummy.matrix);
+        continue;
+      }
+      q.vy -= q.gravity * dt;
+      q.x += q.vx * dt;
+      q.y += q.vy * dt;
+      q.z += q.vz * dt;
+      if (q.y < 0.08) {
+        q.y = 0.08;
+        q.vy *= -0.25;
+        q.vx *= 0.78;
+        q.vz *= 0.78;
+      }
+      const k = q.life / q.maxLife;
+      const spd = Math.hypot(q.vx, q.vy, q.vz);
+      const stretch = q.lenScale * (0.45 + k * 0.85) * Math.min(1.8, 0.7 + spd * 0.08);
+      _dummy.position.set(q.x, q.y, q.z);
+      _lookTarget.set(q.x + q.vx, q.y + q.vy, q.z + q.vz);
+      _dummy.lookAt(_lookTarget);
+      _dummy.scale.set(q.wScale * (0.45 + k * 0.7), q.wScale * (0.45 + k * 0.7), stretch);
+      _dummy.updateMatrix();
+      this.quadBorderMesh.setMatrixAt(i, _dummy.matrix);
+      _dummy.scale.set(q.wScale * (0.38 + k * 0.65), q.wScale * (0.38 + k * 0.65), stretch * 0.88);
+      _dummy.updateMatrix();
+      this.quadCoreMesh.setMatrixAt(i, _dummy.matrix);
+    }
+    if (dirtyQuads) {
+      this.quadBorderMesh.instanceMatrix.needsUpdate = true;
+      this.quadCoreMesh.instanceMatrix.needsUpdate = true;
+    }
 
     let dirtyDust = false;
     for (let i = 0; i < this.activeDustCap; i++) {
@@ -546,46 +749,194 @@ export class DebrisPool {
 
 // ===== Texture thủ tục & Pool hiệu ứng năng lượng 2 lớp (zero Bloom, tái sử dụng mesh) =====
 
-export function createSlashRibbonTexture() {
-  const w = 256;
-  const h = 64;
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext('2d');
-  ctx.clearRect(0, 0, w, h);
+export function createSlashArcTextures(size = 512) {
+  const w = size;
+  const h = Math.max(64, Math.round(size / 4));
 
-  // Vệt chém thuôn nhọn 2 đầu kèm lõi trắng rực ở giữa và các vệt xé năng lượng dọc cung
+  // 1. Border Crescent (NormalBlending: nền bão hòa cao + viền tối chống cháy trắng Màn 25)
+  const bCanvas = document.createElement('canvas');
+  bCanvas.width = w;
+  bCanvas.height = h;
+  const bCtx = bCanvas.getContext('2d');
+  for (let x = 0; x < w; x++) {
+    const u = x / (w - 1);
+    const tipFade = Math.pow(Math.sin(u * Math.PI), 0.58);
+    const leadBias = Math.pow(u, 0.28);
+    const alpha = tipFade * (0.62 + 0.38 * leadBias);
+    const g = bCtx.createLinearGradient(x, 0, x, h);
+    g.addColorStop(0.0, 'rgba(20, 20, 28, 0)');
+    g.addColorStop(0.14, `rgba(22, 24, 34, ${(alpha * 0.85).toFixed(3)})`);
+    g.addColorStop(0.38, `rgba(255, 255, 255, ${(alpha * 0.96).toFixed(3)})`);
+    g.addColorStop(0.72, `rgba(255, 255, 255, ${(alpha * 0.98).toFixed(3)})`);
+    g.addColorStop(0.88, `rgba(22, 24, 34, ${(alpha * 0.86).toFixed(3)})`);
+    g.addColorStop(1.0, 'rgba(20, 20, 28, 0)');
+    bCtx.fillStyle = g;
+    bCtx.fillRect(x, 0, 1, h);
+  }
+  const borderTex = new THREE.CanvasTexture(bCanvas);
+  borderTex.colorSpace = THREE.SRGBColorSpace;
+  borderTex.needsUpdate = true;
+
+  // 2. Core Streak (AdditiveBlending: lõi trắng sắc nét thuôn nhọn 2 đầu)
+  const cCanvas = document.createElement('canvas');
+  cCanvas.width = w;
+  cCanvas.height = h;
+  const cCtx = cCanvas.getContext('2d');
+  for (let x = 0; x < w; x++) {
+    const u = x / (w - 1);
+    const tipFade = Math.pow(Math.sin(u * Math.PI), 0.85);
+    const alpha = tipFade * (0.68 + 0.32 * Math.pow(u, 0.35));
+    const g = cCtx.createLinearGradient(x, 0, x, h);
+    g.addColorStop(0.0, 'rgba(255, 255, 255, 0)');
+    g.addColorStop(0.32, `rgba(255, 255, 255, ${(alpha * 0.35).toFixed(3)})`);
+    g.addColorStop(0.5, `rgba(255, 255, 255, ${alpha.toFixed(3)})`);
+    g.addColorStop(0.68, `rgba(255, 255, 255, ${(alpha * 0.38).toFixed(3)})`);
+    g.addColorStop(1.0, 'rgba(255, 255, 255, 0)');
+    cCtx.fillStyle = g;
+    cCtx.fillRect(x, 0, 1, h);
+  }
+  cCtx.strokeStyle = 'rgba(255, 255, 255, 0.8)';
+  cCtx.lineWidth = Math.max(1.2, h / 46);
+  for (let i = 0; i < 5; i++) {
+    const sy = h * (0.34 + i * 0.08);
+    cCtx.beginPath();
+    cCtx.moveTo(w * (0.08 + (i % 2) * 0.05), sy);
+    cCtx.lineTo(w * (0.92 - (i % 3) * 0.04), sy + (i % 2 === 0 ? 1.5 : -1.5));
+    cCtx.stroke();
+  }
+  const coreTex = new THREE.CanvasTexture(cCanvas);
+  coreTex.colorSpace = THREE.SRGBColorSpace;
+  coreTex.needsUpdate = true;
+
+  // 3. Inner Dark Air-Cut Smoke Rim (NormalBlending: xám khói tối phía trong cung chém)
+  const sCanvas = document.createElement('canvas');
+  sCanvas.width = w;
+  sCanvas.height = h;
+  const sCtx = sCanvas.getContext('2d');
   for (let x = 0; x < w; x++) {
     const u = x / (w - 1);
     const tipFade = Math.pow(Math.sin(u * Math.PI), 0.72);
-    const leadBias = Math.pow(u, 0.32);
-    const alpha = tipFade * (0.58 + 0.42 * leadBias);
-
-    const g = ctx.createLinearGradient(x, 0, x, h);
-    g.addColorStop(0.0, 'rgba(255, 255, 255, 0)');
-    g.addColorStop(0.22, `rgba(255, 255, 255, ${(alpha * 0.45).toFixed(3)})`);
-    g.addColorStop(0.44, `rgba(255, 255, 255, ${(alpha * 0.98).toFixed(3)})`);
-    g.addColorStop(0.56, `rgba(255, 255, 255, ${(alpha * 1.0).toFixed(3)})`);
-    g.addColorStop(0.76, `rgba(255, 255, 255, ${(alpha * 0.48).toFixed(3)})`);
-    g.addColorStop(1.0, 'rgba(255, 255, 255, 0)');
-    ctx.fillStyle = g;
-    ctx.fillRect(x, 0, 1, h);
+    const g = sCtx.createLinearGradient(x, 0, x, h);
+    g.addColorStop(0.0, 'rgba(18, 22, 32, 0)');
+    g.addColorStop(0.35, `rgba(18, 22, 32, ${(tipFade * 0.65).toFixed(3)})`);
+    g.addColorStop(0.7, `rgba(24, 28, 38, ${(tipFade * 0.42).toFixed(3)})`);
+    g.addColorStop(1.0, 'rgba(18, 22, 32, 0)');
+    sCtx.fillStyle = g;
+    sCtx.fillRect(x, 0, 1, h);
   }
+  const smokeTex = new THREE.CanvasTexture(sCanvas);
+  smokeTex.colorSpace = THREE.SRGBColorSpace;
+  smokeTex.needsUpdate = true;
 
-  // Các vệt tốc độ xước dọc dải năng lượng
-  ctx.globalCompositeOperation = 'lighter';
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
-  for (let i = 0; i < 6; i++) {
-    const sy = 14 + i * 7.2;
-    ctx.lineWidth = i === 2 || i === 3 ? 1.8 : 1.0;
+  // 4. Rune Glyphs Texture (Kiếm Cổ Ngữ)
+  const rCanvas = document.createElement('canvas');
+  rCanvas.width = w;
+  rCanvas.height = h;
+  const rCtx = rCanvas.getContext('2d');
+  rCtx.strokeStyle = 'rgba(167, 243, 208, 0.92)';
+  rCtx.lineWidth = Math.max(1.6, h / 32);
+  rCtx.lineCap = 'round';
+  const runeCount = 11;
+  for (let i = 0; i < runeCount; i++) {
+    const u = (i + 0.5) / runeCount;
+    const cx = u * w;
+    const cy = h * 0.52;
+    const fade = Math.sin(u * Math.PI);
+    rCtx.globalAlpha = 0.35 + fade * 0.65;
+    const s = h * 0.22;
+    rCtx.beginPath();
+    if (i % 3 === 0) {
+      rCtx.moveTo(cx, cy - s);
+      rCtx.lineTo(cx, cy + s);
+      rCtx.moveTo(cx - s * 0.6, cy - s * 0.3);
+      rCtx.lineTo(cx + s * 0.7, cy + s * 0.2);
+    } else if (i % 3 === 1) {
+      rCtx.moveTo(cx - s * 0.6, cy - s);
+      rCtx.lineTo(cx + s * 0.6, cy);
+      rCtx.lineTo(cx - s * 0.6, cy + s);
+    } else {
+      rCtx.moveTo(cx, cy - s);
+      rCtx.lineTo(cx + s * 0.55, cy);
+      rCtx.lineTo(cx, cy + s);
+      rCtx.lineTo(cx - s * 0.55, cy);
+      rCtx.closePath();
+    }
+    rCtx.stroke();
+  }
+  rCtx.globalAlpha = 1;
+  const runeTex = new THREE.CanvasTexture(rCanvas);
+  runeTex.colorSpace = THREE.SRGBColorSpace;
+  runeTex.needsUpdate = true;
+
+  // 5. Serrated Blood Slash (Sandai Huyết Quỷ)
+  const serCanvas = document.createElement('canvas');
+  serCanvas.width = w;
+  serCanvas.height = h;
+  const serCtx = serCanvas.getContext('2d');
+  for (let x = 0; x < w; x++) {
+    const u = x / (w - 1);
+    const tipFade = Math.pow(Math.sin(u * Math.PI), 0.55);
+    const tooth = 0.5 + 0.5 * Math.sin(u * Math.PI * 24);
+    const alpha = tipFade * (0.68 + 0.32 * tooth);
+    const g = serCtx.createLinearGradient(x, 0, x, h);
+    g.addColorStop(0.0, 'rgba(30, 6, 12, 0)');
+    g.addColorStop(0.16, `rgba(48, 8, 16, ${(alpha * 0.9).toFixed(3)})`);
+    g.addColorStop(0.45, `rgba(255, 255, 255, ${(alpha * 0.98).toFixed(3)})`);
+    g.addColorStop(0.75 + tooth * 0.1, `rgba(255, 255, 255, ${(alpha * 0.92).toFixed(3)})`);
+    g.addColorStop(0.92, `rgba(48, 8, 16, ${(alpha * 0.88).toFixed(3)})`);
+    g.addColorStop(1.0, 'rgba(30, 6, 12, 0)');
+    serCtx.fillStyle = g;
+    serCtx.fillRect(x, 0, 1, h);
+  }
+  const serratedTex = new THREE.CanvasTexture(serCanvas);
+  serratedTex.colorSpace = THREE.SRGBColorSpace;
+  serratedTex.needsUpdate = true;
+
+  return { borderTex, coreTex, smokeTex, runeTex, serratedTex };
+}
+
+export function createSlashRibbonTexture() {
+  return createSlashArcTextures(256).coreTex;
+}
+
+function createLightningCircuitTexture(size = 256) {
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  const c = size / 2;
+  const g = ctx.createRadialGradient(c, c, c * 0.08, c, c, c * 0.98);
+  g.addColorStop(0.0, 'rgba(29, 78, 216, 0.55)');
+  g.addColorStop(0.5, 'rgba(30, 64, 175, 0.32)');
+  g.addColorStop(0.84, 'rgba(56, 189, 248, 0.72)');
+  g.addColorStop(1.0, 'rgba(30, 58, 138, 0.0)');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(c, c, c, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.save();
+  ctx.translate(c, c);
+  ctx.strokeStyle = 'rgba(224, 242, 254, 0.92)';
+  ctx.lineWidth = 2.8;
+  ctx.beginPath();
+  ctx.arc(0, 0, c * 0.88, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(0, 0, c * 0.62, 0, Math.PI * 2);
+  ctx.stroke();
+  for (let i = 0; i < 12; i++) {
+    ctx.save();
+    ctx.rotate((i / 12) * Math.PI * 2);
     ctx.beginPath();
-    ctx.moveTo(w * (0.08 + (i % 3) * 0.06), sy);
-    ctx.lineTo(w * (0.94 - (i % 2) * 0.08), sy + (i % 2 === 0 ? 1.5 : -1.5));
+    ctx.moveTo(0, -c * 0.25);
+    ctx.lineTo(6, -c * 0.52);
+    ctx.lineTo(-5, -c * 0.74);
+    ctx.lineTo(0, -c * 0.94);
     ctx.stroke();
+    ctx.restore();
   }
-  ctx.globalCompositeOperation = 'source-over';
-
+  ctx.restore();
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.needsUpdate = true;
@@ -767,6 +1118,32 @@ function createSoftOrbTexture() {
   return tex;
 }
 
+function createJaggedBoltCurve(height = 22, jag = 0.65, segs = 10) {
+  const pts = [];
+  for (let i = 0; i <= segs; i++) {
+    const t = i / segs;
+    const edgeFade = Math.sin(t * Math.PI);
+    pts.push(new THREE.Vector3(
+      (i % 2 === 0 ? 1 : -1) * jag * edgeFade * (0.6 + ((i * 37) % 10) * 0.04),
+      t * height,
+      (i % 3 === 0 ? -1 : 1) * jag * 0.55 * edgeFade,
+    ));
+  }
+  return new THREE.CatmullRomCurve3(pts);
+}
+
+function createHelixTubeGeometry(length = 8.0, radiusMax = 1.1, turns = 2.6, tubeR = 0.34, segs = 28) {
+  const pts = [];
+  for (let i = 0; i <= segs; i++) {
+    const t = i / segs;
+    const ang = t * Math.PI * 2 * turns;
+    const r = radiusMax * Math.sin(t * Math.PI * 0.85) * (0.35 + 0.65 * t);
+    pts.push(new THREE.Vector3(Math.cos(ang) * r * 0.55, Math.sin(ang) * r * 0.42, t * length));
+  }
+  const curve = new THREE.CatmullRomCurve3(pts);
+  return new THREE.TubeGeometry(curve, segs, tubeR, 7, false);
+}
+
 export class VfxPool {
   constructor(scene) {
     this.scene = scene;
@@ -776,20 +1153,22 @@ export class VfxPool {
     this.coneTex = createPressureConeTexture();
     this.frostTex = createFrostDecalTexture();
     this.orbTex = createSoftOrbTexture();
+    this.circuitTex = createLightningCircuitTexture();
     this.activeItems = [];
 
     // 1. Tia sao 4 cánh
     this.starGeo = new THREE.PlaneGeometry(1, 1);
     this.flares = [];
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < 12; i++) {
       const mat = new THREE.MeshBasicMaterial({
         map: this.starTex,
-        color: 0xfff0b0,
+        color: new THREE.Color(0xfff0b0).multiplyScalar(1.45),
         transparent: true,
         opacity: 0,
         side: THREE.DoubleSide,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
+        toneMapped: false,
       });
       const mesh = new THREE.Mesh(this.starGeo, mat);
       mesh.visible = false;
@@ -802,7 +1181,7 @@ export class VfxPool {
     this.ringGeo = new THREE.PlaneGeometry(2, 2);
     this.ringGeo.rotateX(-Math.PI / 2);
     this.rings = [];
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < 16; i++) {
       const mat = new THREE.MeshBasicMaterial({
         map: this.ringTex,
         color: 0xffaa22,
@@ -818,7 +1197,7 @@ export class VfxPool {
       const mesh = new THREE.Mesh(this.ringGeo, mat);
       mesh.visible = false;
       this.scene.add(mesh);
-      this.rings.push({ mesh, mat, life: 0, maxLife: 0.32, s0: 0.4, s1: 4.5, delay: 0 });
+      this.rings.push({ mesh, mat, life: 0, maxLife: 0.32, s0: 0.4, s1: 4.5, delay: 0, rotSpeed: 0 });
     }
     this.ringCursor = 0;
 
@@ -844,177 +1223,341 @@ export class VfxPool {
     }
     this.coneCursor = 0;
 
-    // 4. Đường xé năng lượng mảnh sắc
+    // 4. Đường xé năng lượng & Tia sét ziczac 3D (Lôi Điện Z)
     this.dashLineGeo = new THREE.PlaneGeometry(0.44, 1);
     this.dashLineGeo.rotateX(-Math.PI / 2);
     this.dashCoreGeo = new THREE.PlaneGeometry(0.14, 1);
     this.dashCoreGeo.rotateX(-Math.PI / 2);
+    const dashZigPts = [];
+    for (let s = 0; s <= 12; s++) {
+      const tz = (s / 12) - 0.5;
+      const edge = Math.sin((s / 12) * Math.PI);
+      dashZigPts.push(new THREE.Vector3((s % 2 === 0 ? 1 : -1) * 0.42 * edge, (s % 3 === 0 ? 0.18 : -0.14) * edge, tz));
+    }
+    const dashZigCurve = new THREE.CatmullRomCurve3(dashZigPts);
+    const dashZigOuterGeo = new THREE.TubeGeometry(dashZigCurve, 18, 0.16, 6, false);
+    const dashZigCoreGeo = new THREE.TubeGeometry(dashZigCurve, 18, 0.065, 5, false);
+
     this.dashLines = [];
     for (let i = 0; i < 4; i++) {
       const outerMat = new THREE.MeshBasicMaterial({
-        map: this.ribbonTex,
-        color: 0x00c8ff,
+        color: 0x1d4ed8,
         transparent: true,
         opacity: 0,
         side: THREE.DoubleSide,
         depthWrite: false,
-        blending: THREE.AdditiveBlending,
+        blending: THREE.NormalBlending,
       });
       const coreMat = new THREE.MeshBasicMaterial({
-        color: 0xffffff,
+        color: new THREE.Color(1.6, 1.78, 2.0),
         transparent: true,
         opacity: 0,
         side: THREE.DoubleSide,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
+        toneMapped: false,
       });
       const grp = new THREE.Group();
-      const outer = new THREE.Mesh(this.dashLineGeo, outerMat);
-      const core = new THREE.Mesh(this.dashCoreGeo, coreMat);
-      core.position.y = 0.02;
+      const outer = new THREE.Mesh(dashZigOuterGeo, outerMat);
+      const core = new THREE.Mesh(dashZigCoreGeo, coreMat);
       grp.add(outer, core);
       grp.visible = false;
       this.scene.add(grp);
-      this.dashLines.push({ grp, outerMat, coreMat, life: 0, maxLife: 0.34, len: 1 });
+      this.dashLines.push({ grp, outerMat, coreMat, life: 0, maxLife: 0.45, len: 1 });
     }
     this.dashLineCursor = 0;
 
-    // 5. Cặp nhát chém chữ X
-    this.crossGeo = new THREE.PlaneGeometry(3.4, 0.42);
+    // 5. Cặp nhát chém chữ X & Lưỡi gió đan chéo Wado Bạch Kiếm
+    this.crossGeo = new THREE.PlaneGeometry(3.6, 0.46);
     this.crossSlashes = [];
-    for (let i = 0; i < 3; i++) {
-      const matA = new THREE.MeshBasicMaterial({
+    for (let i = 0; i < 6; i++) {
+      const matBorder = new THREE.MeshBasicMaterial({
         map: this.ribbonTex,
-        color: 0x00d9ff,
+        color: 0x0369a1,
         transparent: true,
         opacity: 0,
         side: THREE.DoubleSide,
         depthWrite: false,
-        blending: THREE.AdditiveBlending,
+        blending: THREE.NormalBlending,
       });
-      const matB = new THREE.MeshBasicMaterial({
-        color: 0xffffff,
+      const matCore = new THREE.MeshBasicMaterial({
+        map: this.ribbonTex,
+        color: new THREE.Color(1.42, 1.42, 1.42),
         transparent: true,
         opacity: 0,
         side: THREE.DoubleSide,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
+        toneMapped: false,
       });
       const grp = new THREE.Group();
-      const outer1 = new THREE.Mesh(this.crossGeo, matA);
-      outer1.rotation.z = 0.68;
-      const outer2 = new THREE.Mesh(this.crossGeo, matA);
-      outer2.rotation.z = -0.68;
-      const core1 = new THREE.Mesh(this.crossGeo, matB);
-      core1.scale.set(0.95, 0.32, 1);
-      core1.rotation.z = 0.68;
-      core1.position.z = 0.02;
-      const core2 = new THREE.Mesh(this.crossGeo, matB);
-      core2.scale.set(0.95, 0.32, 1);
-      core2.rotation.z = -0.68;
-      core2.position.z = 0.02;
+      const outer1 = new THREE.Mesh(this.crossGeo, matBorder);
+      outer1.rotation.z = 0.66;
+      const outer2 = new THREE.Mesh(this.crossGeo, matBorder);
+      outer2.rotation.z = -0.66;
+      const core1 = new THREE.Mesh(this.crossGeo, matCore);
+      core1.scale.set(0.92, 0.38, 1);
+      core1.rotation.z = 0.66;
+      core1.position.z = 0.03;
+      const core2 = new THREE.Mesh(this.crossGeo, matCore);
+      core2.scale.set(0.92, 0.38, 1);
+      core2.rotation.z = -0.66;
+      core2.position.z = 0.03;
       grp.add(outer1, outer2, core1, core2);
       grp.visible = false;
       this.scene.add(grp);
-      this.crossSlashes.push({ grp, matA, matB, delay: 0, life: 0, maxLife: 0.26 });
+      this.crossSlashes.push({ grp, matA: matBorder, matB: matCore, delay: 0, life: 0, maxLife: 0.26, worldOriented: false });
     }
     this.crossCursor = 0;
 
-    // 6. Cú đấm co giãn Cao Su (Z)
-    this.rubberArmGeo = new THREE.CylinderGeometry(0.16, 0.14, 1, 10);
-    this.rubberArmGeo.rotateX(Math.PI / 2);
-    this.rubberArmGeo.translate(0, 0, 0.5);
-    this.rubberFistGeo = new THREE.SphereGeometry(0.42, 12, 10);
-    this.rubberPunches = [];
-    for (let i = 0; i < 2; i++) {
-      const armMat = new THREE.MeshBasicMaterial({
-        color: 0xf43f5e,
+    // 5b. Đám tàn lửa xoay tầm ngực (Sandai Huyết Quỷ)
+    const emberGeo = new THREE.OctahedronGeometry(0.11, 0);
+    this.sandaiSwirls = [];
+    for (let i = 0; i < 4; i++) {
+      const grp = new THREE.Group();
+      const outerMat = new THREE.MeshBasicMaterial({
+        color: 0x7f1d1d,
         transparent: true,
-        opacity: 0.9,
+        opacity: 0,
         depthWrite: false,
       });
-      const fistMat = new THREE.MeshBasicMaterial({
-        color: 0xffd1dc,
+      const coreMat = new THREE.MeshBasicMaterial({
+        color: new THREE.Color(0xfb7185).multiplyScalar(1.42),
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        toneMapped: false,
+      });
+      const nodes = [];
+      for (let e = 0; e < 7; e++) {
+        const sub = new THREE.Group();
+        const om = new THREE.Mesh(emberGeo, outerMat);
+        om.scale.set(1.35, 1.85, 1.35);
+        const cm = new THREE.Mesh(emberGeo, coreMat);
+        cm.scale.set(0.75, 1.25, 0.75);
+        sub.add(om, cm);
+        grp.add(sub);
+        nodes.push(sub);
+      }
+      grp.visible = false;
+      this.scene.add(grp);
+      this.sandaiSwirls.push({ grp, nodes, outerMat, coreMat, life: 0, maxLife: 0.42, baseYaw: 0 });
+    }
+    this.sandaiCursor = 0;
+
+    // 6. Cú đấm Cao Su (Z): Ống xoắn luồng khí trắng-tím thẫm + nắm đấm năng lượng khổng lồ 2 lớp
+    this.rubberTunnelOuterGeo = createHelixTubeGeometry(1.0, 0.42, 2.2, 0.24, 24);
+    this.rubberTunnelCoreGeo = createHelixTubeGeometry(1.0, 0.28, 2.2, 0.11, 20);
+    this.rubberArmGeo = new THREE.CylinderGeometry(0.28, 0.18, 1, 12, 1, true);
+    this.rubberArmGeo.rotateX(Math.PI / 2);
+    this.rubberArmGeo.translate(0, 0, 0.5);
+    this.rubberFistGeo = new THREE.SphereGeometry(0.78, 14, 12);
+    this.rubberPunches = [];
+    for (let i = 0; i < 2; i++) {
+      const tunnelOuterMat = new THREE.MeshBasicMaterial({
+        color: 0x581c87,
+        transparent: true,
+        opacity: 0.85,
+        depthWrite: false,
+        blending: THREE.NormalBlending,
+      });
+      const tunnelCoreMat = new THREE.MeshBasicMaterial({
+        color: new THREE.Color(0xf8fafc).multiplyScalar(1.38),
+        transparent: true,
+        opacity: 0.92,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        toneMapped: false,
+      });
+      const armMat = new THREE.MeshBasicMaterial({
+        map: this.coneTex,
+        color: 0x9f1239,
+        transparent: true,
+        opacity: 0.86,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const fistOuterMat = new THREE.MeshBasicMaterial({
+        color: 0xbe123c,
+        transparent: true,
+        opacity: 0.88,
+        depthWrite: false,
+      });
+      const fistCoreMat = new THREE.MeshBasicMaterial({
+        color: new THREE.Color(0xffe4e6).multiplyScalar(1.38),
         transparent: true,
         opacity: 0.95,
         depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        toneMapped: false,
       });
       const grp = new THREE.Group();
       const arm = new THREE.Mesh(this.rubberArmGeo, armMat);
-      const fist = new THREE.Mesh(this.rubberFistGeo, fistMat);
-      grp.add(arm, fist);
+      const tunnelOuter = new THREE.Mesh(this.rubberTunnelOuterGeo, tunnelOuterMat);
+      const tunnelCore = new THREE.Mesh(this.rubberTunnelCoreGeo, tunnelCoreMat);
+      const fist = new THREE.Group();
+      const fOuter = new THREE.Mesh(this.rubberFistGeo, fistOuterMat);
+      const fCore = new THREE.Mesh(this.rubberFistGeo, fistCoreMat);
+      fCore.scale.setScalar(0.68);
+      fist.add(fOuter, fCore);
+      grp.add(arm, tunnelOuter, tunnelCore, fist);
       grp.visible = false;
       this.scene.add(grp);
-      this.rubberPunches.push({ grp, arm, fist, armMat, fistMat, life: 0, maxLife: 0.26, maxLen: 7.5 });
+      this.rubberPunches.push({
+        grp, arm, tunnelOuter, tunnelCore, fist,
+        armMat, tunnelOuterMat, tunnelCoreMat, fistMat: fistOuterMat, fistCoreMat,
+        life: 0, maxLife: 0.28, maxLen: 8.2,
+      });
     }
     this.rubberCursor = 0;
 
-    // 7. Quạt quét rộng (Cao Su X)
-    const sweepGeo = new THREE.RingGeometry(1.1, 3.2, 28, 1, Math.PI / 2 - Math.PI * 0.48, Math.PI * 0.96);
-    sweepGeo.rotateX(-Math.PI / 2);
-    sweepGeo.rotateY(Math.PI);
+    // 7. Quạt quét sóng xung kích 3D tầm ngang eo (Cao Su X)
+    const sweepOuterGeo = new THREE.RingGeometry(1.05, 3.25, 28, 1, Math.PI / 2 - Math.PI * 0.48, Math.PI * 0.96);
+    sweepOuterGeo.rotateX(-Math.PI / 2);
+    sweepOuterGeo.rotateY(Math.PI);
+    const sweepWallGeo = new THREE.CylinderGeometry(3.15, 2.85, 0.72, 26, 1, true, Math.PI / 2 - Math.PI * 0.48, Math.PI * 0.96);
+    sweepWallGeo.rotateY(Math.PI);
     this.wideSweeps = [];
     for (let i = 0; i < 2; i++) {
-      const mat = new THREE.MeshBasicMaterial({
+      const outerMat = new THREE.MeshBasicMaterial({
         map: this.ribbonTex,
-        color: 0xf43f5e,
+        color: 0x9f1239,
+        transparent: true,
+        opacity: 0,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        blending: THREE.NormalBlending,
+      });
+      const coreMat = new THREE.MeshBasicMaterial({
+        map: this.ribbonTex,
+        color: new THREE.Color(0xffe4e6).multiplyScalar(1.35),
         transparent: true,
         opacity: 0,
         side: THREE.DoubleSide,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
+        toneMapped: false,
       });
-      const mesh = new THREE.Mesh(sweepGeo, mat);
-      mesh.visible = false;
-      this.scene.add(mesh);
-      this.wideSweeps.push({ mesh, mat, life: 0, maxLife: 0.28, targetScale: 1.8 });
+      const grp = new THREE.Group();
+      const disc = new THREE.Mesh(sweepOuterGeo, outerMat);
+      const wall = new THREE.Mesh(sweepWallGeo, coreMat);
+      wall.position.y = 0.14;
+      grp.add(disc, wall);
+      grp.visible = false;
+      this.scene.add(grp);
+      this.wideSweeps.push({ mesh: grp, mat: outerMat, coreMat, life: 0, maxLife: 0.3, targetScale: 1.9 });
     }
     this.wideSweepCursor = 0;
 
-    // 8. Thiên Lôi Trụ (Lôi Điện X)
-    const pillarOuterGeo = new THREE.CylinderGeometry(0.65, 1.15, 22, 14, 1, true);
+    // 8. Thiên Lôi Trụ đa nhánh (Lôi Điện X & Enma) + Vòng mạch sét mặt đất
+    const pillarOuterGeo = new THREE.CylinderGeometry(0.75, 1.35, 22, 14, 1, true);
     pillarOuterGeo.translate(0, 11, 0);
-    const pillarCoreGeo = new THREE.CylinderGeometry(0.26, 0.42, 22, 10, 1, true);
+    const pillarCoreGeo = new THREE.CylinderGeometry(0.28, 0.48, 22, 10, 1, true);
     pillarCoreGeo.translate(0, 11, 0);
+    const mainBoltGeo = new THREE.TubeGeometry(createJaggedBoltCurve(21, 0.72, 10), 18, 0.22, 6, false);
+    const branchBoltGeo = new THREE.TubeGeometry(createJaggedBoltCurve(12, 0.9, 7), 12, 0.11, 5, false);
+    const circuitGeo = new THREE.PlaneGeometry(2, 2);
+    circuitGeo.rotateX(-Math.PI / 2);
+
     this.lightningPillars = [];
-    for (let i = 0; i < 2; i++) {
+    for (let i = 0; i < 3; i++) {
       const outerMat = new THREE.MeshBasicMaterial({
-        color: 0x38bdf8,
+        color: 0x1d4ed8,
         transparent: true,
         opacity: 0,
         side: THREE.DoubleSide,
         depthWrite: false,
-        blending: THREE.AdditiveBlending,
+        blending: THREE.NormalBlending,
       });
       const coreMat = new THREE.MeshBasicMaterial({
-        color: 0xfef9c3,
+        color: new THREE.Color(0xfef9c3).multiplyScalar(1.7),
         transparent: true,
         opacity: 0,
         side: THREE.DoubleSide,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
+        toneMapped: false,
+      });
+      const circuitMat = new THREE.MeshBasicMaterial({
+        map: this.circuitTex,
+        color: 0x1e40af,
+        transparent: true,
+        opacity: 0,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -3,
+        polygonOffsetUnits: -3,
       });
       const grp = new THREE.Group();
-      grp.add(new THREE.Mesh(pillarOuterGeo, outerMat), new THREE.Mesh(pillarCoreGeo, coreMat));
+      const colOuter = new THREE.Mesh(pillarOuterGeo, outerMat);
+      const colCore = new THREE.Mesh(pillarCoreGeo, coreMat);
+      const boltMain = new THREE.Mesh(mainBoltGeo, coreMat);
+      grp.add(colOuter, colCore, boltMain);
+      for (let b = 0; b < 3; b++) {
+        const br = new THREE.Mesh(branchBoltGeo, outerMat);
+        br.position.y = 3.2 + b * 2.8;
+        br.rotation.set(0.58, b * 2.1, (b % 2 === 0 ? 1 : -1) * 0.45);
+        grp.add(br);
+      }
+      const circuitMesh = new THREE.Mesh(circuitGeo, circuitMat);
+      circuitMesh.position.y = 0.06;
+      circuitMesh.scale.set(3.4, 1, 3.4);
+      grp.add(circuitMesh);
       grp.visible = false;
       this.scene.add(grp);
-      this.lightningPillars.push({ grp, outerMat, coreMat, life: 0, maxLife: 0.42 });
+      this.lightningPillars.push({ grp, outerMat, coreMat, circuitMat, life: 0, maxLife: 0.46 });
     }
     this.pillarCursor = 0;
 
-    // 9. Vùng băng mặt đất (Băng X — dùng polygonOffset chống z-fighting)
+    // 8b. Cột lửa 3D cao thực (Hỏa Diệm Z khi nổ = 4.5m, Hỏa Diệm X = 8 cột 3.5m xoay)
+    const fPillarOuterGeo = new THREE.CylinderGeometry(0.55, 0.95, 1.0, 12, 1, true);
+    fPillarOuterGeo.translate(0, 0.5, 0);
+    const fPillarCoreGeo = new THREE.CylinderGeometry(0.24, 0.46, 1.0, 10, 1, true);
+    fPillarCoreGeo.translate(0, 0.5, 0);
+    this.flamePillars = [];
+    for (let i = 0; i < 12; i++) {
+      const outerMat = new THREE.MeshBasicMaterial({
+        map: this.coneTex,
+        color: 0xb91c1c,
+        transparent: true,
+        opacity: 0,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        blending: THREE.NormalBlending,
+      });
+      const coreMat = new THREE.MeshBasicMaterial({
+        map: this.coneTex,
+        color: new THREE.Color(0xfde047).multiplyScalar(1.55),
+        transparent: true,
+        opacity: 0,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        toneMapped: false,
+      });
+      const grp = new THREE.Group();
+      grp.add(new THREE.Mesh(fPillarOuterGeo, outerMat), new THREE.Mesh(fPillarCoreGeo, coreMat));
+      grp.visible = false;
+      this.scene.add(grp);
+      this.flamePillars.push({ grp, outerMat, coreMat, life: 0, maxLife: 0.52, height: 3.5, radius: 1.0, orbitCx: 0, orbitCz: 0, orbitR: 0, orbitAng: 0, orbitSpeed: 0 });
+    }
+    this.flamePillarCursor = 0;
+
+    // 9. Kết giới Băng & Vòng 10 mũi băng nhọn cao 2.4m (Băng X)
     const frostGeo = new THREE.CircleGeometry(1, 36);
     frostGeo.rotateX(-Math.PI / 2);
     this.frostDecals = [];
     for (let i = 0; i < 2; i++) {
       const mat = new THREE.MeshBasicMaterial({
         map: this.frostTex,
-        color: 0x67e8f9,
+        color: 0x0284c7,
         transparent: true,
         opacity: 0,
         side: THREE.DoubleSide,
         depthWrite: false,
-        blending: THREE.AdditiveBlending,
+        blending: THREE.NormalBlending,
         polygonOffset: true,
         polygonOffsetFactor: -3,
         polygonOffsetUnits: -3,
@@ -1026,41 +1569,122 @@ export class VfxPool {
     }
     this.frostCursor = 0;
 
-    // 10. Thiên thạch Rồng giáng xuống (Rồng X)
-    const meteorGeo = new THREE.SphereGeometry(0.95, 14, 12);
+    const spikeOuterGeo = new THREE.ConeGeometry(0.42, 2.4, 5);
+    spikeOuterGeo.translate(0, 1.2, 0);
+    const spikeCoreGeo = new THREE.ConeGeometry(0.2, 2.25, 5);
+    spikeCoreGeo.translate(0, 1.12, 0);
+    this.iceSpikeRings = [];
+    for (let i = 0; i < 2; i++) {
+      const outerMat = new THREE.MeshBasicMaterial({
+        color: 0x0369a1,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        blending: THREE.NormalBlending,
+      });
+      const coreMat = new THREE.MeshBasicMaterial({
+        color: new THREE.Color(0xe0f2fe).multiplyScalar(1.4),
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        toneMapped: false,
+      });
+      const grp = new THREE.Group();
+      const spikes = [];
+      for (let s = 0; s < 10; s++) {
+        const sp = new THREE.Group();
+        sp.add(new THREE.Mesh(spikeOuterGeo, outerMat), new THREE.Mesh(spikeCoreGeo, coreMat));
+        grp.add(sp);
+        spikes.push(sp);
+      }
+      grp.visible = false;
+      this.scene.add(grp);
+      this.iceSpikeRings.push({ grp, spikes, outerMat, coreMat, life: 0, maxLife: 0.56, shattered: false, x: 0, z: 0, radius: 5.8 });
+    }
+    this.iceRingCursor = 0;
+
+    // 9b. Luồng hơi thở Rồng xoắn 8m x 2.2m (Rồng Z)
+    const breathOuterGeo = createHelixTubeGeometry(8.0, 1.1, 2.4, 0.55, 28);
+    const breathCoreGeo = createHelixTubeGeometry(8.0, 0.72, 2.4, 0.25, 24);
+    this.dragonBreaths = [];
+    for (let i = 0; i < 2; i++) {
+      const outerMat = new THREE.MeshBasicMaterial({
+        color: 0x059669,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        blending: THREE.NormalBlending,
+      });
+      const coreMat = new THREE.MeshBasicMaterial({
+        color: new THREE.Color(0xfde047).multiplyScalar(1.55),
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        toneMapped: false,
+      });
+      const grp = new THREE.Group();
+      const outerTube = new THREE.Mesh(breathOuterGeo, outerMat);
+      const coreTube = new THREE.Mesh(breathCoreGeo, coreMat);
+      grp.add(outerTube, coreTube);
+      grp.visible = false;
+      this.scene.add(grp);
+      this.dragonBreaths.push({ grp, outerTube, coreTube, outerMat, coreMat, life: 0, maxLife: 0.42 });
+    }
+    this.breathCursor = 0;
+
+    // 10. Thiên thạch Rồng & Cột năng lượng 9m + 2 vòng xung kích nghiêng (Rồng X)
+    const meteorGeo = new THREE.SphereGeometry(1.15, 14, 12);
     const meteorRingGeo = new THREE.RingGeometry(0.88, 1.0, 32);
     meteorRingGeo.rotateX(-Math.PI / 2);
+    const dPillarOuterGeo = new THREE.CylinderGeometry(1.1, 1.85, 9.0, 16, 1, true);
+    dPillarOuterGeo.translate(0, 4.5, 0);
+    const dPillarCoreGeo = new THREE.CylinderGeometry(0.45, 0.75, 9.0, 12, 1, true);
+    dPillarCoreGeo.translate(0, 4.5, 0);
+
     this.meteors = [];
     for (let i = 0; i < 2; i++) {
+      const shellMat = new THREE.MeshBasicMaterial({
+        color: 0x991b1b,
+        transparent: true,
+        opacity: 0.92,
+        depthWrite: false,
+      });
       const orbMat = new THREE.MeshBasicMaterial({
-        color: 0xf59e0b,
+        color: new THREE.Color(0xfbbf24).multiplyScalar(1.65),
         transparent: true,
         opacity: 0.96,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
+        toneMapped: false,
       });
       const haloMat = new THREE.SpriteMaterial({
         map: this.orbTex,
-        color: 0xef4444,
+        color: new THREE.Color(0x10b981).multiplyScalar(1.35),
         transparent: true,
         opacity: 0.85,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
+        toneMapped: false,
       });
       const ringMat = new THREE.MeshBasicMaterial({
-        color: 0xfbbf24,
+        color: 0xd97706,
         transparent: true,
-        opacity: 0.72,
+        opacity: 0.82,
         side: THREE.DoubleSide,
         depthWrite: false,
         polygonOffset: true,
         polygonOffsetFactor: -3,
         polygonOffsetUnits: -3,
       });
-      const meteorMesh = new THREE.Mesh(meteorGeo, orbMat);
+      const meteorMesh = new THREE.Group();
+      const mOuter = new THREE.Mesh(meteorGeo, shellMat);
+      const mCore = new THREE.Mesh(meteorGeo, orbMat);
+      mCore.scale.setScalar(0.68);
       const halo = new THREE.Sprite(haloMat);
-      halo.scale.set(3.8, 3.8, 1);
-      meteorMesh.add(halo);
+      halo.scale.set(4.8, 4.8, 1);
+      meteorMesh.add(mOuter, mCore, halo);
       meteorMesh.visible = false;
       const warnRing = new THREE.Mesh(meteorRingGeo, ringMat);
       warnRing.visible = false;
@@ -1069,75 +1693,142 @@ export class VfxPool {
     }
     this.meteorCursor = 0;
 
-    // 11. Pool hình ảnh đạn bay (Hỏa Cầu Z, Tam Tiễn Băng Z & Sóng kiếm Shusui)
-    const fireballGeo = new THREE.SphereGeometry(0.46, 12, 10);
-    const iceShardGeo = new THREE.ConeGeometry(0.22, 1.15, 5);
-    iceShardGeo.rotateX(Math.PI / 2);
-    const swordWaveOuterGeo = new THREE.RingGeometry(0.45, 1.55, 18, 1, Math.PI / 2 - 0.92, 1.84);
-    swordWaveOuterGeo.rotateX(-Math.PI / 2);
-    swordWaveOuterGeo.rotateY(Math.PI);
-    const swordWaveCoreGeo = new THREE.RingGeometry(0.88, 1.46, 16, 1, Math.PI / 2 - 0.78, 1.56);
-    swordWaveCoreGeo.rotateX(-Math.PI / 2);
-    swordWaveCoreGeo.rotateY(Math.PI);
-    this.projVisuals = [];
-    for (let i = 0; i < 10; i++) {
-      const fireMat = new THREE.MeshBasicMaterial({
-        color: 0xf97316,
+    this.dragonPillars = [];
+    for (let i = 0; i < 2; i++) {
+      const outerMat = new THREE.MeshBasicMaterial({
+        color: 0x059669,
         transparent: true,
-        opacity: 0.95,
+        opacity: 0,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        blending: THREE.NormalBlending,
+      });
+      const coreMat = new THREE.MeshBasicMaterial({
+        color: new THREE.Color(0xfde047).multiplyScalar(1.7),
+        transparent: true,
+        opacity: 0,
+        side: THREE.DoubleSide,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
+        toneMapped: false,
+      });
+      const grp = new THREE.Group();
+      grp.add(new THREE.Mesh(dPillarOuterGeo, outerMat), new THREE.Mesh(dPillarCoreGeo, coreMat));
+      grp.visible = false;
+      this.scene.add(grp);
+      this.dragonPillars.push({ grp, outerMat, coreMat, life: 0, maxLife: 0.5 });
+    }
+    this.dragonPillarCursor = 0;
+
+    // 11. Pool hình ảnh đạn bay (Hỏa Cầu Z + đuôi xoắn, Tam Tiễn Băng 2.6m 2 lớp, Sóng kiếm Shusui dựng đứng)
+    const fireballGeo = new THREE.SphereGeometry(0.52, 12, 10);
+    const tailPts = [];
+    for (let t = 0; t <= 12; t++) {
+      const frac = t / 12;
+      const ang = frac * Math.PI * 3.0;
+      const rad = 0.36 * frac;
+      tailPts.push(new THREE.Vector3(Math.cos(ang) * rad, Math.sin(ang) * rad, -frac * 2.1));
+    }
+    const fireTailGeo = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(tailPts), 14, 0.14, 6, false);
+
+    const iceOuterGeo = new THREE.ConeGeometry(0.24, 2.6, 6);
+    iceOuterGeo.rotateX(Math.PI / 2);
+    const iceCoreGeo = new THREE.ConeGeometry(0.11, 2.45, 5);
+    iceCoreGeo.rotateX(Math.PI / 2);
+
+    // Sóng kiếm Shusui dựng dọc sát mặt đất (uốn cong thẳng đứng trên trục Y)
+    const waveOuterGeo = new THREE.RingGeometry(0.95, 2.25, 20, 1, -1.02, 2.04);
+    waveOuterGeo.rotateY(Math.PI / 2);
+    const waveCoreGeo = new THREE.RingGeometry(1.22, 1.92, 18, 1, -0.92, 1.84);
+    waveCoreGeo.rotateY(Math.PI / 2);
+
+    this.projVisuals = [];
+    for (let i = 0; i < 10; i++) {
+      const fireOuterMat = new THREE.MeshBasicMaterial({
+        color: 0xb91c1c,
+        transparent: true,
+        opacity: 0.9,
+        depthWrite: false,
+      });
+      const fireMat = new THREE.MeshBasicMaterial({
+        color: new THREE.Color(0xf97316).multiplyScalar(1.55),
+        transparent: true,
+        opacity: 0.96,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        toneMapped: false,
       });
       const haloMat = new THREE.SpriteMaterial({
         map: this.orbTex,
-        color: 0xfde047,
+        color: new THREE.Color(0xfde047).multiplyScalar(1.35),
         transparent: true,
         opacity: 0.85,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
+        toneMapped: false,
       });
       const fireGrp = new THREE.Group();
+      const fireShell = new THREE.Mesh(fireballGeo, fireOuterMat);
+      fireShell.scale.setScalar(1.25);
       const fireSphere = new THREE.Mesh(fireballGeo, fireMat);
+      const fireTail = new THREE.Mesh(fireTailGeo, fireOuterMat);
       const fireHalo = new THREE.Sprite(haloMat);
-      fireHalo.scale.set(2.1, 2.1, 1);
-      fireGrp.add(fireSphere, fireHalo);
+      fireHalo.scale.set(2.4, 2.4, 1);
+      fireGrp.add(fireShell, fireSphere, fireTail, fireHalo);
 
-      const iceMat = new THREE.MeshBasicMaterial({
-        color: 0x67e8f9,
+      const iceOuterMat = new THREE.MeshBasicMaterial({
+        color: 0x0369a1,
+        transparent: true,
+        opacity: 0.9,
+        depthWrite: false,
+      });
+      const iceCoreMat = new THREE.MeshBasicMaterial({
+        color: new THREE.Color(0xf0f9ff).multiplyScalar(1.45),
+        transparent: true,
+        opacity: 0.96,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        toneMapped: false,
+      });
+      const iceMesh = new THREE.Group();
+      iceMesh.add(new THREE.Mesh(iceOuterGeo, iceOuterMat), new THREE.Mesh(iceCoreGeo, iceCoreMat));
+
+      const waveBorderMat = new THREE.MeshBasicMaterial({
+        color: 0x6b21a8,
         transparent: true,
         opacity: 0.95,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-      });
-      const iceMesh = new THREE.Mesh(iceShardGeo, iceMat);
-
-      const waveOuterMat = new THREE.MeshBasicMaterial({
-        map: this.ribbonTex,
-        color: 0x7e22ce,
-        transparent: true,
-        opacity: 0.94,
         side: THREE.DoubleSide,
         depthWrite: false,
-        blending: THREE.AdditiveBlending,
       });
       const waveCoreMat = new THREE.MeshBasicMaterial({
-        color: 0x18181b,
+        color: 0x09090b,
+        transparent: true,
+        opacity: 0.96,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const waveRimMat = new THREE.MeshBasicMaterial({
+        color: new THREE.Color(0xe9d5ff).multiplyScalar(1.45),
         transparent: true,
         opacity: 0.88,
         side: THREE.DoubleSide,
         depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        toneMapped: false,
       });
       const swordWaveGrp = new THREE.Group();
-      const waveOuter = new THREE.Mesh(swordWaveOuterGeo, waveOuterMat);
-      const waveCore = new THREE.Mesh(swordWaveCoreGeo, waveCoreMat);
-      waveCore.position.y = 0.02;
-      swordWaveGrp.add(waveOuter, waveCore);
+      const waveOuter = new THREE.Mesh(waveOuterGeo, waveBorderMat);
+      const waveCore = new THREE.Mesh(waveCoreGeo, waveCoreMat);
+      const waveRim = new THREE.Mesh(waveCoreGeo, waveRimMat);
+      waveRim.scale.set(1.03, 1.03, 1.03);
+      waveCore.position.x = 0.02;
+      swordWaveGrp.add(waveOuter, waveCore, waveRim);
 
       const root = new THREE.Group();
       root.add(fireGrp, iceMesh, swordWaveGrp);
       root.visible = false;
       this.scene.add(root);
-      this.projVisuals.push({ root, fireGrp, iceMesh, swordWaveGrp, inUse: false });
+      this.projVisuals.push({ root, fireGrp, fireTail, iceMesh, swordWaveGrp, inUse: false });
     }
   }
 
@@ -1184,6 +1875,10 @@ export class VfxPool {
       x.delay = 0;
       x.grp.visible = false;
     }
+    for (const s of this.sandaiSwirls) {
+      s.life = 0;
+      s.grp.visible = false;
+    }
     for (const rp of this.rubberPunches) {
       rp.life = 0;
       rp.grp.visible = false;
@@ -1196,9 +1891,25 @@ export class VfxPool {
       lp.life = 0;
       lp.grp.visible = false;
     }
+    for (const fp of this.flamePillars) {
+      fp.life = 0;
+      fp.grp.visible = false;
+    }
     for (const fd of this.frostDecals) {
       fd.life = 0;
       fd.mesh.visible = false;
+    }
+    for (const ir of this.iceSpikeRings) {
+      ir.life = 0;
+      ir.grp.visible = false;
+    }
+    for (const db of this.dragonBreaths) {
+      db.life = 0;
+      db.grp.visible = false;
+    }
+    for (const dp of this.dragonPillars) {
+      dp.life = 0;
+      dp.grp.visible = false;
     }
     for (const m of this.meteors) {
       m.life = 0;
@@ -1216,7 +1927,7 @@ export class VfxPool {
     this.flareCursor++;
     f.mesh.position.set(x, y, z);
     f.mesh.rotation.set(0, 0, rotZ);
-    f.mat.color.setHex(colorHex);
+    f.mat.color.setHex(colorHex).multiplyScalar(1.45);
     f.mat.opacity = 1.0;
     f.s0 = s0;
     f.s1 = s1;
@@ -1254,6 +1965,35 @@ export class VfxPool {
     this.spawnRing(x, 0.07, z, 0xfff4c2, 0.3, 5.4, 0.38, 0, 0, 0.045);
   }
 
+  spawnWadoWindBlades(x, y, z, yaw) {
+    const cs = this.crossSlashes[this.crossCursor % this.crossSlashes.length];
+    this.crossCursor++;
+    cs.grp.position.set(x + Math.sin(yaw) * 1.45, y + 0.12, z + Math.cos(yaw) * 1.45);
+    cs.grp.rotation.set(0.28, yaw, 0);
+    cs.matA.color.setHex(0x0369a1);
+    cs.matB.color.setHex(0xffffff).multiplyScalar(1.42);
+    cs.matA.opacity = 0.94;
+    cs.matB.opacity = 1.0;
+    cs.delay = 0;
+    cs.life = 0.24;
+    cs.maxLife = 0.24;
+    cs.worldOriented = true;
+    cs.grp.scale.set(0.85, 0.85, 1);
+    cs.grp.visible = true;
+    this.spawnFlare(x + Math.sin(yaw) * 1.6, y + 0.15, z + Math.cos(yaw) * 1.6, 0xe0f2fe, 0.45, 2.4, 0.18, 0);
+  }
+
+  spawnSandaiEmbers(x, y, z, yaw) {
+    const sw = this.sandaiSwirls[this.sandaiCursor % this.sandaiSwirls.length];
+    this.sandaiCursor++;
+    sw.grp.position.set(x + Math.sin(yaw) * 1.1, y, z + Math.cos(yaw) * 1.1);
+    sw.baseYaw = yaw;
+    sw.life = sw.maxLife;
+    sw.outerMat.opacity = 0.92;
+    sw.coreMat.opacity = 0.96;
+    sw.grp.visible = true;
+  }
+
   spawnPunchCone(x, y, z, yaw, colorHex = 0x38bdf8, s0 = 0.6, s1 = 1.48, stretchZ = 1.15, maxLife = 0.19) {
     const c = this.cones[this.coneCursor % this.cones.length];
     this.coneCursor++;
@@ -1270,17 +2010,17 @@ export class VfxPool {
     c.mesh.visible = true;
   }
 
-  spawnDashLine(startX, startZ, endX, endZ, colorHex = 0x00c8ff) {
+  spawnDashLine(startX, startZ, endX, endZ, colorHex = 0x1d4ed8) {
     const dx = endX - startX;
     const dz = endZ - startZ;
     const len = Math.max(0.6, Math.hypot(dx, dz));
     const d = this.dashLines[this.dashLineCursor % this.dashLines.length];
     this.dashLineCursor++;
-    d.grp.position.set((startX + endX) * 0.5, 1.15, (startZ + endZ) * 0.5);
+    d.grp.position.set((startX + endX) * 0.5, 1.18, (startZ + endZ) * 0.5);
     d.grp.rotation.set(0, Math.atan2(dx, dz), 0);
     d.grp.scale.set(1, 1, len);
     d.outerMat.color.setHex(colorHex);
-    d.outerMat.opacity = 0.92;
+    d.outerMat.opacity = 0.95;
     d.coreMat.opacity = 1.0;
     d.life = d.maxLife;
     d.len = len;
@@ -1293,50 +2033,60 @@ export class VfxPool {
     cs.grp.position.set(x, y, z);
     cs.grp.rotation.set(0, yaw, 0);
     cs.matA.color.setHex(colorHex);
+    cs.matB.color.setHex(0xffffff).multiplyScalar(1.42);
     cs.matA.opacity = 0;
     cs.matB.opacity = 0;
     cs.delay = delay;
-    cs.life = cs.maxLife;
+    cs.life = 0.26;
+    cs.maxLife = 0.26;
+    cs.worldOriented = false;
     cs.grp.scale.set(0.45, 0.45, 1);
     cs.grp.visible = delay <= 0;
   }
 
-  spawnRubberPunch(sx, sy, sz, yaw, length = 7.5) {
+  spawnRubberPunch(sx, sy, sz, yaw, length = 8.2) {
     const rp = this.rubberPunches[this.rubberCursor % this.rubberPunches.length];
     this.rubberCursor++;
     rp.grp.position.set(sx, sy, sz);
     rp.grp.rotation.set(0, yaw, 0);
     rp.maxLen = Math.max(1.5, length);
     rp.life = rp.maxLife;
-    rp.armMat.opacity = 0.92;
-    rp.fistMat.opacity = 0.96;
+    rp.armMat.opacity = 0.9;
+    rp.tunnelOuterMat.opacity = 0.88;
+    rp.tunnelCoreMat.opacity = 0.95;
+    rp.fistMat.opacity = 0.92;
+    rp.fistCoreMat.opacity = 0.96;
     rp.arm.scale.set(1, 1, 0.4);
+    rp.tunnelOuter.scale.set(1, 1, 0.4);
+    rp.tunnelCore.scale.set(1, 1, 0.4);
     rp.fist.position.set(0, 0, 0.4);
     rp.grp.visible = true;
   }
 
-  spawnWideSweep(x, y, z, yaw, radius = 5.8, colorHex = 0xf43f5e) {
+  spawnWideSweep(x, y, z, yaw, radius = 6.0, colorHex = 0xbe123c) {
     const ws = this.wideSweeps[this.wideSweepCursor % this.wideSweeps.length];
     this.wideSweepCursor++;
     ws.mesh.position.set(x, y, z);
     ws.mesh.rotation.set(0, yaw, 0);
     ws.mat.color.setHex(colorHex);
-    ws.mat.opacity = 0.95;
+    ws.mat.opacity = 0.94;
+    ws.coreMat.opacity = 0.95;
     ws.targetScale = radius / 3.1;
     ws.life = ws.maxLife;
     ws.mesh.scale.set(0.45, 1, 0.45);
     ws.mesh.visible = true;
   }
 
-  spawnLightningPillar(x, z, radius = 4.0, outerColor = 0x38bdf8, coreColor = 0xfef9c3) {
+  spawnLightningPillar(x, z, radius = 4.1, outerColor = 0x1d4ed8, coreColor = 0xfef9c3) {
     const lp = this.lightningPillars[this.pillarCursor % this.lightningPillars.length];
     this.pillarCursor++;
     lp.grp.position.set(x, 0, z);
     lp.grp.scale.set(radius / 3.2, 1, radius / 3.2);
     lp.outerMat.color.setHex(outerColor);
-    lp.coreMat.color.setHex(coreColor);
+    lp.coreMat.color.setHex(coreColor).multiplyScalar(1.7);
     lp.outerMat.opacity = 0.95;
     lp.coreMat.opacity = 1.0;
+    lp.circuitMat.opacity = 0.94;
     lp.life = lp.maxLife;
     lp.grp.visible = true;
     this.spawnRing(x, 0.08, z, outerColor, 0.6, radius * 1.15, 0.36, 0, 0, 0);
@@ -1345,8 +2095,44 @@ export class VfxPool {
   }
 
   spawnEnmaLightning(x, z, radius = 4.2) {
-    this.spawnLightningPillar(x, z, radius, 0xa855f7, 0xfde047);
-    this.spawnRing(x, 0.11, z, 0xfbbf24, 0.4, radius * 1.05, 0.34, 0, 0, 0.02);
+    this.spawnLightningPillar(x, z, radius, 0x6b21a8, 0xfef08a);
+    this.spawnRing(x, 0.11, z, 0xf59e0b, 0.4, radius * 1.05, 0.34, 0, 0, 0.02);
+  }
+
+  spawnFlamePillar(x, z, height = 4.5, radius = 1.55) {
+    const fp = this.flamePillars[this.flamePillarCursor % this.flamePillars.length];
+    this.flamePillarCursor++;
+    fp.orbitR = 0;
+    fp.orbitSpeed = 0;
+    fp.height = height;
+    fp.radius = radius;
+    fp.life = fp.maxLife;
+    fp.grp.position.set(x, 0, z);
+    fp.grp.scale.set(radius, height * 0.3, radius);
+    fp.outerMat.opacity = 0.94;
+    fp.coreMat.opacity = 0.98;
+    fp.grp.visible = true;
+  }
+
+  spawnFlamePillarsRing(cx, cz, radius = 5.2) {
+    const count = 8;
+    for (let i = 0; i < count; i++) {
+      const fp = this.flamePillars[this.flamePillarCursor % this.flamePillars.length];
+      this.flamePillarCursor++;
+      fp.orbitCx = cx;
+      fp.orbitCz = cz;
+      fp.orbitR = radius * 0.72;
+      fp.orbitAng = (i / count) * Math.PI * 2;
+      fp.orbitSpeed = 3.8;
+      fp.height = 3.5;
+      fp.radius = 0.95;
+      fp.life = fp.maxLife;
+      fp.grp.position.set(cx + Math.cos(fp.orbitAng) * fp.orbitR, 0, cz + Math.sin(fp.orbitAng) * fp.orbitR);
+      fp.grp.scale.set(fp.radius, 1.0, fp.radius);
+      fp.outerMat.opacity = 0.92;
+      fp.coreMat.opacity = 0.96;
+      fp.grp.visible = true;
+    }
   }
 
   spawnFrostDecal(x, z, radius = 5.8, duration = 3.5) {
@@ -1359,14 +2145,48 @@ export class VfxPool {
     fd.mesh.scale.set(0.4, 1, 0.4);
     fd.mat.opacity = 0.92;
     fd.mesh.visible = true;
-    this.spawnRing(x, 0.08, z, 0x67e8f9, 0.5, radius * 1.06, 0.42, 0, 0, 0);
+    this.spawnRing(x, 0.08, z, 0x0284c7, 0.5, radius * 1.06, 0.42, 0, 0, 0);
+
+    // 10 mũi băng nhọn cao 2.4m mọc vòng quanh chân
+    const ir = this.iceSpikeRings[this.iceRingCursor % this.iceSpikeRings.length];
+    this.iceRingCursor++;
+    ir.x = x;
+    ir.z = z;
+    ir.radius = radius;
+    ir.life = ir.maxLife;
+    ir.shattered = false;
+    ir.grp.position.set(x, 0, z);
+    for (let s = 0; s < ir.spikes.length; s++) {
+      const ang = (s / ir.spikes.length) * Math.PI * 2;
+      const dist = radius * (0.48 + (s % 2) * 0.24);
+      const sp = ir.spikes[s];
+      sp.position.set(Math.cos(ang) * dist, 0, Math.sin(ang) * dist);
+      sp.rotation.set((Math.random() - 0.5) * 0.2, ang, (Math.random() - 0.5) * 0.2);
+      sp.scale.set(1, 0.15, 1);
+    }
+    ir.outerMat.opacity = 0.92;
+    ir.coreMat.opacity = 0.95;
+    ir.grp.visible = true;
   }
 
-  spawnDragonBreath(x, y, z, yaw, range = 8.5) {
-    const s = range / 3.2;
-    this.spawnPunchCone(x, y, z, yaw, 0xf97316, s * 0.65, s * 1.35, 1.65, 0.34);
-    this.spawnPunchCone(x, y + 0.1, z, yaw - 0.22, 0xfbbf24, s * 0.5, s * 1.18, 1.5, 0.3);
-    this.spawnPunchCone(x, y + 0.1, z, yaw + 0.22, 0xef4444, s * 0.5, s * 1.18, 1.5, 0.3);
+  spawnDragonBreath(x, y, z, yaw, range = 8.6) {
+    const db = this.dragonBreaths[this.breathCursor % this.dragonBreaths.length];
+    this.breathCursor++;
+    db.grp.position.set(x + Math.sin(yaw) * 0.4, y, z + Math.cos(yaw) * 0.4);
+    db.grp.rotation.set(0, yaw, 0);
+    db.grp.scale.set(range / 8.0, 1.0, range / 8.0);
+    db.outerMat.opacity = 0.94;
+    db.coreMat.opacity = 0.98;
+    db.life = db.maxLife;
+    db.grp.visible = true;
+
+    // Các vòng áp lực tuần tự dọc thân ống hơi thở
+    const fx = Math.sin(yaw);
+    const fz = Math.cos(yaw);
+    for (let k = 0; k < 3; k++) {
+      const dist = 2.0 + k * 2.2;
+      this.spawnRing(x + fx * dist, y, z + fz * dist, k === 1 ? 0xfbbf24 : 0x10b981, 0.35, 1.45, 0.28, Math.PI / 2, yaw, k * 0.045);
+    }
   }
 
   spawnDragonMeteor(tx, tz, radius = 5.4, delay = 0.22) {
@@ -1377,14 +2197,30 @@ export class VfxPool {
     m.radius = radius;
     m.maxLife = delay;
     m.life = delay;
-    m.meteorMesh.position.set(tx - 2.6, 14.5, tz - 2.6);
+    m.meteorMesh.position.set(tx - 3.6, 15.5, tz - 3.6);
     m.meteorMesh.visible = true;
     m.warnRing.position.set(tx, 0.06, tz);
     m.warnRing.scale.set(radius, 1, radius);
     m.warnRing.visible = true;
   }
 
-  update(dt, camera = null) {
+  spawnDragonMeteorImpact(x, z, radius = 5.4) {
+    const dp = this.dragonPillars[this.dragonPillarCursor % this.dragonPillars.length];
+    this.dragonPillarCursor++;
+    dp.grp.position.set(x, 0, z);
+    dp.grp.scale.set(radius / 3.8, 1.0, radius / 3.8);
+    dp.outerMat.opacity = 0.94;
+    dp.coreMat.opacity = 0.98;
+    dp.life = dp.maxLife;
+    dp.grp.visible = true;
+
+    // 2 vòng xung kích 3D nghiêng + flare
+    this.spawnRing(x, 0.65, z, 0x10b981, 0.6, radius * 1.25, 0.44, 0.38, -0.25, 0);
+    this.spawnRing(x, 1.15, z, 0xfbbf24, 0.4, radius * 1.1, 0.38, -0.42, 0.32, 0.03);
+    this.spawnFlare(x, 2.0, z, 0xfef08a, 1.4, 6.4, 0.36, 0.25);
+  }
+
+  update(dt, camera = null, particles = null) {
     for (const f of this.flares) {
       if (f.life <= 0) continue;
       f.life = Math.max(0, f.life - dt);
@@ -1429,9 +2265,9 @@ export class VfxPool {
       if (d.life <= 0) continue;
       d.life = Math.max(0, d.life - dt);
       const t = 1 - d.life / d.maxLife;
-      d.grp.scale.set(1 - t * 0.72, 1, d.len);
-      d.outerMat.opacity = (1 - t) * 0.9;
-      d.coreMat.opacity = Math.max(0, 1 - t * 1.3);
+      d.grp.scale.set(1 - t * 0.58, 1 - t * 0.58, d.len);
+      d.outerMat.opacity = (1 - t) * 0.94;
+      d.coreMat.opacity = Math.max(0, 1 - t * 1.2);
       if (d.life <= 0) d.grp.visible = false;
     }
 
@@ -1444,12 +2280,27 @@ export class VfxPool {
       }
       cs.life = Math.max(0, cs.life - dt);
       const t = 1 - cs.life / cs.maxLife;
-      const sc = THREE.MathUtils.lerp(0.55, 1.35, 1 - Math.pow(1 - t, 3));
-      cs.grp.scale.set(sc, sc * (1 - t * 0.45), 1);
-      if (camera) cs.grp.quaternion.copy(camera.quaternion);
-      cs.matA.opacity = (1 - t) * 0.96;
-      cs.matB.opacity = Math.max(0, 1 - t * 1.35);
+      const sc = THREE.MathUtils.lerp(0.65, 1.4, 1 - Math.pow(1 - t, 3));
+      cs.grp.scale.set(sc, sc * (1 - t * 0.38), 1);
+      if (camera && !cs.worldOriented) cs.grp.quaternion.copy(camera.quaternion);
+      cs.matA.opacity = (1 - t) * 0.95;
+      cs.matB.opacity = Math.max(0, 1 - t * 1.25);
       if (cs.life <= 0) cs.grp.visible = false;
+    }
+
+    for (const sw of this.sandaiSwirls) {
+      if (sw.life <= 0) continue;
+      sw.life = Math.max(0, sw.life - dt);
+      const t = 1 - sw.life / sw.maxLife;
+      sw.outerMat.opacity = (1 - t) * 0.92;
+      sw.coreMat.opacity = (1 - t) * 0.96;
+      for (let i = 0; i < sw.nodes.length; i++) {
+        const ang = sw.baseYaw + t * 5.2 + (i / sw.nodes.length) * Math.PI * 2;
+        const r = 0.8 + t * 1.65;
+        sw.nodes[i].position.set(Math.cos(ang) * r, (i % 3 - 1) * 0.24 + t * 0.45, Math.sin(ang) * r);
+        sw.nodes[i].rotation.set(t * 6, ang, t * 4);
+      }
+      if (sw.life <= 0) sw.grp.visible = false;
     }
 
     for (const rp of this.rubberPunches) {
@@ -1459,10 +2310,17 @@ export class VfxPool {
       const ext = t < 0.45 ? Math.sin((t / 0.45) * (Math.PI / 2)) : Math.cos(((t - 0.45) / 0.55) * (Math.PI / 2));
       const curLen = Math.max(0.4, rp.maxLen * ext);
       rp.arm.scale.set(1, 1, curLen);
+      rp.tunnelOuter.scale.set(1, 1, curLen);
+      rp.tunnelCore.scale.set(1, 1, curLen);
+      rp.tunnelOuter.rotation.z += dt * 16;
+      rp.tunnelCore.rotation.z -= dt * 20;
       rp.fist.position.set(0, 0, curLen);
       const fade = t < 0.72 ? 1.0 : 1.0 - (t - 0.72) / 0.28;
-      rp.armMat.opacity = fade * 0.9;
-      rp.fistMat.opacity = fade * 0.95;
+      rp.armMat.opacity = fade * 0.86;
+      rp.tunnelOuterMat.opacity = fade * 0.88;
+      rp.tunnelCoreMat.opacity = fade * 0.94;
+      rp.fistMat.opacity = fade * 0.92;
+      rp.fistCoreMat.opacity = fade * 0.96;
       if (rp.life <= 0) rp.grp.visible = false;
     }
 
@@ -1471,8 +2329,9 @@ export class VfxPool {
       ws.life = Math.max(0, ws.life - dt);
       const t = 1 - ws.life / ws.maxLife;
       const sc = THREE.MathUtils.lerp(0.5, ws.targetScale, 1 - Math.pow(1 - t, 2.5));
-      ws.mesh.scale.set(sc, 1, sc);
+      ws.mesh.scale.set(sc, 1 + t * 0.35, sc);
       ws.mat.opacity = (1 - t) * 0.92;
+      ws.coreMat.opacity = (1 - t) * 0.95;
       if (ws.life <= 0) ws.mesh.visible = false;
     }
 
@@ -1481,11 +2340,31 @@ export class VfxPool {
       lp.life = Math.max(0, lp.life - dt);
       const t = 1 - lp.life / lp.maxLife;
       lp.outerMat.opacity = (1 - t) * 0.92;
-      lp.coreMat.opacity = Math.max(0, 1 - t * 1.25);
-      const w = 1 - t * 0.45;
-      lp.grp.scale.x = Math.max(0.3, w);
-      lp.grp.scale.z = Math.max(0.3, w);
+      lp.coreMat.opacity = Math.max(0, 1 - t * 1.2);
+      lp.circuitMat.opacity = (1 - t) * 0.94;
+      lp.grp.rotation.y += dt * 4.5;
       if (lp.life <= 0) lp.grp.visible = false;
+    }
+
+    for (const fp of this.flamePillars) {
+      if (fp.life <= 0) continue;
+      fp.life = Math.max(0, fp.life - dt);
+      const t = 1 - fp.life / fp.maxLife;
+      if (fp.orbitR > 0) {
+        fp.orbitAng += fp.orbitSpeed * dt;
+        fp.grp.position.set(
+          fp.orbitCx + Math.cos(fp.orbitAng) * fp.orbitR,
+          0,
+          fp.orbitCz + Math.sin(fp.orbitAng) * fp.orbitR,
+        );
+      }
+      fp.grp.rotation.y += dt * 8.5;
+      const growH = fp.height * Math.min(1, 0.35 + t * 2.2);
+      fp.grp.scale.set(fp.radius * (1 - t * 0.3), growH, fp.radius * (1 - t * 0.3));
+      const fade = t < 0.6 ? 1 : (1 - t) / 0.4;
+      fp.outerMat.opacity = fade * 0.94;
+      fp.coreMat.opacity = fade * 0.98;
+      if (fp.life <= 0) fp.grp.visible = false;
     }
 
     for (const fd of this.frostDecals) {
@@ -1497,8 +2376,51 @@ export class VfxPool {
       fd.mesh.scale.set(sc, 1, sc);
       fd.mesh.rotation.y += dt * 0.25;
       const fadeOut = fd.life < 0.7 ? fd.life / 0.7 : 1.0;
-      fd.mat.opacity = (0.72 + Math.sin(t * 14) * 0.12) * fadeOut;
+      fd.mat.opacity = (0.76 + Math.sin(t * 14) * 0.1) * fadeOut;
       if (fd.life <= 0) fd.mesh.visible = false;
+    }
+
+    for (const ir of this.iceSpikeRings) {
+      if (ir.life <= 0) continue;
+      ir.life = Math.max(0, ir.life - dt);
+      const t = 1 - ir.life / ir.maxLife;
+      const rise = t < 0.25 ? t / 0.25 : 1.0;
+      const shrink = t > 0.7 ? Math.max(0.05, 1.0 - (t - 0.7) / 0.3) : 1.0;
+      for (const sp of ir.spikes) {
+        sp.scale.set(shrink, rise * shrink, shrink);
+      }
+      if (!ir.shattered && t >= 0.72) {
+        ir.shattered = true;
+        particles?.spawnHitQuadSparks?.(ir.x, 1.1, ir.z, 0, 1, 8, 0x0369a1, 0xe0f2fe);
+      }
+      ir.outerMat.opacity = shrink * 0.92;
+      ir.coreMat.opacity = shrink * 0.96;
+      if (ir.life <= 0) ir.grp.visible = false;
+    }
+
+    for (const db of this.dragonBreaths) {
+      if (db.life <= 0) continue;
+      db.life = Math.max(0, db.life - dt);
+      const t = 1 - db.life / db.maxLife;
+      db.outerTube.rotation.z += dt * 11;
+      db.coreTube.rotation.z -= dt * 14;
+      const fade = t < 0.55 ? 1 : (1 - t) / 0.45;
+      db.outerMat.opacity = fade * 0.94;
+      db.coreMat.opacity = fade * 0.98;
+      if (db.life <= 0) db.grp.visible = false;
+    }
+
+    for (const dp of this.dragonPillars) {
+      if (dp.life <= 0) continue;
+      dp.life = Math.max(0, dp.life - dt);
+      const t = 1 - dp.life / dp.maxLife;
+      dp.grp.rotation.y += dt * 6;
+      const w = 1 - t * 0.42;
+      dp.grp.scale.x = Math.max(0.3, w * 1.4);
+      dp.grp.scale.z = Math.max(0.3, w * 1.4);
+      dp.outerMat.opacity = (1 - t) * 0.94;
+      dp.coreMat.opacity = Math.max(0, 1 - t * 1.25);
+      if (dp.life <= 0) dp.grp.visible = false;
     }
 
     for (const m of this.meteors) {
@@ -1506,14 +2428,22 @@ export class VfxPool {
       m.life = Math.max(0, m.life - dt);
       const t = 1 - m.life / m.maxLife;
       m.meteorMesh.position.set(
-        THREE.MathUtils.lerp(m.tx - 2.6, m.tx, t),
-        THREE.MathUtils.lerp(14.5, 0.7, t * t),
-        THREE.MathUtils.lerp(m.tz - 2.6, m.tz, t),
+        THREE.MathUtils.lerp(m.tx - 3.6, m.tx, t),
+        THREE.MathUtils.lerp(15.5, 0.85, t * t),
+        THREE.MathUtils.lerp(m.tz - 3.6, m.tz, t),
       );
-      m.ringMat.opacity = 0.35 + t * 0.55;
+      m.meteorMesh.rotation.y += dt * 8;
+      m.ringMat.opacity = 0.4 + t * 0.55;
       if (m.life <= 0) {
         m.meteorMesh.visible = false;
         m.warnRing.visible = false;
+      }
+    }
+
+    // Xoay đuôi xoắn Hỏa Cầu đang bay
+    for (const pv of this.projVisuals) {
+      if (pv.inUse && pv.fireGrp.visible && pv.fireTail) {
+        pv.fireTail.rotation.z += dt * 14;
       }
     }
   }
@@ -1543,6 +2473,16 @@ export class SoundEngine {
       bossActive: false,
       ducked: true,
     };
+
+    // Bộ đệm giải mã 4 file âm thanh SFX thực tế (nạp bất đồng bộ khi unlock)
+    this.sfxPaths = {
+      parry: './assets/sfx-parry.mp3',
+      slash: './assets/sfx-slash.wav',
+      roar: './assets/sfx-roar.wav',
+      explosion: './assets/sfx-explosion.wav',
+    };
+    this.sfxBuffers = new Map();
+    this.sfxLoadingStarted = false;
   }
 
   unlock() {
@@ -1628,7 +2568,93 @@ export class SoundEngine {
       this.ctx.resume().catch(() => {});
     }
     this.unlocked = true;
+    this._preloadSfxBuffers();
     this._syncAmbience();
+  }
+
+  _decodeAudioBuffer(arrayBuffer) {
+    if (!this.ctx) return Promise.resolve(null);
+    return new Promise((resolve, reject) => {
+      try {
+        const maybePromise = this.ctx.decodeAudioData(
+          arrayBuffer,
+          (decoded) => resolve(decoded),
+          (err) => reject(err),
+        );
+        if (maybePromise && typeof maybePromise.then === 'function') {
+          maybePromise.then(resolve, reject);
+        }
+      } catch (err) {
+        reject(err);
+      }
+    });
+  }
+
+  _preloadSfxBuffers() {
+    if (!this.ctx || this.sfxLoadingStarted || typeof fetch !== 'function') return;
+    this.sfxLoadingStarted = true;
+    for (const [key, url] of Object.entries(this.sfxPaths)) {
+      fetch(url)
+        .then((res) => (res.ok ? res.arrayBuffer() : null))
+        .then((arr) => (arr ? this._decodeAudioBuffer(arr) : null))
+        .then((decoded) => {
+          if (decoded) {
+            this.sfxBuffers.set(key, decoded);
+          }
+        })
+        .catch(() => {
+          // Giữ fallback tổng hợp Web Audio nếu lỗi mạng hoặc trình duyệt chưa hỗ trợ định dạng
+        });
+    }
+  }
+
+  _playSfxBuffer(name, opts = {}) {
+    if (!this.ctx || this.muted) return false;
+    const buffer = this.sfxBuffers.get(name);
+    if (!buffer) return false;
+
+    const cdKey = opts.cooldownKey || `sfx_${name}`;
+    const cdMs = opts.cooldownMs !== undefined ? opts.cooldownMs : 45;
+    if (cdMs > 0 && !this._canPlay(cdKey, cdMs)) {
+      return 'throttled';
+    }
+
+    if (this.ctx.state === 'suspended') {
+      this.ctx.resume().catch(() => {});
+    }
+
+    const now = this.ctx.currentTime + (opts.delay || 0);
+    const src = this.ctx.createBufferSource();
+    src.buffer = buffer;
+    const rate = Math.max(0.25, opts.playbackRate || 1.0);
+    src.playbackRate.setValueAtTime(rate, now);
+
+    const g = this.ctx.createGain();
+    const targetGain = Math.max(0.0001, opts.gain !== undefined ? opts.gain : 1.0);
+    const offset = Math.max(0, opts.offset || 0);
+    const maxAvail = Math.max(0.02, (buffer.duration - offset) / rate);
+    const dur = opts.duration ? Math.min(maxAvail, opts.duration) : maxAvail;
+
+    if (opts.fadeIn > 0) {
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(targetGain, now + Math.min(opts.fadeIn, dur * 0.4));
+    } else {
+      g.gain.setValueAtTime(targetGain, now);
+    }
+
+    if (opts.fadeOut > 0 && dur > opts.fadeOut + 0.01) {
+      const fadeStart = now + dur - opts.fadeOut;
+      g.gain.setValueAtTime(targetGain, fadeStart);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+    }
+
+    src.connect(g);
+    this._routeGain(g, opts.reverbSend || 0);
+    src.start(now, offset);
+    if (opts.duration) {
+      src.stop(now + dur + 0.015);
+    }
+    return true;
   }
 
   _initAmbience() {
@@ -1875,10 +2901,24 @@ export class SoundEngine {
     this._noiseBurst(0.032, 2400 * p, 1200 * p, 0.055, 'bandpass', 1.8, 0, 0.06, 0.003);
   }
 
-  // Thì 1 tiếng chém kiếm: gió rít bandpass quét nhanh 2600Hz -> 420Hz rõ nét, lệch ±10% mỗi nhát
+  // Thì 1 tiếng chém kiếm: sfx-slash.wav (nhịp 1-2 ngẫu nhiên 0.94–1.08 gain 0.85, nhịp 3: 0.84 gain 1.05) + fallback tổng hợp
   playSwordSwing(comboIndex) {
     if (!this._canPlay('swing', 48)) return;
     const idx = comboIndex % 3;
+    const rate = idx === 2 ? 0.84 : 0.94 + Math.random() * 0.14;
+    const gain = idx === 2 ? 1.05 : 0.85;
+    if (
+      this._playSfxBuffer('slash', {
+        playbackRate: rate,
+        gain,
+        reverbSend: idx === 2 ? 0.2 : 0.12,
+        cooldownKey: 'sfx_slash_sword',
+        cooldownMs: 45,
+      })
+    ) {
+      return;
+    }
+
     const p = this._randPitch(0.1);
     const dur = idx === 2 ? 0.27 : 0.19;
     const gainMain = idx === 2 ? 0.52 : idx === 1 ? 0.43 : 0.4;
@@ -1892,21 +2932,52 @@ export class SoundEngine {
     }
   }
 
-  // Tiếng đấm Ô 1: sub-bass 150Hz -> 32Hz + tiếng va chạm da/giáp dải trung 600Hz (±10%)
+  // Tiếng đấm Ô 1: sfx-slash.wav rút ngắn (rate 1.25, gain 0.65) hòa cùng âm trầm sub-bass 150Hz -> 32Hz có sẵn
   playPunch(comboIndex) {
     if (!this._canPlay('punch', 48)) return;
     const isFinisher = comboIndex % 3 === 2;
     const p = this._randPitch(0.1);
+    const sfxRes = this._playSfxBuffer('slash', {
+      playbackRate: 1.25,
+      gain: 0.65,
+      duration: 0.14,
+      fadeOut: 0.045,
+      reverbSend: 0.12,
+      cooldownKey: 'sfx_slash_punch',
+      cooldownMs: 45,
+    });
     // Cú đấm sub-bass 150Hz -> 32Hz chắc nặng
     this._tone(isFinisher ? 0.22 : 0.16, 150 * p, 32, isFinisher ? 0.42 : 0.34, 'sine', 0, 0, isFinisher ? 0.3 : 0.16, 0.006);
     this._tone(isFinisher ? 0.19 : 0.14, 145 * p, 38, isFinisher ? 0.26 : 0.2, 'triangle', 0, 480, 0.18, 0.006);
     // Tiếng va chạm da/giáp ngắn dải trung 600Hz
     this._noiseBurst(isFinisher ? 0.11 : 0.08, 720 * p, 480 * p, isFinisher ? 0.36 : 0.28, 'bandpass', 1.55, 0, 0.16, 0.005);
-    // Tiếng gió nắm đấm lướt nhanh
-    this._noiseBurst(isFinisher ? 0.14 : 0.1, 1480 * p, 320 * p, isFinisher ? 0.24 : 0.18, 'bandpass', 1.3, 0, 0.14, 0.006);
+    if (!sfxRes) {
+      // Fallback tiếng gió nắm đấm lướt nhanh nếu file chưa tải xong
+      this._noiseBurst(isFinisher ? 0.14 : 0.1, 1480 * p, 320 * p, isFinisher ? 0.24 : 0.18, 'bandpass', 1.3, 0, 0.14, 0.006);
+    }
   }
 
-  // Thì 2 ngay khi trúng địch: nổ sub-bass 130Hz -> 36Hz + thép rít ngắn 3200-4800Hz (nhịp 3 vang lớn hơn)
+  // Tiếng rút/đổi trang bị Kiếm trên thanh đáy hoặc trong cửa hàng (cắt ~0.2s đầu sfx-parry.mp3)
+  playSwordEquip() {
+    if (!this._canPlay('swordEquip', 55)) return;
+    const res = this._playSfxBuffer('parry', {
+      offset: 0,
+      duration: 0.2,
+      fadeOut: 0.05,
+      playbackRate: 1.22,
+      gain: 0.32,
+      reverbSend: 0.12,
+      cooldownKey: 'sfx_parry_equip',
+      cooldownMs: 50,
+    });
+    if (!res) {
+      const p = this._randPitch(0.1);
+      this._tone(0.055, 920 * p, 520 * p, 0.09, 'triangle', 0, 2600, 0.1, 0.004);
+      this._noiseBurst(0.04, 2900 * p, 1400 * p, 0.06, 'bandpass', 1.8, 0, 0.08, 0.003);
+    }
+  }
+
+  // Thì 2 ngay khi trúng địch: nổ sub-bass + thép rít, nhịp 3 kiếm trúng giáp Boss lót thêm sfx-parry.mp3 (1.15, gain 0.35)
   playHitBoss(isHeavy, isCrit, meta = {}) {
     if (!this._canPlay('hitBoss', 45)) return;
     const p = this._randPitch(0.1);
@@ -1923,6 +2994,19 @@ export class SoundEngine {
         this._tone(0.24, 920 * p, 1280 * p, 0.14, 'triangle', 0.01, 2800, 0.42, 0.005);
       }
       return;
+    }
+
+    // Lót nhẹ tiếng thép cắt giáp khi kiếm người chơi đánh trúng Boss ở nhịp 3
+    if (meta.kind === 'combo' && meta.comboIndex === 2 && meta.isBoss !== false) {
+      this._playSfxBuffer('parry', {
+        playbackRate: 1.15,
+        gain: 0.35,
+        duration: 0.45,
+        fadeOut: 0.14,
+        reverbSend: 0.18,
+        cooldownKey: 'sfx_parry_armor3',
+        cooldownMs: 55,
+      });
     }
 
     // Trúng kiếm / chiêu: sub-bass 130Hz -> 36Hz + thép rít 3200Hz-4800Hz
@@ -1951,6 +3035,19 @@ export class SoundEngine {
 
   playDash() {
     if (!this._canPlay('dash', 55)) return;
+    if (
+      this._playSfxBuffer('slash', {
+        playbackRate: 1.35,
+        gain: 0.4,
+        duration: 0.22,
+        fadeOut: 0.05,
+        reverbSend: 0.12,
+        cooldownKey: 'sfx_slash_dash',
+        cooldownMs: 45,
+      })
+    ) {
+      return;
+    }
     const p = this._randPitch(0.1);
     this._noiseBurst(0.18, 1650 * p, 280 * p, 0.18, 'bandpass', 1.35, 0, 0.18, 0.008);
     this._tone(0.14, 280 * p, 110 * p, 0.08, 'triangle', 0, 680, 0.12);
@@ -1966,11 +3063,20 @@ export class SoundEngine {
 
   playPerfectDodge() {
     if (!this._canPlay('perfectDodge', 80)) return;
+    const sfxRes = this._playSfxBuffer('slash', {
+      playbackRate: 1.18,
+      gain: 0.75,
+      reverbSend: 0.26,
+      cooldownKey: 'sfx_slash_dodge',
+      cooldownMs: 65,
+    });
     // Chuông pha lê vang ngân trong trẻo
     this._tone(0.55, 880, 884, 0.2, 'triangle', 0, 3400, 0.48, 0.006);
     this._tone(0.68, 1318.5, 1322, 0.16, 'sine', 0.028, 0, 0.54, 0.006);
     this._tone(0.78, 1760, 1764, 0.13, 'sine', 0.056, 0, 0.58, 0.006);
-    this._noiseBurst(0.2, 3600, 1900, 0.13, 'highpass', 1.4, 0, 0.34);
+    if (!sfxRes) {
+      this._noiseBurst(0.2, 3600, 1900, 0.13, 'highpass', 1.4, 0, 0.34);
+    }
   }
 
   // Bước chân Boss nhỏ hơn tiếng chiến đấu ~55–60%, lệch cao độ ±10%
@@ -1995,6 +3101,17 @@ export class SoundEngine {
 
   playBossSweep() {
     if (!this._canPlay('bossSweep', 70)) return;
+    if (
+      this._playSfxBuffer('slash', {
+        playbackRate: 0.76,
+        gain: 0.7,
+        reverbSend: 0.24,
+        cooldownKey: 'sfx_slash_enemy',
+        cooldownMs: 55,
+      })
+    ) {
+      return;
+    }
     const p = this._randPitch(0.09);
     this._noiseBurst(0.38, 920 * p, 140 * p, 0.4, 'lowpass', 1.2, 0, 0.34);
     this._tone(0.34, 124 * p, 38, 0.3, 'sawtooth', 0, 560, 0.28);
@@ -2002,6 +3119,17 @@ export class SoundEngine {
 
   playBossCharge() {
     if (!this._canPlay('bossCharge', 75)) return;
+    if (
+      this._playSfxBuffer('slash', {
+        playbackRate: 0.76,
+        gain: 0.7,
+        reverbSend: 0.24,
+        cooldownKey: 'sfx_slash_enemy',
+        cooldownMs: 55,
+      })
+    ) {
+      return;
+    }
     const p = this._randPitch(0.09);
     this._noiseBurst(0.46, 720 * p, 180 * p, 0.36, 'bandpass', 1.0, 0, 0.32);
     this._tone(0.42, 96 * p, 44, 0.3, 'sawtooth', 0, 500, 0.28);
@@ -2009,20 +3137,56 @@ export class SoundEngine {
 
   playBossSlam() {
     if (!this._canPlay('bossSlam', 75)) return;
+    if (
+      this._playSfxBuffer('explosion', {
+        playbackRate: 0.82,
+        gain: 0.85,
+        duration: 2.2,
+        fadeOut: 0.65,
+        reverbSend: 0.28,
+        cooldownKey: 'sfx_exp_boss',
+        cooldownMs: 65,
+      })
+    ) {
+      return;
+    }
     const p = this._randPitch(0.08);
     this._tone(0.56, 112 * p, 26, 0.44, 'sine', 0, 0, 0.42, 0.006);
     this._tone(0.42, 140 * p, 36, 0.26, 'sawtooth', 0, 440, 0.34, 0.008);
     this._noiseBurst(0.5, 580 * p, 85, 0.4, 'lowpass', 0.85, 0, 0.36, 0.008);
   }
 
-  playPhase2Roar() {
+  playPhase2Roar(stageIndex = 0) {
     if (!this._canPlay('phase2Roar', 80)) return;
-    this.playBossSpawnRoar();
+    this.playBossSpawnRoar(stageIndex);
   }
 
-  // Boss gầm xuất hiện: 3 sawtooth 55-85Hz + tầng sub-bass 42Hz + AM tremolo 24Hz lên nhiễu khàn 280Hz + vang ConvolverNode
-  playBossSpawnRoar() {
+  // Boss gầm xuất hiện ở lượt 5: sfx-roar.wav (1.0, gain 0.95; Boss mốc Màn 5/10/15/20/25 hạ dần 0.94 -> 0.82) + fallback tổng hợp
+  playBossSpawnRoar(stageIndex = 0) {
     if (!this._canPlay('bossSpawnRoar', 80)) return;
+    const stageNum = (stageIndex || 0) + 1;
+    const milestoneRates = {
+      5: 0.94,
+      10: 0.91,
+      15: 0.88,
+      20: 0.85,
+      25: 0.82,
+    };
+    const rate = milestoneRates[stageNum] ?? 1.0;
+    if (
+      this._playSfxBuffer('roar', {
+        playbackRate: rate,
+        gain: 0.95,
+        duration: 2.6,
+        fadeOut: 0.65,
+        reverbSend: 0.35,
+        cooldownKey: 'sfx_roar_spawn',
+        cooldownMs: 70,
+      })
+    ) {
+      return;
+    }
+
     const t0 = this.ctx.currentTime;
     const dur = 1.25;
 
@@ -2065,9 +3229,23 @@ export class SoundEngine {
     this._noiseBurst(1.18, 285, 225, 0.4, 'bandpass', 2.3, 0.02, 0.58, 0.08, 24);
   }
 
-  // Boss gầm khi gục: trượt 75Hz -> 26Hz + tầng sub 42Hz + nhiễu khàn AM 24Hz + năng lượng tan biến
+  // Boss gầm khi gục: sfx-roar.wav (rate 0.72, gain 0.9) tắt dần theo hiệu ứng tan biến + fallback tổng hợp
   playBossDefeatRoar() {
     if (!this._canPlay('bossDefeatRoar', 80)) return;
+    if (
+      this._playSfxBuffer('roar', {
+        playbackRate: 0.72,
+        gain: 0.9,
+        duration: 2.8,
+        fadeOut: 1.15,
+        reverbSend: 0.4,
+        cooldownKey: 'sfx_roar_defeat',
+        cooldownMs: 70,
+      })
+    ) {
+      return;
+    }
+
     const t0 = this.ctx.currentTime;
     const dur = 1.5;
 
@@ -2152,6 +3330,17 @@ export class SoundEngine {
 
   playParrySuccess() {
     if (!this._canPlay('parrySuccess', 65)) return;
+    if (
+      this._playSfxBuffer('parry', {
+        playbackRate: 1.0,
+        gain: 1.0,
+        reverbSend: 0.32,
+        cooldownKey: 'sfx_parry_main',
+        cooldownMs: 55,
+      })
+    ) {
+      return;
+    }
     const p = this._randPitch(0.06);
     // Tiếng thép vang ngân sắc nét + cú đập dội lực
     this._tone(0.24, 155 * p, 42, 0.34, 'sine', 0, 0, 0.38, 0.004);
@@ -2164,12 +3353,24 @@ export class SoundEngine {
   playPillarShatter() {
     if (!this._canPlay('pillarShatter', 70)) return;
     const p = this._randPitch(0.08);
-    this._tone(0.48, 108 * p, 26, 0.44, 'sawtooth', 0, 440, 0.38);
-    this._tone(0.54, 72 * p, 22, 0.42, 'sine', 0, 0, 0.36);
-    this._noiseBurst(0.6, 780 * p, 95, 0.44, 'lowpass', 0.9, 0, 0.34);
+    const sfxRes = this._playSfxBuffer('explosion', {
+      playbackRate: 0.74,
+      gain: 0.9,
+      duration: 2.3,
+      fadeOut: 0.7,
+      reverbSend: 0.3,
+      cooldownKey: 'sfx_exp_pillar',
+      cooldownMs: 65,
+    });
+    // Hòa cùng tiếng mảnh đá vỡ rơi rào rạt
     this._noiseBurst(0.14, 2700 * p, 780 * p, 0.24, 'bandpass', 2.0, 0.02, 0.26);
     this._noiseBurst(0.12, 3200 * p, 920 * p, 0.2, 'bandpass', 2.3, 0.085, 0.26);
     this._noiseBurst(0.14, 2400 * p, 620 * p, 0.16, 'bandpass', 1.9, 0.155, 0.26);
+    if (!sfxRes) {
+      this._tone(0.48, 108 * p, 26, 0.44, 'sawtooth', 0, 440, 0.38);
+      this._tone(0.54, 72 * p, 22, 0.42, 'sine', 0, 0, 0.36);
+      this._noiseBurst(0.6, 780 * p, 95, 0.44, 'lowpass', 0.9, 0, 0.34);
+    }
   }
 
   // Âm nhận xu nhỏ hơn âm chiến đấu ~55–60%, lệch cao độ ±8%
@@ -2216,6 +3417,19 @@ export class SoundEngine {
     if (!this._canPlay(`fruit_${fruitId}_${key}`, 55)) return;
     const p = this._randPitch(0.1);
     if (fruitId === 'rubber') {
+      const sfxRes = this._playSfxBuffer('explosion', {
+        playbackRate: 1.22,
+        gain: 0.65,
+        duration: 1.25,
+        fadeOut: 0.4,
+        reverbSend: 0.2,
+        cooldownKey: 'sfx_exp_fruit',
+        cooldownMs: 50,
+      });
+      if (sfxRes) {
+        this._tone(0.12, 165 * p, 440 * p, 0.16, 'triangle', 0, 1500, 0.16, 0.005);
+        return;
+      }
       if (key === 'z') {
         // Kéo giãn cao su -> nổ cú đấm sub-bass 150Hz -> 32Hz + tiếng da/giáp 600Hz
         this._tone(0.14, 165 * p, 470 * p, 0.2, 'triangle', 0, 1500, 0.2, 0.006);
@@ -2230,6 +3444,19 @@ export class SoundEngine {
         this._noiseBurst(0.28, 1200 * p, 180, 0.3, 'lowpass', 1.0, 0.02, 0.36, 0.01);
       }
     } else if (fruitId === 'lightning') {
+      const sfxRes = this._playSfxBuffer('explosion', {
+        playbackRate: 1.28,
+        gain: 0.85,
+        duration: 1.45,
+        fadeOut: 0.45,
+        reverbSend: 0.24,
+        cooldownKey: 'sfx_exp_fruit',
+        cooldownMs: 50,
+      });
+      if (sfxRes) {
+        this._noiseBurst(0.09, 4600 * p, 1400 * p, 0.22, 'highpass', 1.6, 0, 0.24, 0.004);
+        return;
+      }
       if (key === 'z') {
         this._noiseBurst(0.09, 4600 * p, 1600 * p, 0.28, 'highpass', 1.8, 0, 0.3, 0.004);
         this._noiseBurst(0.12, 3900 * p, 950 * p, 0.24, 'bandpass', 2.6, 0.052, 0.32, 0.004);
@@ -2242,6 +3469,16 @@ export class SoundEngine {
         this._noiseBurst(0.52, 460 * p, 75, 0.36, 'lowpass', 0.9, 0.03, 0.42);
       }
     } else if (fruitId === 'flame') {
+      const sfxRes = this._playSfxBuffer('explosion', {
+        playbackRate: 0.94,
+        gain: 0.95,
+        duration: 1.85,
+        fadeOut: 0.55,
+        reverbSend: 0.26,
+        cooldownKey: 'sfx_exp_fruit',
+        cooldownMs: 50,
+      });
+      if (sfxRes) return;
       if (key === 'z') {
         this._noiseBurst(0.32, 680 * p, 165 * p, 0.36, 'lowpass', 1.0, 0, 0.32, 0.016);
         this._noiseBurst(0.24, 1750 * p, 480 * p, 0.18, 'bandpass', 1.6, 0.02, 0.26);
@@ -2254,6 +3491,19 @@ export class SoundEngine {
         this._noiseBurst(0.12, 2000 * p, 480 * p, 0.15, 'bandpass', 2.1, 0.26, 0.26);
       }
     } else if (fruitId === 'ice') {
+      const sfxRes = this._playSfxBuffer('explosion', {
+        playbackRate: 1.16,
+        gain: 0.75,
+        duration: 1.4,
+        fadeOut: 0.45,
+        reverbSend: 0.26,
+        cooldownKey: 'sfx_exp_fruit',
+        cooldownMs: 50,
+      });
+      if (sfxRes) {
+        this._tone(0.22, 1480 * p, 1975 * p, 0.13, 'sine', 0, 0, 0.36, 0.005);
+        return;
+      }
       if (key === 'z') {
         this._tone(0.22, 1480 * p, 1975 * p, 0.18, 'sine', 0, 0, 0.4, 0.005);
         this._tone(0.26, 1975 * p, 2489 * p, 0.14, 'triangle', 0.03, 4400, 0.44, 0.005);
@@ -2268,17 +3518,48 @@ export class SoundEngine {
       }
     } else if (fruitId === 'dragon') {
       if (key === 'z') {
-        this._tone(0.55, 118 * p, 42, 0.36, 'sawtooth', 0, 580, 0.46, 0.04);
-        this._tone(0.52, 84 * p, 34, 0.3, 'sawtooth', 0.03, 440, 0.44, 0.04);
-        this._noiseBurst(0.54, 420 * p, 160 * p, 0.34, 'bandpass', 1.8, 0.02, 0.42, 0.04, 22);
+        const sfxRes = this._playSfxBuffer('roar', {
+          playbackRate: 1.12,
+          gain: 0.85,
+          duration: 1.35,
+          fadeOut: 0.45,
+          reverbSend: 0.3,
+          cooldownKey: 'sfx_roar_dragon_z',
+          cooldownMs: 60,
+        });
+        // Hòa cùng âm năng lượng luồng lửa rồng
+        this._noiseBurst(0.54, 420 * p, 160 * p, sfxRes ? 0.22 : 0.34, 'bandpass', 1.8, 0.02, 0.38, 0.04, 22);
+        if (!sfxRes) {
+          this._tone(0.55, 118 * p, 42, 0.36, 'sawtooth', 0, 580, 0.46, 0.04);
+          this._tone(0.52, 84 * p, 34, 0.3, 'sawtooth', 0.03, 440, 0.44, 0.04);
+        }
       } else {
-        this._noiseBurst(0.28, 3400 * p, 520 * p, 0.26, 'bandpass', 2.6, 0, 0.36, 0.02);
-        this._tone(0.26, 980 * p, 180 * p, 0.2, 'triangle', 0, 2400, 0.32, 0.02);
-        this._tone(0.54, 124 * p, 26, 0.42, 'sawtooth', 0.2, 540, 0.5, 0.01);
-        this._tone(0.58, 84 * p, 24, 0.4, 'sine', 0.21, 0, 0.48, 0.01);
-        this._noiseBurst(0.52, 680 * p, 82, 0.4, 'lowpass', 0.9, 0.21, 0.44, 0.01);
+        // Khi gọi X Rồng: tiếng lao gió thiên thạch từ trên cao (nổ chính khi chạm đất qua playDragonMeteorImpact)
+        this._noiseBurst(0.24, 3400 * p, 520 * p, 0.24, 'bandpass', 2.6, 0, 0.34, 0.02);
+        this._tone(0.22, 980 * p, 180 * p, 0.18, 'triangle', 0, 2400, 0.3, 0.02);
       }
     }
+  }
+
+  playDragonMeteorImpact() {
+    if (!this._canPlay('dragonMeteorImpact', 60)) return;
+    if (
+      this._playSfxBuffer('explosion', {
+        playbackRate: 0.78,
+        gain: 1.0,
+        duration: 2.5,
+        fadeOut: 0.75,
+        reverbSend: 0.34,
+        cooldownKey: 'sfx_exp_dragon_x',
+        cooldownMs: 60,
+      })
+    ) {
+      return;
+    }
+    const p = this._randPitch(0.08);
+    this._tone(0.54, 124 * p, 26, 0.42, 'sawtooth', 0, 540, 0.5, 0.01);
+    this._tone(0.58, 84 * p, 24, 0.4, 'sine', 0.01, 0, 0.48, 0.01);
+    this._noiseBurst(0.52, 680 * p, 82, 0.4, 'lowpass', 0.9, 0.01, 0.44, 0.01);
   }
 
   playBossSpikes() {
@@ -2290,6 +3571,19 @@ export class SoundEngine {
 
   playBossMeteorDrop() {
     if (!this._canPlay('bossMeteor', 65)) return;
+    if (
+      this._playSfxBuffer('explosion', {
+        playbackRate: 0.82,
+        gain: 0.85,
+        duration: 1.85,
+        fadeOut: 0.55,
+        reverbSend: 0.26,
+        cooldownKey: 'sfx_exp_meteor',
+        cooldownMs: 60,
+      })
+    ) {
+      return;
+    }
     const p = this._randPitch(0.08);
     this._noiseBurst(0.24, 2600 * p, 420 * p, 0.2, 'bandpass', 2.2, 0, 0.28, 0.01);
     this._tone(0.36, 118 * p, 28, 0.38, 'sawtooth', 0.12, 520, 0.42, 0.008);
@@ -2298,6 +3592,19 @@ export class SoundEngine {
 
   playBossHalfArena() {
     if (!this._canPlay('bossHalfArena', 120)) return;
+    if (
+      this._playSfxBuffer('explosion', {
+        playbackRate: 0.82,
+        gain: 0.85,
+        duration: 2.2,
+        fadeOut: 0.65,
+        reverbSend: 0.3,
+        cooldownKey: 'sfx_exp_half',
+        cooldownMs: 65,
+      })
+    ) {
+      return;
+    }
     const p = this._randPitch(0.06);
     this._noiseBurst(0.42, 2400 * p, 340 * p, 0.34, 'bandpass', 1.6, 0, 0.46, 0.01);
     this._tone(0.44, 156 * p, 34, 0.38, 'sawtooth', 0, 720, 0.48, 0.008);
@@ -2349,10 +3656,18 @@ export class CombatSystem {
     this.pillarsBroken = 0;
     this.elapsedTime = 0;
 
-    // Đạn bay, chấn động trễ & vùng băng cho 5 Trái năng lực
+    // Đạn bay, chấn động trễ, vùng băng & hàng chờ bung hiệu ứng đúng lúc nhả hitstop
     this.projectiles = [];
     this.delayedImpacts = [];
     this.frostZones = [];
+    this.deferredImpacts = [];
+    this.hitSparkCounts = { combo12: 7, combo3: 11, needles: 5 };
+  }
+
+  setGraphicsQuality(preset) {
+    this.hitSparkCounts.combo12 = preset.hitSparkCombo12 || (preset.useStandardMaterial ? 7 : 4);
+    this.hitSparkCounts.combo3 = preset.hitSparkCombo3 || (preset.useStandardMaterial ? 11 : 6);
+    this.hitSparkCounts.needles = preset.tangentNeedles || (preset.useStandardMaterial ? 5 : 3);
   }
 
   reset() {
@@ -2374,6 +3689,7 @@ export class CombatSystem {
     this.projectiles.length = 0;
     this.delayedImpacts.length = 0;
     this.frostZones.length = 0;
+    this.deferredImpacts.length = 0;
   }
 
   addShake(amount) {
@@ -2386,6 +3702,51 @@ export class CombatSystem {
 
   triggerSlowMo(duration = PLAYER.perfectDodge.slowMoDuration) {
     this.slowMoTimer = Math.max(this.slowMoTimer, duration);
+  }
+
+  flushDeferredImpacts() {
+    if (this.deferredImpacts.length === 0) return;
+    for (let i = 0; i < this.deferredImpacts.length; i++) {
+      const imp = this.deferredImpacts[i];
+      if (imp.sparkCount > 0) {
+        this.particles.spawnHitQuadSparks?.(
+          imp.x,
+          imp.y,
+          imp.z,
+          imp.awayX,
+          imp.awayZ,
+          imp.sparkCount,
+          imp.borderColor || 0x064e3b,
+          imp.coreColor || 0xfff8d6,
+        );
+      }
+      if (imp.needleCount > 0) {
+        this.particles.spawnTangentNeedles?.(
+          imp.x,
+          imp.y,
+          imp.z,
+          imp.tangX,
+          imp.tangZ,
+          imp.needleCount,
+          imp.borderColor || 0x0c4a6e,
+          0xffffff,
+        );
+      }
+      if (imp.extraFlareColor) {
+        this.vfx?.spawnFlare(imp.x, imp.y, imp.z, imp.extraFlareColor, 0.55, 2.8, 0.2, Math.random() * Math.PI);
+      }
+      if (imp.dmg > 0) {
+        this.cb.onDamageNumber?.(imp.x, imp.numY, imp.z, imp.dmg, imp.dmgKind || 'normal');
+      }
+    }
+    this.deferredImpacts.length = 0;
+  }
+
+  _queueImpactRelease(item) {
+    this.deferredImpacts.push(item);
+    if (this.hitstopTimer <= 0) {
+      this.flushDeferredImpacts();
+    }
   }
 
   updateTiming(rawDt) {
@@ -2406,7 +3767,11 @@ export class CombatSystem {
 
     if (this.hitstopTimer > 0) {
       this.hitstopTimer = Math.max(0, this.hitstopTimer - rawDt);
-      return 0; // Đóng băng simDt trong khoảnh khắc hitstop
+      if (this.hitstopTimer === 0) {
+        this.flushDeferredImpacts();
+      } else {
+        return 0; // Đóng băng simDt trong khoảnh khắc hitstop
+      }
     }
 
     let timeScale = 1.0;
@@ -2486,7 +3851,9 @@ export class CombatSystem {
       boss.applyKnockback?.(kx, kz, info.knockback, pillars);
     }
 
-    this.triggerHitstop(info.hitstop || JUICE.hitstop);
+    const hitstopDur = info.hitstop || JUICE.hitstopTiers.fruitSkill;
+    this.triggerHitstop(hitstopDur);
+    boss.triggerMicroShake?.(hitstopDur, JUICE.targetShakeAmp);
     this.addShake((info.shake || 0.3) + (isCrit ? 0.22 : 0));
     this.sound.playHitBoss(isHeavy, isCrit, {
       kind: info.kind || 'fruit',
@@ -2499,9 +3866,26 @@ export class CombatSystem {
     const hz = info.hitZ !== undefined ? info.hitZ : THREE.MathUtils.lerp(player.z, boss.z, 0.72);
     const hitY = boss.isBoss === false ? 1.35 : 1.9;
     const numY = boss.isBoss === false ? 2.2 : 3.2;
-    const sparkHex = info.sparkColor || (isCrit ? 0xffe052 : 0x6ee7d8);
-    this.particles.spawnSparks(hx, hitY, hz, isCrit ? 22 : 14, sparkHex);
-    this.cb.onDamageNumber?.(hx, numY, hz, dmg, isCrit ? 'crit' : isHeavy ? 'heavy' : 'normal');
+    const awayX = hx - boss.x || -(boss.x - player.x);
+    const awayZ = hz - boss.z || -(boss.z - player.z);
+    const sparkBorder = info.sparkColor || (isCrit ? 0xb45309 : 0x0369a1);
+
+    this._queueImpactRelease({
+      x: hx,
+      y: hitY,
+      z: hz,
+      awayX: -awayX,
+      awayZ: -awayZ,
+      tangX: -awayZ,
+      tangZ: awayX,
+      sparkCount: this.hitSparkCounts.combo3,
+      needleCount: this.hitSparkCounts.needles,
+      borderColor: sparkBorder,
+      coreColor: isCrit ? 0xfef08a : 0xfff8dc,
+      dmg,
+      numY,
+      dmgKind: isCrit ? 'crit' : isHeavy ? 'heavy' : 'normal',
+    });
   }
 
   updateFruitEffects(simDt, player, boss, pillars = null) {
@@ -2518,20 +3902,24 @@ export class CombatSystem {
       if (fz.life <= 0) this.frostZones.splice(i, 1);
     }
 
-    // 2. Thiên thạch hoặc đòn nổ trễ
+    // 2. Thiên thạch hoặc đòn nổ trễ (Rồng X: cột 9m + 2 vòng xung kích nghiêng)
     for (let i = this.delayedImpacts.length - 1; i >= 0; i--) {
       const imp = this.delayedImpacts[i];
       imp.delay -= simDt;
       if (imp.delay > 0) continue;
       this.delayedImpacts.splice(i, 1);
 
-      this.vfx?.spawnRing(imp.x, 0.08, imp.z, imp.colorHex || 0xf59e0b, 0.6, imp.radius * 1.15, 0.42, 0, 0, 0);
-      this.vfx?.spawnRing(imp.x, 0.1, imp.z, 0xfff3b0, 0.35, imp.radius * 0.85, 0.3, 0, 0, 0.04);
-      this.vfx?.spawnFlare(imp.x, 1.5, imp.z, 0xfef08a, 1.2, 5.8, 0.34, 0.3);
+      if (imp.fruitId === 'dragon' && imp.skillKey === 'x') {
+        this.vfx?.spawnDragonMeteorImpact(imp.x, imp.z, imp.radius);
+        this.sound.playDragonMeteorImpact?.();
+        this.cb.onBloomPulse?.(0.35, 0.16);
+      } else {
+        this.vfx?.spawnRing(imp.x, 0.08, imp.z, imp.colorHex || 0xf59e0b, 0.6, imp.radius * 1.15, 0.42, 0, 0, 0);
+        this.vfx?.spawnFlare(imp.x, 1.5, imp.z, 0xfef08a, 1.2, 5.8, 0.34, 0.3);
+        this.sound.playBossSlam();
+      }
       this.particles.spawnDust(imp.x, imp.z, 18);
-      this.particles.spawnSparks(imp.x, 1.0, imp.z, 22, imp.colorHex || 0xf59e0b);
       this.addShake(imp.shake || 0.85);
-      this.sound.playBossSlam();
 
       const d = Math.hypot(boss.x - imp.x, boss.z - imp.z);
       if (d <= imp.radius + enemyRadius) {
@@ -2545,7 +3933,7 @@ export class CombatSystem {
       }
     }
 
-    // 3. Đạn bay (Hỏa Cầu & Tam Tiễn Băng)
+    // 3. Đạn bay (Hỏa Cầu Z + cột lửa 4.5m khi nổ, Tam Tiễn Băng 2.6m, Sóng kiếm Shusui dựng dọc)
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const pr = this.projectiles[i];
       const step = pr.speed * simDt;
@@ -2570,24 +3958,24 @@ export class CombatSystem {
 
       if (hitEnemy || hitObstacle || outOfBounds) {
         if (pr.aoeRadius > 0) {
-          // Hỏa cầu nổ AOE khi chạm địch hoặc chạm đất/rìa
-          this.vfx?.spawnRing(pr.x, 0.1, pr.z, 0xf97316, 0.45, pr.aoeRadius * 1.1, 0.32, 0, 0, 0);
-          this.vfx?.spawnFlare(pr.x, 1.2, pr.z, 0xfde047, 0.9, 4.4, 0.25, 0.2);
-          this.particles.spawnSparks(pr.x, 1.2, pr.z, 18, 0xf97316);
+          // Hỏa cầu nổ AOE + cột lửa cao 4.5m
+          this.vfx?.spawnFlamePillar(pr.x, pr.z, 4.5, 1.55);
+          this.vfx?.spawnRing(pr.x, 0.1, pr.z, 0xb91c1c, 0.45, pr.aoeRadius * 1.1, 0.32, 0, 0, 0);
+          this.vfx?.spawnFlare(pr.x, 1.4, pr.z, 0xfde047, 0.9, 4.6, 0.25, 0.2);
           if (Math.hypot(boss.x - pr.x, boss.z - pr.z) <= pr.aoeRadius + enemyRadius) {
             this._applyHitToEnemy(player, boss, {
               ...pr,
               heavy: true,
               hitX: pr.x,
               hitZ: pr.z,
-              sparkColor: 0xf97316,
+              sparkColor: 0xb91c1c,
             }, pillars);
           }
         } else if (hitEnemy) {
-          const flareCol = pr.sparkColor || 0x67e8f9;
+          const flareCol = pr.sparkColor || 0x0369a1;
           this.vfx?.spawnFlare(pr.x, 1.2, pr.z, flareCol, 0.6, 3.0, 0.2, 0);
           if (pr.visualKind === 'sword_wave') {
-            this.vfx?.spawnRing(pr.x, 0.1, pr.z, flareCol, 0.4, 3.4, 0.26, 0, 0, 0);
+            this.vfx?.spawnRing(pr.x, 0.1, pr.z, 0x6b21a8, 0.4, 3.4, 0.26, 0, 0, 0);
           }
           this._applyHitToEnemy(player, boss, {
             ...pr,
@@ -2596,7 +3984,7 @@ export class CombatSystem {
             hitZ: pr.z,
           }, pillars);
         } else {
-          this.particles.spawnSparks(pr.x, 1.0, pr.z, 6, pr.sparkColor || 0x67e8f9);
+          this.particles.spawnHitQuadSparks?.(pr.x, 1.0, pr.z, -pr.dx, -pr.dz, 4, pr.sparkColor || 0x0369a1, 0xe0f2fe);
         }
         if (pr.visual) this.vfx?.releaseProjectileVisual(pr.visual);
         this.projectiles.splice(i, 1);
@@ -2612,11 +4000,11 @@ export class CombatSystem {
       this._applyHitToEnemy(player, boss, {
         kind: 'skill',
         damage: opts.damage,
-        hitstop: opts.hitstop || 0.05,
+        hitstop: opts.hitstop || JUICE.hitstopTiers.combo3,
         shake: opts.shake || 0.48,
         hitX: boss.x,
         hitZ: boss.z,
-        sparkColor: 0xfbbf24,
+        sparkColor: 0x7e22ce,
       }, pillars);
     }
   }
@@ -2690,66 +4078,85 @@ export class CombatSystem {
           boss.applyKnockback?.(boss.x - player.x, boss.z - player.z, atk.knockback, pillars);
         }
 
-        this.triggerHitstop(atk.hitstop);
-        this.addShake(atk.shake + (isCrit ? 0.22 : 0));
         const comboIdx = atk.kind === 'combo' ? atk.comboStep?.index : atk.kind === 'brawler' ? atk.comboIndex : -1;
+        const hitstopDur =
+          atk.kind === 'combo'
+            ? (comboIdx === 2 ? JUICE.hitstopTiers.combo3 : JUICE.hitstopTiers.combo12)
+            : atk.kind.startsWith('fruit_')
+              ? JUICE.hitstopTiers.fruitSkill
+              : (atk.hitstop || JUICE.hitstopTiers.combo12);
+
+        this.triggerHitstop(hitstopDur);
+        boss.triggerMicroShake?.(hitstopDur, JUICE.targetShakeAmp);
+        this.addShake(atk.shake + (isCrit ? 0.22 : 0));
+
         const isFinisher =
           comboIdx === 2 ||
           atk.kind === 'skill' ||
           (typeof atk.kind === 'string' && atk.kind.startsWith('fruit_') && atk.skillKey === 'x');
+        if (isHeavy) {
+          this.cb.onBloomPulse?.(isFinisher ? 0.33 : 0.3, 0.12);
+        }
         this.sound.playHitBoss(isHeavy, isCrit, {
           kind: atk.kind,
           comboIndex: comboIdx,
           fruitId: atk.fruitId,
           isFinisher,
+          isBoss: boss.isBoss !== false,
         });
 
         const hx = THREE.MathUtils.lerp(player.x, boss.x, 0.72);
         const hz = THREE.MathUtils.lerp(player.z, boss.z, 0.72);
         const hitY = boss.isBoss === false ? 1.35 : 1.9;
         const numY = boss.isBoss === false ? 2.2 : 3.2;
+        const dirAngle = atk.dirAngle !== undefined ? atk.dirAngle : player.yaw;
+        const fwdX = Math.sin(dirAngle);
+        const fwdZ = Math.cos(dirAngle);
+        const tangX = atk.tangX !== undefined ? atk.tangX : Math.cos(dirAngle);
+        const tangZ = atk.tangZ !== undefined ? atk.tangZ : -Math.sin(dirAngle);
+
+        let sparkCount = comboIdx === 2 ? this.hitSparkCounts.combo3 : this.hitSparkCounts.combo12;
+        let needleCount = this.hitSparkCounts.needles;
+        let borderColor = atk.sparkBorderColor || 0x047857;
+        let coreColor = isCrit ? 0xfef08a : 0xfff8dc;
+        let extraFlareColor = null;
 
         if (atk.kind === 'brawler') {
-          this.particles.spawnDirectionalSparks(
-            hx,
-            hitY,
-            hz,
-            Math.sin(atk.dirAngle),
-            Math.cos(atk.dirAngle),
-            isCrit ? 12 : 7,
-            isCrit ? 0xffe484 : 0xd8f8ff,
-            13.0,
-            0.48,
-          );
-          this.vfx?.spawnFlare(hx, hitY, hz, isCrit ? 0xffe484 : 0x7dd3fc, 0.35, 1.85, 0.16, Math.random() * Math.PI);
-        } else if (atk.kind === 'combo' && atk.comboStep.index === 0) {
-          this.particles.spawnSparks(hx, hitY, hz, isCrit ? 16 : 9, isCrit ? 0xffe052 : (atk.vfxColor || 0x38bdf8));
-        } else if (atk.kind === 'combo' && atk.comboStep.index === 1) {
-          const tangX = Math.cos(atk.dirAngle);
-          const tangZ = -Math.sin(atk.dirAngle);
-          this.particles.spawnDirectionalSparks(hx, hitY, hz, tangX, tangZ, 3, atk.vfxColor || 0xc8eeff, 18.0, 0.16);
-          this.particles.spawnSparks(hx, hitY, hz, isCrit ? 18 : 10, isCrit ? 0xffe052 : (atk.vfxColor || 0x60b8ff));
-        } else if (atk.kind === 'combo' && atk.comboStep.index === 2) {
+          borderColor = isCrit ? 0xb45309 : 0x0369a1;
+          extraFlareColor = isCrit ? 0xffe484 : 0x7dd3fc;
+        } else if (atk.kind === 'combo' && comboIdx === 2) {
           this.vfx?.spawnCombo3Impact(hx, hz, atk.vfxColor || 0xffaa1a, atk.combo3FlareColor || 0xffd066);
-          this.particles.spawnSparks(hx, hitY, hz, isCrit ? 24 : 18, atk.vfxColor || 0xffd066);
         } else if (atk.kind === 'skill') {
           const bx = boss.x + Math.sin(player.yaw) * 0.9;
           const bz = boss.z + Math.cos(player.yaw) * 0.9;
-          this.vfx?.spawnDelayedCrossSlash(bx, hitY, bz, player.yaw, 0.08, player.empowered ? 0xfacc15 : 0x00d9ff);
-          this.particles.spawnSparks(hx, hitY, hz, 20, 0x67e8f9);
-        } else {
-          const fruitCol = FRUIT_BY_ID[atk.fruitId]?.colorHex || 0x6ee7d8;
-          this.vfx?.spawnFlare(hx, hitY, hz, isCrit ? 0xffe052 : fruitCol, 0.55, 2.8, 0.2, Math.random() * Math.PI);
-          this.particles.spawnSparks(hx, hitY, hz, isCrit ? 22 : 14, isCrit ? 0xffe052 : fruitCol);
+          this.vfx?.spawnDelayedCrossSlash(bx, hitY, bz, player.yaw, 0.08, player.empowered ? 0xfacc15 : 0x0284c7);
+          sparkCount = this.hitSparkCounts.combo3;
+          borderColor = 0x0369a1;
+        } else if (atk.kind.startsWith('fruit_')) {
+          const fruitCol = FRUIT_BY_ID[atk.fruitId]?.colorHex || 0x0369a1;
+          sparkCount = this.hitSparkCounts.combo3;
+          borderColor = fruitCol;
+          extraFlareColor = isCrit ? 0xffe052 : fruitCol;
         }
 
-        this.cb.onDamageNumber?.(
-          hx,
-          numY,
-          hz,
+        // Hàng đợi bung tia lửa + kim sáng + số sát thương đúng lúc nhả hitstop
+        this._queueImpactRelease({
+          x: hx,
+          y: hitY,
+          z: hz,
+          awayX: -fwdX,
+          awayZ: -fwdZ,
+          tangX,
+          tangZ,
+          sparkCount,
+          needleCount,
+          borderColor,
+          coreColor,
+          extraFlareColor,
           dmg,
-          isCrit ? 'crit' : isHeavy ? 'heavy' : 'normal',
-        );
+          numY,
+          dmgKind: isCrit ? 'crit' : isHeavy ? 'heavy' : 'normal',
+        });
       }
     }
 
@@ -2878,21 +4285,31 @@ export class CombatSystem {
         this.addShake(0.68);
         this.cb.onPhase2?.();
       });
-      this.cb.onDamageNumber?.(
-        boss.x,
-        boss.isBoss === false ? 2.4 : 3.5,
-        boss.z,
-        counterDmg,
-        'crit',
-      );
     }
-    this.triggerHitstop(PLAYER.parry.hitstop);
+    const hitstopDur = JUICE.hitstopTiers.parry;
+    this.triggerHitstop(hitstopDur);
+    boss.triggerMicroShake?.(hitstopDur, JUICE.targetShakeAmp * 1.15);
     this.addShake(PLAYER.parry.shake);
     this.sound.playParrySuccess();
     const mx = THREE.MathUtils.lerp(player.x, boss.x, 0.28);
     const mz = THREE.MathUtils.lerp(player.z, boss.z, 0.28);
     this.vfx?.spawnParryFlare(mx, 1.35, mz);
-    this.particles.spawnSparks(mx, 1.35, mz, 24, 0xffe46b);
+    this._queueImpactRelease({
+      x: mx,
+      y: 1.35,
+      z: mz,
+      awayX: boss.x - player.x,
+      awayZ: boss.z - player.z,
+      tangX: -(boss.z - player.z),
+      tangZ: boss.x - player.x,
+      sparkCount: this.hitSparkCounts.combo3,
+      needleCount: this.hitSparkCounts.needles,
+      borderColor: 0xb45309,
+      coreColor: 0xfef08a,
+      dmg: counterDmg,
+      numY: boss.isBoss === false ? 2.4 : 3.5,
+      dmgKind: 'crit',
+    });
     this.cb.onParrySuccess?.();
   }
 
@@ -2901,7 +4318,7 @@ export class CombatSystem {
     const dz = player.z - boss.z;
     const d = Math.hypot(dx, dz) || 1;
     player.takeDamage(damage, dx / d, dz / d);
-    this.triggerHitstop(JUICE.hitstop);
+    this.triggerHitstop(JUICE.hitstopTiers.combo12);
     this.addShake(shake);
     this.sound.playPlayerHit();
     this.particles.spawnSparks(player.x, 1.15, player.z, 16, 0xff4b3a);

@@ -1,5 +1,9 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import {
   ARENA,
   CAMERA,
@@ -260,6 +264,32 @@ function mountFruitIconImg(container, fruitId, fallbackSize = 26, imgBoxClass = 
   container.appendChild(img);
 }
 
+function mountSwordIconImg(container, swordId, fallbackSize = 26, imgBoxClass = '') {
+  const sword = SWORD_BY_ID[swordId] || SWORD_BY_ID.rune;
+  if (!sword || !sword.icon) {
+    if (imgBoxClass) container.classList.remove(imgBoxClass);
+    container.innerHTML = getSwordSvg(swordId, fallbackSize);
+    return;
+  }
+  if (imgBoxClass) container.classList.add(imgBoxClass);
+  container.innerHTML = '';
+  const img = document.createElement('img');
+  img.className = 'fruit-icon-img';
+  img.src = sword.icon;
+  img.alt = sword.fullName || sword.name;
+  img.decoding = 'async';
+  img.draggable = false;
+  img.addEventListener(
+    'error',
+    () => {
+      if (imgBoxClass) container.classList.remove(imgBoxClass);
+      container.innerHTML = getSwordSvg(swordId, fallbackSize);
+    },
+    { once: true },
+  );
+  container.appendChild(img);
+}
+
 function getSwordSvg(swordId, size = 22) {
   const w = size;
   const cls = 'svg-2tone';
@@ -344,6 +374,82 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 0.96;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+const THEME_EXPOSURES = {
+  default: 0.96,
+  stage5: 0.96,
+  stage10: 0.95,
+  stage15: 0.99,
+  stage20: 0.94,
+  stage25: 0.93,
+};
+
+let composer = null;
+let bloomPass = null;
+let bloomInitFailed = false;
+let bloomPulseExtra = 0;
+let bloomPulseTimer = 0;
+let bloomPulseDuration = 0.12;
+
+function triggerBloomPulse(peakStrength = 0.32, duration = 0.12) {
+  if (currentQuality !== 'HIGH' || !bloomPass) return;
+  const base = GRAPHICS.HIGH.bloomStrength ?? 0.24;
+  const extra = Math.max(0, peakStrength - base);
+  if (extra <= 0) return;
+  const curRemaining = bloomPulseDuration > 0 ? bloomPulseExtra * (bloomPulseTimer / bloomPulseDuration) : 0;
+  if (extra >= curRemaining) {
+    bloomPulseExtra = extra;
+    bloomPulseDuration = Math.max(0.06, duration);
+    bloomPulseTimer = bloomPulseDuration;
+  }
+}
+
+function syncComposerSize() {
+  if (!composer) return;
+  const pr = renderer.getPixelRatio();
+  if (composer._pixelRatio !== pr) {
+    composer.setPixelRatio(pr);
+  }
+  composer.setSize(viewportW, viewportH);
+  if (bloomPass) {
+    const halfW = Math.max(1, Math.floor(viewportW / 2));
+    const halfH = Math.max(1, Math.floor(viewportH / 2));
+    bloomPass.resolution.set(halfW, halfH);
+    bloomPass.setSize(halfW, halfH);
+  }
+}
+
+function ensureHighComposer() {
+  if (composer || bloomInitFailed) return composer;
+  if (isSoftwareGl && !renderer.capabilities.isWebGL2) return null;
+  try {
+    const halfW = Math.max(1, Math.floor(viewportW / 2));
+    const halfH = Math.max(1, Math.floor(viewportH / 2));
+    const comp = new EffectComposer(renderer);
+    comp.setPixelRatio(renderer.getPixelRatio());
+    comp.setSize(viewportW, viewportH);
+    const renderPass = new RenderPass(scene, camera);
+    const bloom = new UnrealBloomPass(
+      new THREE.Vector2(halfW, halfH),
+      GRAPHICS.HIGH.bloomStrength ?? 0.24,
+      GRAPHICS.HIGH.bloomRadius ?? 0.35,
+      GRAPHICS.HIGH.bloomThreshold ?? 1.05,
+    );
+    const outputPass = new OutputPass();
+    comp.addPass(renderPass);
+    comp.addPass(bloom);
+    comp.addPass(outputPass);
+    composer = comp;
+    bloomPass = bloom;
+    syncComposerSize();
+    return composer;
+  } catch {
+    bloomInitFailed = true;
+    composer = null;
+    bloomPass = null;
+    return null;
+  }
+}
 
 const SUN_DIR = new THREE.Vector3(0.42, 0.72, -0.55).normalize();
 const SKY_P1 = {
@@ -671,6 +777,289 @@ function buildSunAndAtmosphere() {
   dustPoints = new THREE.Points(dustGeo, dustMat);
   scene.add(dustPoints);
 }
+
+// ===== Đại dương nắng trưa, bọt sóng ven bờ & dải gió lướt cao (tái sử dụng 100%, zero GC) =====
+const OCEAN_Y = -6.2;
+let oceanGroup = null;
+let oceanColorTex = null;
+let oceanGlintTex = null;
+let oceanMat = null;
+let oceanGlintMesh = null;
+let oceanGlintMat = null;
+let shoreFoamMesh = null;
+let shoreFoamMat = null;
+const windRibbons = [];
+let activeWindCap = GRAPHICS.HIGH.windRibbonCount;
+
+function createOceanWaveTextures() {
+  const size = 256;
+  const cCanvas = document.createElement('canvas');
+  cCanvas.width = size;
+  cCanvas.height = size;
+  const cCtx = cCanvas.getContext('2d');
+  cCtx.fillStyle = '#1d7ca8';
+  cCtx.fillRect(0, 0, size, size);
+
+  // Vệt sóng liền mạch (vẽ lặp biên 3x3 để không bao giờ lộ đường nối UV)
+  for (let i = 0; i < 46; i++) {
+    const bx = ((i * 67) % size);
+    const by = ((i * 43) % size);
+    const len = 26 + (i % 5) * 8;
+    const isBright = i % 3 === 0;
+    cCtx.strokeStyle = isBright ? 'rgba(116, 214, 240, 0.42)' : 'rgba(14, 84, 122, 0.36)';
+    cCtx.lineWidth = isBright ? 2.4 : 3.6;
+    cCtx.lineCap = 'round';
+    for (const ox of [-size, 0, size]) {
+      for (const oy of [-size, 0, size]) {
+        const px = bx + ox;
+        const py = by + oy;
+        cCtx.beginPath();
+        cCtx.moveTo(px - len * 0.5, py);
+        cCtx.quadraticCurveTo(px, py - (isBright ? 5 : -4), px + len * 0.5, py);
+        cCtx.stroke();
+      }
+    }
+  }
+  const colorTex = new THREE.CanvasTexture(cCanvas);
+  colorTex.colorSpace = THREE.SRGBColorSpace;
+  colorTex.wrapS = THREE.RepeatWrapping;
+  colorTex.wrapT = THREE.RepeatWrapping;
+  colorTex.repeat.set(16, 16);
+  colorTex.needsUpdate = true;
+
+  // Texture ánh nắng lấp lánh trên đỉnh sóng (chỉ bật ở mức Cao)
+  const gCanvas = document.createElement('canvas');
+  gCanvas.width = size;
+  gCanvas.height = size;
+  const gCtx = gCanvas.getContext('2d');
+  for (let i = 0; i < 54; i++) {
+    const gx = ((i * 53 + 19) % size);
+    const gy = ((i * 89 + 11) % size);
+    const r = 4 + (i % 4) * 2.2;
+    for (const ox of [-size, 0, size]) {
+      for (const oy of [-size, 0, size]) {
+        const grad = gCtx.createRadialGradient(gx + ox, gy + oy, 0, gx + ox, gy + oy, r * 2.2);
+        grad.addColorStop(0.0, 'rgba(255, 252, 232, 0.85)');
+        grad.addColorStop(0.45, 'rgba(186, 240, 255, 0.34)');
+        grad.addColorStop(1.0, 'rgba(186, 240, 255, 0.0)');
+        gCtx.fillStyle = grad;
+        gCtx.fillRect(gx + ox - r * 2.2, gy + oy - r * 2.2, r * 4.4, r * 4.4);
+      }
+    }
+  }
+  const glintTex = new THREE.CanvasTexture(gCanvas);
+  glintTex.colorSpace = THREE.SRGBColorSpace;
+  glintTex.wrapS = THREE.RepeatWrapping;
+  glintTex.wrapT = THREE.RepeatWrapping;
+  glintTex.repeat.set(20, 20);
+  glintTex.needsUpdate = true;
+
+  return { colorTex, glintTex };
+}
+
+function createShoreFoamTexture() {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  const c = size / 2;
+  const g = ctx.createRadialGradient(c, c, c * 0.62, c, c, c * 0.99);
+  g.addColorStop(0.0, 'rgba(240, 252, 255, 0.0)');
+  g.addColorStop(0.18, 'rgba(240, 252, 255, 0.82)');
+  g.addColorStop(0.38, 'rgba(204, 244, 255, 0.45)');
+  g.addColorStop(0.62, 'rgba(245, 253, 255, 0.58)');
+  g.addColorStop(0.84, 'rgba(186, 236, 252, 0.24)');
+  g.addColorStop(1.0, 'rgba(186, 236, 252, 0.0)');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(c, c, c, 0, Math.PI * 2);
+  ctx.fill();
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createWindRibbonTexture() {
+  const w = 256;
+  const h = 32;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  for (let x = 0; x < w; x++) {
+    const u = x / (w - 1);
+    const tip = Math.pow(Math.sin(u * Math.PI), 0.95);
+    const g = ctx.createLinearGradient(x, 0, x, h);
+    g.addColorStop(0.0, 'rgba(255, 255, 255, 0.0)');
+    g.addColorStop(0.35, `rgba(232, 248, 255, ${(tip * 0.55).toFixed(3)})`);
+    g.addColorStop(0.5, `rgba(255, 255, 255, ${(tip * 0.92).toFixed(3)})`);
+    g.addColorStop(0.65, `rgba(232, 248, 255, ${(tip * 0.55).toFixed(3)})`);
+    g.addColorStop(1.0, 'rgba(255, 255, 255, 0.0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(x, 0, 1, h);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function buildOceanAndWind() {
+  oceanGroup = new THREE.Group();
+  const { colorTex, glintTex } = createOceanWaveTextures();
+  oceanColorTex = colorTex;
+  oceanGlintTex = glintTex;
+
+  const seaGeo = new THREE.CircleGeometry(141, 48);
+  seaGeo.rotateX(-Math.PI / 2);
+  oceanMat = new THREE.MeshBasicMaterial({
+    map: oceanColorTex,
+    color: 0xffffff,
+    fog: true,
+  });
+  const seaMesh = new THREE.Mesh(seaGeo, oceanMat);
+  seaMesh.position.y = OCEAN_Y;
+  oceanGroup.add(seaMesh);
+
+  oceanGlintMat = new THREE.MeshBasicMaterial({
+    map: oceanGlintTex,
+    color: 0xfff8dc,
+    transparent: true,
+    opacity: 0.34,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    fog: true,
+  });
+  oceanGlintMesh = new THREE.Mesh(seaGeo, oceanGlintMat);
+  oceanGlintMesh.position.y = OCEAN_Y + 0.03;
+  oceanGroup.add(oceanGlintMesh);
+
+  // Vòng bọt sóng trắng ven chân đảo đá
+  const foamGeo = new THREE.RingGeometry(ARENA.radius + 4.8, ARENA.radius + 8.3, 64);
+  foamGeo.rotateX(-Math.PI / 2);
+  const foamUv = foamGeo.attributes.uv;
+  const foamPos = foamGeo.attributes.position;
+  const maxR = ARENA.radius + 8.3;
+  for (let i = 0; i < foamPos.count; i++) {
+    const px = foamPos.getX(i);
+    const pz = foamPos.getZ(i);
+    foamUv.setXY(i, 0.5 + px / (maxR * 2), 0.5 + pz / (maxR * 2));
+  }
+  foamUv.needsUpdate = true;
+  shoreFoamMat = new THREE.MeshBasicMaterial({
+    map: createShoreFoamTexture(),
+    color: 0xf4fbff,
+    transparent: true,
+    opacity: 0.72,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+    fog: true,
+  });
+  shoreFoamMesh = new THREE.Mesh(foamGeo, shoreFoamMat);
+  shoreFoamMesh.position.y = OCEAN_Y + 0.05;
+  oceanGroup.add(shoreFoamMesh);
+  scene.add(oceanGroup);
+
+  // Pool dải gió lướt cong mảnh ở trên cao (y = 2.2..8.5, không che vệt đỏ boss dưới đất)
+  const windGeo = new THREE.PlaneGeometry(0.3, 6.2, 1, 12);
+  windGeo.rotateX(-Math.PI / 2);
+  const wPos = windGeo.attributes.position;
+  for (let i = 0; i < wPos.count; i++) {
+    const pz = wPos.getZ(i);
+    const frac = (pz + 3.1) / 6.2;
+    const arch = Math.sin(frac * Math.PI);
+    wPos.setX(i, wPos.getX(i) * (0.25 + 0.75 * arch) + Math.sin(frac * Math.PI * 1.5) * 0.55);
+    wPos.setY(i, arch * 0.42);
+  }
+  windGeo.computeVertexNormals();
+
+  const windTex = createWindRibbonTexture();
+  const windYaw = Math.atan2(0.86, -0.51);
+  const maxRibbons = GRAPHICS.HIGH.windRibbonCount;
+  for (let i = 0; i < maxRibbons; i++) {
+    const mat = new THREE.MeshBasicMaterial({
+      map: windTex,
+      color: i % 3 === 0 ? 0xf8fcff : 0xdbf4ff,
+      transparent: true,
+      opacity: 0,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      fog: true,
+    });
+    const mesh = new THREE.Mesh(windGeo, mat);
+    const life = 2.6 + (i % 4) * 0.55;
+    const phase = (i / maxRibbons) * life;
+    mesh.rotation.y = windYaw;
+    scene.add(mesh);
+    windRibbons.push({
+      mesh,
+      mat,
+      x: ((i * 19.7) % 66) - 33,
+      y: 2.3 + ((i * 1.37) % 6.1),
+      z: ((i * 23.3) % 66) - 33,
+      speed: 9.5 + (i % 5) * 1.8,
+      life: phase,
+      maxLife: life,
+      baseOpacity: 0.22 + (i % 3) * 0.06,
+      scaleLen: 0.85 + (i % 4) * 0.22,
+    });
+  }
+}
+
+function updateOceanAndWind(rawDt, tNowSec) {
+  if (oceanColorTex) {
+    oceanColorTex.offset.x = (oceanColorTex.offset.x + rawDt * 0.032) % 1;
+    oceanColorTex.offset.y = (oceanColorTex.offset.y - rawDt * 0.019) % 1;
+  }
+  if (oceanGlintTex && oceanGlintMesh?.visible) {
+    oceanGlintTex.offset.x = (oceanGlintTex.offset.x + rawDt * 0.048) % 1;
+    oceanGlintTex.offset.y = (oceanGlintTex.offset.y + rawDt * 0.024) % 1;
+  }
+  if (oceanMat) {
+    _tmpColor.setHex(0xffffff).lerp(_oceanStormTint, skyStormBlend);
+    oceanMat.color.copy(_tmpColor);
+  }
+  if (shoreFoamMesh && shoreFoamMat) {
+    const wavePulse = Math.sin(tNowSec * 1.75);
+    const sc = 1.0 + wavePulse * 0.026;
+    shoreFoamMesh.scale.set(sc, 1, sc);
+    shoreFoamMesh.rotation.y += rawDt * 0.022;
+    shoreFoamMat.opacity = 0.64 + wavePulse * 0.14;
+  }
+
+  const dx = 0.86;
+  const dz = -0.51;
+  for (let i = 0; i < windRibbons.length; i++) {
+    const w = windRibbons[i];
+    if (i >= activeWindCap) {
+      w.mesh.visible = false;
+      continue;
+    }
+    w.mesh.visible = true;
+    w.life += rawDt;
+    if (w.life >= w.maxLife) {
+      w.life = 0;
+      w.x = -34 + (Math.random() - 0.5) * 28;
+      w.z = 22 + (Math.random() - 0.5) * 44;
+      w.y = 2.25 + Math.random() * 6.1;
+    }
+    w.x += dx * w.speed * rawDt;
+    w.z += dz * w.speed * rawDt;
+    if (w.x > 38) w.x -= 76;
+    if (w.z < -38) w.z += 76;
+    const t = w.life / w.maxLife;
+    const env = Math.sin(t * Math.PI);
+    w.mesh.position.set(w.x, w.y + Math.sin(t * Math.PI * 2 + i) * 0.25, w.z);
+    w.mesh.scale.set(1, 1, w.scaleLen * (0.85 + env * 0.35));
+    w.mat.opacity = w.baseOpacity * env * (1 + skyStormBlend * 0.25);
+  }
+}
+const _oceanStormTint = new THREE.Color(0x90abbf);
 
 // ===== Quản lý 1 đấu trường duy nhất trong bộ nhớ & chuyển map theo mốc 5/10/15/20/25 =====
 const arenaGroup = new THREE.Group();
@@ -1023,22 +1412,78 @@ function buildArenaForTheme(themeId) {
   floorMesh.userData.matEntry = floorMat;
   arenaGroup.add(floorMesh);
 
-  // Khối đá nhọn dưới đảo
-  const underGeo = trackArenaGeo(new THREE.ConeGeometry(ARENA.radius + 0.2, 22, 18, 2));
-  underGeo.rotateX(Math.PI);
-  const posAttr = underGeo.attributes.position;
-  for (let i = 0; i < posAttr.count; i++) {
-    if (posAttr.getY(i) < -0.5) {
-      const jitter = 0.88 + Math.sin(i * 3.17) * 0.14;
-      posAttr.setX(i, posAttr.getX(i) * jitter);
-      posAttr.setZ(i, posAttr.getZ(i) * jitter);
+  // Nền vách đá đảo cổ vát dốc gồ ghề mở rộng xuống biển (chỉ để nhìn, giữ nguyên vùng di chuyển)
+  const cliffTopR = ARENA.radius + 0.35;
+  const cliffMidR = ARENA.radius + 5.8;
+  const cliffBotR = ARENA.radius + 9.2;
+  const upperCliffGeo = trackArenaGeo(new THREE.CylinderGeometry(cliffTopR, cliffMidR, 4.6, 26, 3));
+  const uPos = upperCliffGeo.attributes.position;
+  for (let i = 0; i < uPos.count; i++) {
+    const px = uPos.getX(i);
+    const py = uPos.getY(i);
+    const pz = uPos.getZ(i);
+    const r = Math.hypot(px, pz);
+    if (r > 1.0 && py < 2.1) {
+      const ang = Math.atan2(pz, px);
+      const ridge = 1.0 + Math.sin(ang * 7.0 + py * 0.85) * 0.065 + Math.cos(ang * 13.0) * 0.035;
+      uPos.setX(i, px * ridge);
+      uPos.setZ(i, pz * ridge);
     }
   }
-  underGeo.computeVertexNormals();
-  const underMesh = new THREE.Mesh(underGeo, rockUnderMat.std);
-  underMesh.position.y = -ARENA.floorThickness - 10.6;
-  underMesh.userData.matEntry = rockUnderMat;
-  arenaGroup.add(underMesh);
+  upperCliffGeo.computeVertexNormals();
+  const upperCliffMesh = new THREE.Mesh(upperCliffGeo, rockUnderMat.std);
+  upperCliffMesh.position.y = -ARENA.floorThickness - 2.1;
+  upperCliffMesh.receiveShadow = true;
+  upperCliffMesh.userData.matEntry = rockUnderMat;
+  arenaGroup.add(upperCliffMesh);
+
+  const lowerReefGeo = trackArenaGeo(new THREE.CylinderGeometry(cliffMidR - 0.3, cliffBotR, 4.6, 22, 2));
+  const lPos = lowerReefGeo.attributes.position;
+  for (let i = 0; i < lPos.count; i++) {
+    const px = lPos.getX(i);
+    const py = lPos.getY(i);
+    const pz = lPos.getZ(i);
+    const r = Math.hypot(px, pz);
+    if (r > 1.0) {
+      const ang = Math.atan2(pz, px);
+      const ridge = 1.0 + Math.sin(ang * 6.0 - py * 0.6) * 0.08 + Math.cos(ang * 11.0) * 0.04;
+      lPos.setX(i, px * ridge);
+      lPos.setZ(i, pz * ridge);
+    }
+  }
+  lowerReefGeo.computeVertexNormals();
+  const lowerReefMesh = new THREE.Mesh(lowerReefGeo, rockUnderMat.std);
+  lowerReefMesh.position.y = OCEAN_Y - 1.5;
+  lowerReefMesh.userData.matEntry = rockUnderMat;
+  arenaGroup.add(lowerReefMesh);
+
+  // Mỏm đá ven bờ vươn ra mặt nước (1 draw call gộp gọn)
+  const shoreRockBase = new THREE.DodecahedronGeometry(1.0, 0);
+  const shoreParts = [];
+  for (let i = 0; i < 12; i++) {
+    const ang = (i / 12) * Math.PI * 2 + 0.22;
+    const rad = ARENA.radius + 4.8 + (i % 3) * 1.45;
+    const h = 2.6 + (i % 4) * 0.75;
+    shoreParts.push({
+      geo: shoreRockBase,
+      px: Math.cos(ang) * rad,
+      py: OCEAN_Y + h * 0.22,
+      pz: Math.sin(ang) * rad,
+      rx: (i % 3 - 1) * 0.2,
+      ry: ang,
+      rz: 0.14,
+      sx: 2.2 + (i % 3) * 0.7,
+      sy: h,
+      sz: 1.9 + ((i + 1) % 3) * 0.6,
+    });
+  }
+  shoreRockBase.dispose();
+  const mergedShore = createMergedGeometry(shoreParts);
+  if (mergedShore) {
+    const shoreMesh = new THREE.Mesh(mergedShore, rockUnderMat.std);
+    shoreMesh.userData.matEntry = rockUnderMat;
+    arenaGroup.add(shoreMesh);
+  }
 
   // Viền đá bo quanh đấu trường
   const curbGeo = trackArenaGeo(new THREE.TorusGeometry(ARENA.radius + 0.12, 0.42, 8, 56));
@@ -1253,24 +1698,23 @@ function buildArenaForTheme(themeId) {
     });
   }
 
-  // Các tảng đá bay xa xa
-  const rockGeo = trackArenaGeo(new THREE.ConeGeometry(1.0, 2.2, 7));
-  rockGeo.rotateX(Math.PI);
+  // Các cụm đá đảo xa nhô lên khỏi mặt biển nắng trưa
+  const rockGeo = trackArenaGeo(new THREE.ConeGeometry(1.0, 2.4, 7));
   const distantDefs = [
-    { angle: 0.65, dist: 50, y: -7, s: [4.8, 5.2, 4.4] },
-    { angle: 1.5, dist: 62, y: -11, s: [6.5, 6.2, 5.6] },
-    { angle: 2.32, dist: 54, y: -9, s: [5.4, 4.8, 4.6] },
-    { angle: 3.12, dist: 64, y: -10, s: [6.2, 5.8, 5.2] },
-    { angle: 3.92, dist: 56, y: -8, s: [4.6, 5.4, 4.2] },
-    { angle: 4.78, dist: 66, y: -12, s: [7.0, 6.5, 5.8] },
-    { angle: 5.52, dist: 52, y: -9, s: [4.4, 4.8, 4.0] },
+    { angle: 0.65, dist: 50, y: OCEAN_Y + 1.4, s: [4.8, 3.8, 4.4] },
+    { angle: 1.5, dist: 62, y: OCEAN_Y + 2.0, s: [6.5, 4.6, 5.6] },
+    { angle: 2.32, dist: 54, y: OCEAN_Y + 1.5, s: [5.4, 3.6, 4.6] },
+    { angle: 3.12, dist: 64, y: OCEAN_Y + 2.2, s: [6.2, 4.8, 5.2] },
+    { angle: 3.92, dist: 56, y: OCEAN_Y + 1.6, s: [4.6, 4.0, 4.2] },
+    { angle: 4.78, dist: 66, y: OCEAN_Y + 2.4, s: [7.0, 5.0, 5.8] },
+    { angle: 5.52, dist: 52, y: OCEAN_Y + 1.3, s: [4.4, 3.5, 4.0] },
   ];
   for (let i = 0; i < distantDefs.length; i++) {
     const d = distantDefs[i];
     const m = new THREE.Mesh(rockGeo, rockUnderMat.std);
     m.position.set(Math.cos(d.angle) * d.dist, d.y, Math.sin(d.angle) * d.dist);
     m.scale.set(d.s[0], d.s[1], d.s[2]);
-    m.rotation.set(0.08, i * 0.9, (i % 2 === 0 ? 1 : -1) * 0.08);
+    m.rotation.set(0.05, i * 0.9, (i % 2 === 0 ? 1 : -1) * 0.06);
     m.userData.matEntry = rockUnderMat;
     arenaGroup.add(m);
     floatingRocks.push({ mesh: m, baseY: d.y, phase: i * 1.1 });
@@ -1334,10 +1778,12 @@ function ensureArenaTheme(themeId) {
     buildArenaForTheme(target);
     applyGraphicsQuality(currentQuality);
   }
+  renderer.toneMappingExposure = THEME_EXPOSURES[target] ?? 0.96;
 }
 
 buildSkyDome();
 buildSunAndAtmosphere();
+buildOceanAndWind();
 
 // ===== Thực thể game =====
 const particles = new ParticlePool(scene, GRAPHICS.HIGH.sparkPoolSize, GRAPHICS.HIGH.dustPoolSize);
@@ -1347,6 +1793,7 @@ const sound = new SoundEngine();
 const progress = loadProgress();
 const player = new Player(scene);
 player.setVfx(vfx);
+player.setParticles(particles);
 player.applyStatLevels(progress.stats, false);
 player.setEquippedFruit(progress.equippedFruit);
 player.setEquippedSword(progress.equippedSword);
@@ -1476,20 +1923,25 @@ const combat = new CombatSystem(particles, sound, {
     showCallout('PHẢN ĐÒN!', false, 0.92);
     dodgeVignetteEl.classList.add('is-active');
     dodgeVignetteTimer = 0.3;
+    triggerBloomPulse(0.34, 0.13);
     triggerHaptic([18, 20, 28]);
   },
   onPillarShatter: (pillar) => {
     setPillarIntact(pillar, false);
     showCallout('VỠ CỘT!', false, 1.05);
+    triggerBloomPulse(0.31, 0.12);
     triggerHaptic([24, 30, 40]);
   },
   onPhase2: () => {
     showCallout('PHA 2', true, 1.35);
     bossBarTrackEl.classList.add('is-phase2');
+    triggerBloomPulse(0.34, 0.16);
   },
+  onBloomPulse: (peak, dur) => triggerBloomPulse(peak, dur),
   onDamageNumber: spawnDamageNumber,
 }, debris, vfx);
 player.setCombat(combat);
+player.setBloomPulseCallback?.((peak, dur) => triggerBloomPulse(peak, dur));
 
 // ===== Hệ thống 2 mức đồ họa =====
 let currentQuality = detectDefaultGraphicsQuality();
@@ -1527,6 +1979,8 @@ function applyGraphicsQuality(qualityId) {
   if (sunFlareGroup) sunFlareGroup.visible = Boolean(preset.showSunFlare);
   if (distantRuinsMesh) distantRuinsMesh.visible = Boolean(preset.useStandardMaterial);
   if (dustPoints) dustPoints.visible = Boolean(preset.showDustMotes);
+  if (oceanGlintMesh) oceanGlintMesh.visible = Boolean(preset.oceanSpecular);
+  activeWindCap = preset.windRibbonCount || (preset.useStandardMaterial ? 14 : 7);
   for (let i = 0; i < sunbeams.length; i++) {
     const beam = sunbeams[i];
     beam.visible = i < preset.sunbeamsVisible;
@@ -1545,11 +1999,26 @@ function applyGraphicsQuality(qualityId) {
   boss.setGraphicsQuality(preset);
   particles.setGraphicsQuality(preset);
   debris.setGraphicsQuality(preset);
+  combat.setGraphicsQuality(preset);
 
   const label = `Đồ họa: ${preset.label}`;
   btnGraphics.textContent = label;
   if (btnPauseGraphics) btnPauseGraphics.textContent = label;
   document.body.dataset.graphics = currentQuality;
+  renderer.toneMappingExposure = THEME_EXPOSURES[currentArenaThemeId] ?? 0.96;
+
+  if (preset.bloomEnabled) {
+    ensureHighComposer();
+    if (bloomPass) {
+      bloomPass.threshold = preset.bloomThreshold ?? 1.05;
+      bloomPass.strength = preset.bloomStrength ?? 0.24;
+      bloomPass.radius = preset.bloomRadius ?? 0.35;
+    }
+  } else {
+    bloomPulseTimer = 0;
+    bloomPulseExtra = 0;
+  }
+
   updateViewportSize();
 }
 
@@ -1577,12 +2046,11 @@ function syncFruitAndWeaponHUD() {
   if (hotbarSlotSword && hotbarSwordIconWrap && hotbarSwordLabel) {
     const isCustomSword = sword.id !== 'rune';
     hotbarSlotSword.classList.toggle('is-sword-custom', isCustomSword);
-    if (isCustomSword) {
-      hotbarSlotSword.style.setProperty('--sword-color', sword.cssPrimary);
-    } else {
-      hotbarSlotSword.style.removeProperty('--sword-color');
+    hotbarSlotSword.style.setProperty('--sword-color', sword.cssPrimary);
+    if (hotbarSwordIconWrap.dataset.renderedSword !== sword.id) {
+      mountSwordIconImg(hotbarSwordIconWrap, sword.id, 22, 'is-fruit-img-box');
+      hotbarSwordIconWrap.dataset.renderedSword = sword.id;
     }
-    hotbarSwordIconWrap.innerHTML = getSwordSvg(sword.id, 22);
     hotbarSwordLabel.textContent = sword.id === 'rune' ? 'Kiếm' : sword.name;
   }
 
@@ -1671,8 +2139,12 @@ function selectHotbarSlot(slotId, silent = false) {
     }
     return;
   }
+  const prevSlot = player.equippedSlot;
   player.setEquippedSlot(slotId);
   syncFruitAndWeaponHUD();
+  if (!silent && slotId === 'sword' && (prevSlot !== 'sword' || gameState === 'playing')) {
+    sound.playSwordEquip();
+  }
   if (!silent && gameState === 'playing') {
     showCallout(def.name.toUpperCase(), false, 0.65);
   }
@@ -1990,7 +2462,7 @@ if (btnDevJumpBoss) {
     bossHpLag = boss.maxHp;
     bossBarTrackEl.classList.remove('is-phase2');
     document.body.dataset.bossPhase = '1';
-    sound.playBossSpawnRoar();
+    sound.playBossSpawnRoar(stageIndex);
     syncSoundAmbience();
     showCallout(STAGES[stageIndex].bossName, true, 1.25);
     updateHud(0.016);
@@ -2040,10 +2512,25 @@ if (btnDevExit) {
 }
 
 // ===== Tiện ích mở ngoài trình duyệt (Zalo WebView) =====
+const btnInstallApp = document.getElementById('btn-install-app');
+const iosInstallPopover = document.getElementById('ios-install-popover');
+const btnCloseIosInstall = document.getElementById('btn-close-ios-install');
+
 function setBrowserTipOpen(open) {
   if (!browserTipPopover || !btnOpenBrowser) return;
+  if (open) setIosInstallOpen(false);
   browserTipPopover.hidden = !open;
   btnOpenBrowser.setAttribute('aria-expanded', String(open));
+}
+
+function setIosInstallOpen(open) {
+  if (!iosInstallPopover || !btnInstallApp) return;
+  if (open && browserTipPopover) {
+    browserTipPopover.hidden = true;
+    if (btnOpenBrowser) btnOpenBrowser.setAttribute('aria-expanded', 'false');
+  }
+  iosInstallPopover.hidden = !open;
+  btnInstallApp.setAttribute('aria-expanded', String(open));
 }
 
 if (btnOpenBrowser) {
@@ -2060,6 +2547,76 @@ if (btnCloseBrowserTip) {
     setBrowserTipOpen(false);
   });
 }
+
+if (btnCloseIosInstall) {
+  btnCloseIosInstall.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setIosInstallOpen(false);
+  });
+}
+
+// ===== Hỗ trợ cài đặt PWA (Android / iOS) & đăng ký Service Worker ./sw.js =====
+(() => {
+  const isStandalone =
+    (window.matchMedia &&
+      (window.matchMedia('(display-mode: standalone)').matches ||
+        window.matchMedia('(display-mode: fullscreen)').matches)) ||
+    window.navigator.standalone === true;
+
+  const isIosSafari = /iphone|ipad|ipod/i.test(window.navigator.userAgent || '');
+  let deferredInstallPrompt = null;
+
+  if (btnInstallApp && !isStandalone) {
+    if (isIosSafari) {
+      btnInstallApp.hidden = false;
+    }
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredInstallPrompt = e;
+      btnInstallApp.hidden = false;
+    });
+    window.addEventListener('appinstalled', () => {
+      deferredInstallPrompt = null;
+      btnInstallApp.hidden = true;
+      setIosInstallOpen(false);
+    });
+    btnInstallApp.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      sound.unlock();
+      if (deferredInstallPrompt) {
+        try {
+          await deferredInstallPrompt.prompt();
+          const choice = await deferredInstallPrompt.userChoice;
+          if (choice && choice.outcome === 'accepted') {
+            btnInstallApp.hidden = true;
+          }
+          deferredInstallPrompt = null;
+        } catch {
+          setIosInstallOpen(true);
+        }
+        return;
+      }
+      setIosInstallOpen(iosInstallPopover ? iosInstallPopover.hidden : true);
+    });
+  }
+
+  try {
+    if (
+      'serviceWorker' in navigator &&
+      (window.location.protocol === 'https:' || window.location.hostname === 'localhost')
+    ) {
+      window.addEventListener('load', () => {
+        try {
+          navigator.serviceWorker.register('./sw.js').catch(() => {});
+        } catch {
+          // ignore preview / webview SW errors
+        }
+      });
+    }
+  } catch {
+    // ignore SW availability errors
+  }
+})();
 
 if (btnCopyLink) {
   btnCopyLink.addEventListener('click', async (e) => {
@@ -2097,8 +2654,9 @@ if (btnCopyLink) {
 }
 
 screenTitle.addEventListener('click', (e) => {
-  if (browserTipPopover && !browserTipPopover.hidden && !e.target.closest('.title-browser-helper')) {
-    setBrowserTipOpen(false);
+  if (!e.target.closest('.title-browser-helper')) {
+    if (browserTipPopover && !browserTipPopover.hidden) setBrowserTipOpen(false);
+    if (iosInstallPopover && !iosInstallPopover.hidden) setIosInstallOpen(false);
   }
 });
 
@@ -2139,6 +2697,7 @@ function updateViewportSize() {
   camera.aspect = viewportW / viewportH;
   camera.updateProjectionMatrix();
   renderer.setSize(viewportW, viewportH, false);
+  syncComposerSize();
 }
 
 window.addEventListener('resize', updateViewportSize);
@@ -2249,6 +2808,7 @@ document.addEventListener(
       btn.id === 'btn-audio' ||
       btn.id === 'btn-pause-audio' ||
       btn.id === 'btn-dev-confirm' ||
+      btn.id === 'hotbar-slot-sword' ||
       btn.classList.contains('touch-btn') ||
       btn.id === 'btn-attack' ||
       btn.id === 'btn-parry' ||
@@ -2818,7 +3378,7 @@ function renderSkillShopModal() {
 
       const emblem = document.createElement('div');
       emblem.className = 'fruit-emblem';
-      emblem.innerHTML = getSwordSvg(sword.id, 26);
+      mountSwordIconImg(emblem, sword.id, 26, 'fruit-emblem--img');
 
       const info = document.createElement('div');
       info.className = 'fruit-info';
@@ -2827,7 +3387,7 @@ function renderSkillShopModal() {
       titleRow.className = 'fruit-title-row';
       const nameEl = document.createElement('span');
       nameEl.className = 'fruit-name';
-      nameEl.textContent = sword.fullName;
+      nameEl.textContent = sword.fullName || sword.name;
       const priceEl = document.createElement('span');
       priceEl.className = 'fruit-price-tag tabular' + (owned ? ' is-owned' : '');
       priceEl.textContent = owned ? (equipped ? 'Đang trang bị' : 'Đã sở hữu') : `${sword.price} xu`;
@@ -2836,7 +3396,7 @@ function renderSkillShopModal() {
       const lines = document.createElement('div');
       lines.className = 'fruit-skill-lines';
       const lineStats = document.createElement('div');
-      lineStats.innerHTML = `<span class="fruit-skill-key">ST</span><strong>Combo ${c1}/${c2}/${c3}</strong> · ${sword.summary}`;
+      lineStats.innerHTML = `<span class="fruit-skill-key">ST</span><strong>Combo ${c1}/${c2}/${c3}</strong> · ${sword.summary || sword.subtitle}`;
       const linePassive = document.createElement('div');
       linePassive.innerHTML = `<span class="fruit-skill-key">NT</span>${sword.desc}`;
       lines.append(lineStats, linePassive);
@@ -3004,7 +3564,7 @@ function equipSword(swordId) {
   player.setEquippedSlot('sword');
   syncFruitAndWeaponHUD();
   renderSkillShopModal();
-  sound.playCoin();
+  sound.playSwordEquip();
   if (sword) showCallout(`TRANG BỊ ${sword.fullName.toUpperCase()}`, false, 0.9);
 }
 
@@ -3498,8 +4058,9 @@ function tick(now) {
   const tSec = now * 0.0005;
   for (let i = 0; i < floatingRocks.length; i++) {
     const r = floatingRocks[i];
-    r.mesh.position.y = r.baseY + Math.sin(tSec + r.phase) * 0.65;
+    r.mesh.position.y = r.baseY + Math.sin(tSec + r.phase) * 0.14;
   }
+  updateOceanAndWind(rawDt, now * 0.001);
 
   if (skyUniforms) {
     skyUniforms.uTime.value = now * 0.001;
@@ -3555,6 +4116,7 @@ function tick(now) {
       keysHeld.has('ShiftLeft') ||
       keysHeld.has('ShiftRight');
     const simDt = combat.updateTiming(rawDt);
+    boss.updateVisualShake(rawDt);
 
     if (simDt > 0) {
       player.update(
@@ -3582,6 +4144,7 @@ function tick(now) {
           () => {
             showCallout('PHA 2', true, 1.35);
             bossBarTrackEl.classList.add('is-phase2');
+            triggerBloomPulse(0.34, 0.16);
           },
         );
         combat.updateFruitEffects(simDt, player, boss, pillars);
@@ -3657,7 +4220,7 @@ function tick(now) {
           const facePlayerYaw = Math.atan2(player.x - portalTarget.x, player.z - portalTarget.z);
           boss.spawnWave(stageIndex, waveIndex, portalTarget.x, portalTarget.z, facePlayerYaw);
           if (boss.isBoss) {
-            sound.playBossSpawnRoar();
+            sound.playBossSpawnRoar(stageIndex);
           }
           syncSoundAmbience();
           bossHpLag = boss.maxHp;
@@ -3674,7 +4237,7 @@ function tick(now) {
 
       particles.update(simDt);
       debris.update(simDt);
-      vfx.update(simDt, camera);
+      vfx.update(simDt, camera, particles);
 
       const pDist = Math.hypot(player.x, player.z);
       const edgeT = THREE.MathUtils.clamp((pDist - ARENA.edgeGlowStart) / (ARENA.playerMaxRadius - ARENA.edgeGlowStart), 0, 1);
@@ -3698,13 +4261,26 @@ function tick(now) {
   } else if (gameState === 'gameover') {
     particles.update(rawDt * 0.6);
     debris.update(rawDt * 0.6);
-    vfx.update(rawDt * 0.6, camera);
+    vfx.update(rawDt * 0.6, camera, particles);
     player.updateCamera(camera, rawDt, boss, pillars, { x: 0, y: 0, z: 0 }, 0, false, false);
     lockReticleEl.hidden = true;
     updateFloatingNumbers(rawDt);
   }
 
-  renderer.render(scene, camera);
+  if (currentQuality === 'HIGH' && composer && bloomPass) {
+    const baseStrength = GRAPHICS.HIGH.bloomStrength ?? 0.24;
+    if (bloomPulseTimer > 0) {
+      bloomPulseTimer = Math.max(0, bloomPulseTimer - rawDt);
+      const frac = bloomPulseDuration > 0 ? bloomPulseTimer / bloomPulseDuration : 0;
+      bloomPass.strength = baseStrength + bloomPulseExtra * frac;
+      if (bloomPulseTimer === 0) bloomPulseExtra = 0;
+    } else {
+      bloomPass.strength = baseStrength;
+    }
+    composer.render(rawDt);
+  } else {
+    renderer.render(scene, camera);
+  }
 
   if (isSoftwareGl) {
     afterDraw(() => tick(performance.now()));
