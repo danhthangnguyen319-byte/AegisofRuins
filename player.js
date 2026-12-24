@@ -1,5 +1,20 @@
 import * as THREE from 'three';
-import { ARENA, BOSS, PLAYER, CAMERA, GRAPHICS, FRUIT_BY_ID, SWORD_BY_ID, computePlayerStats, computeFruitSkillDamage, computeSwordComboDamage } from './config.js';
+import {
+  ARENA,
+  BOSS,
+  CAMERA,
+  DEMON_MOON,
+  FRUIT_BY_ID,
+  GRAPHICS,
+  PLAYER,
+  SWORD_BY_ID,
+  computeBlessingEffects,
+  computeDemonMoonComboDamage,
+  computeDemonMoonSkillDamage,
+  computeFruitSkillDamage,
+  computePlayerStats,
+  computeSwordComboDamage,
+} from './config.js';
 import { cameraPullInFraction, createSlashArcTextures, resolveCircleObstacles } from './combat.js';
 
 // Pre-allocated scratch helpers (zero GC in render loop)
@@ -195,9 +210,13 @@ export class Player {
     this.vx = 0;
     this.vz = 0;
     this.yaw = Math.PI; // Quay mặt về phía boss (0, 0, -4)
-    const baseStats = computePlayerStats(null);
-    this.meleeLevel = baseStats.meleeLevel || 0;
-    this.swordLevel = 0;
+    const baseStats = computePlayerStats(1, null);
+    this.stageId = 1;
+    this.activeBlessing = null;
+    this.blessingEffects = computeBlessingEffects(null);
+    this.stageDamageMul = baseStats.damageMul || 1.0;
+    this.meleeLevel = 1;
+    this.swordLevel = 1;
     this.maxHp = baseStats.maxHp;
     this.hp = baseStats.maxHp;
     this.stamina = baseStats.maxStamina;
@@ -211,22 +230,27 @@ export class Player {
     this.lastWeaponSlot = 'sword'; // 'sword' | 'brawler'
     this.equippedSwordId = 'rune';
     this.equippedFruitId = null;
+    this.hasDemonMoonStyle = false;
     this.vfx = null;
     this.particles = null;
     this.combat = null;
     this.onBloomPulse = null;
     this.brawlerGlows = [];
+    this.demonWristAuras = [];
     this.swordTsubas = {};
+    this.boundsClampFn = null;
+    this.boundsCameraPullFn = null;
     this.staminaRegenTimer = 0;
     this.staminaFlashTimer = 0;
     this.isSprinting = false;
 
-    this.state = 'idle'; // idle | run | attack1 | attack2 | attack3 | skill | fruit_cast | fruit_dash | dash | parry | hit | dead
+    this.state = 'idle'; // idle | run | attack1 | attack2 | attack3 | skill | fruit_cast | fruit_dash | demon_z | demon_x | dash | parry | hit | dead
     this.stateTimer = 0;
     this.attackIndex = 0;
     this.comboResetTimer = 0;
     this.hitRegistered = false;
     this.hit3SpecialTriggered = false;
+    this.hit3MoonWaveTriggered = false;
     this.attackSwingDir = { x: 0, z: -1 };
     this.attackOrigin = { x: 0, z: 0 };
 
@@ -234,13 +258,19 @@ export class Player {
     this.bufferedAction = null; // 'attack' | 'dash' | 'skill' | 'parry' | 'fruit_z' | 'fruit_x' | null
     this.bufferTimer = 0;
 
-    // Dash / skill / fruit / parry / i-frames
+    // Dash / skill / fruit / demon moon / parry / i-frames
     this.dashCooldown = 0;
     this.skillCooldown = 0;
     this.fruitCooldownZ = 0;
     this.fruitCooldownX = 0;
     this.fruitCooldownZMax = 3.5;
     this.fruitCooldownXMax = 5.0;
+    this.demonCooldownZ = 0;
+    this.demonCooldownX = 0;
+    this.demonCooldownZMax = DEMON_MOON.z.cooldown;
+    this.demonCooldownXMax = DEMON_MOON.x.cooldown;
+    this.demonZState = null;
+    this.demonXState = null;
     this.activeFruitCast = null;
     this.parryCooldown = 0;
     this.parrySuccessFlash = 0;
@@ -569,6 +599,26 @@ export class Player {
       depthWrite: false,
     });
 
+    const demonCuffGeo = new THREE.CylinderGeometry(0.118, 0.104, 0.25, 8);
+    const demonRuneBandGeo = new THREE.TorusGeometry(0.123, 0.015, 6, 16);
+    demonRuneBandGeo.rotateX(Math.PI / 2);
+    const demonFistAuraGeo = new THREE.TorusGeometry(0.165, 0.022, 6, 16);
+    demonFistAuraGeo.rotateX(Math.PI / 2);
+    const demonCuffMat = new THREE.MeshBasicMaterial({ color: 0x160a10 });
+    const demonCrimsonBandMat = new THREE.MeshBasicMaterial({
+      color: DEMON_MOON.palette.crimson,
+      transparent: true,
+      opacity: 0.94,
+    });
+    const demonSilverAuraMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(DEMON_MOON.palette.silver).multiplyScalar(1.35),
+      transparent: true,
+      opacity: 0.9,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      toneMapped: false,
+    });
+
     const buildArm = (side) => {
       const arm = new THREE.Group();
       arm.position.set(side * 0.5, 0.5, 0);
@@ -586,6 +636,22 @@ export class Player {
       glow.visible = false;
       arm.add(glow);
       this.brawlerGlows.push(glow);
+
+      // Băng cổ tay đen-đỏ ấn ký & vòng khí Quỷ Nguyệt (hiện ở cả đồ họa Thấp và Cao)
+      const demonGrp = new THREE.Group();
+      const cuff = new THREE.Mesh(demonCuffGeo, demonCuffMat);
+      cuff.position.y = -0.43;
+      const band1 = new THREE.Mesh(demonRuneBandGeo, demonCrimsonBandMat);
+      band1.position.y = -0.35;
+      const band2 = new THREE.Mesh(demonRuneBandGeo, demonCrimsonBandMat);
+      band2.position.y = -0.49;
+      const fistRing = new THREE.Mesh(demonFistAuraGeo, demonSilverAuraMat);
+      fistRing.position.y = -0.57;
+      demonGrp.add(cuff, band1, band2, fistRing);
+      demonGrp.visible = false;
+      arm.add(demonGrp);
+      this.demonWristAuras.push({ grp: demonGrp, fistRing, bandMat: demonCrimsonBandMat, auraMat: demonSilverAuraMat });
+
       torsoPivot.add(arm);
       return arm;
     };
@@ -1039,20 +1105,69 @@ export class Player {
     this.fruitCooldownX = 0;
   }
 
+  setDemonMoonStyle(unlocked) {
+    this.hasDemonMoonStyle = Boolean(unlocked);
+    this._syncWeaponHandsVisual();
+  }
+
+  setBoundsHandlers(clampFn, cameraPullFn = null) {
+    this.boundsClampFn = clampFn || null;
+    this.boundsCameraPullFn = cameraPullFn || null;
+  }
+
+  _clampPos(x, z) {
+    if (this.boundsClampFn) {
+      return this.boundsClampFn(x, z);
+    }
+    const r = Math.hypot(x, z);
+    if (r > ARENA.playerMaxRadius && r > 1e-5) {
+      const s = ARENA.playerMaxRadius / r;
+      return { x: x * s, z: z * s };
+    }
+    return { x, z };
+  }
+
+  _resolveTarget(bossOrTargets) {
+    if (!bossOrTargets) return null;
+    if (!Array.isArray(bossOrTargets)) {
+      return bossOrTargets.state !== 'DEAD' && !bossOrTargets.dissolving ? bossOrTargets : null;
+    }
+    let best = null;
+    let bestD = Infinity;
+    for (let i = 0; i < bossOrTargets.length; i++) {
+      const e = bossOrTargets[i];
+      if (!e || e.state === 'DEAD' || e.dissolving) continue;
+      const d = Math.hypot(e.x - this.x, e.z - this.z);
+      if (d < bestD) {
+        bestD = d;
+        best = e;
+      }
+    }
+    return best;
+  }
+
+  _syncWeaponHandsVisual() {
+    const weapon = this._activeWeaponKind();
+    const isBrawler = weapon === 'brawler';
+    const isDemon = isBrawler && this.hasDemonMoonStyle;
+    if (this.parts.sword) this.parts.sword.visible = !isBrawler;
+    if (this.bladeAuraGroup) this.bladeAuraGroup.visible = !isBrawler;
+    if (this.parts.scabbard) this.parts.scabbard.visible = !isBrawler;
+    for (const g of this.brawlerGlows) {
+      g.visible = isBrawler && !isDemon;
+    }
+    for (const da of this.demonWristAuras) {
+      da.grp.visible = isDemon;
+    }
+  }
+
   setEquippedSlot(slotId) {
     const next = slotId === 'brawler' ? 'brawler' : slotId === 'fruit' ? 'fruit' : 'sword';
     this.equippedSlot = next;
     if (next === 'brawler' || next === 'sword') {
       this.lastWeaponSlot = next;
     }
-    const weapon = this._activeWeaponKind();
-    const isBrawler = weapon === 'brawler';
-    if (this.parts.sword) this.parts.sword.visible = !isBrawler;
-    if (this.bladeAuraGroup) this.bladeAuraGroup.visible = !isBrawler;
-    if (this.parts.scabbard) this.parts.scabbard.visible = !isBrawler;
-    for (const g of this.brawlerGlows) {
-      g.visible = isBrawler;
-    }
+    this._syncWeaponHandsVisual();
     this.attackIndex = 0;
     this.comboResetTimer = 0;
     this.slashGroup.visible = false;
@@ -1082,20 +1197,24 @@ export class Player {
     });
   }
 
-  applyStatLevels(stats, applyDeltaHeal = false) {
+  setStageContext(stageId = 1, activeBlessing = null, healDelta = false) {
     const prevMaxHp = this.maxHp;
     const prevMaxSt = this.maxStamina;
-    const s = computePlayerStats(stats);
-    this.meleeLevel = s.meleeLevel || 0;
-    this.swordLevel = stats?.sword || 0;
+    this.stageId = Math.max(1, Math.min(25, Math.floor(Number(stageId) || 1)));
+    this.activeBlessing = activeBlessing || null;
+    const s = computePlayerStats(this.stageId, this.activeBlessing);
+    this.blessingEffects = s.blessingEffects;
+    this.stageDamageMul = s.damageMul;
+    this.meleeLevel = this.stageId;
+    this.swordLevel = this.stageId;
     this.maxHp = s.maxHp;
     this.maxStamina = s.maxStamina;
     this.staminaRegenRate = s.staminaRegen;
-    this.comboBonus = s.comboBonus;
+    this.comboBonus = 0;
     this.brawlerDamage = s.brawlerDamage;
     this.skillDamage = s.skillDamage;
     this.parryDamage = s.parryDamage;
-    if (applyDeltaHeal) {
+    if (healDelta) {
       const dHp = Math.max(0, this.maxHp - prevMaxHp);
       const dSt = Math.max(0, this.maxStamina - prevMaxSt);
       this.hp = Math.min(this.maxHp, this.hp + dHp);
@@ -1104,6 +1223,10 @@ export class Player {
       this.hp = Math.min(this.maxHp, this.hp);
       this.stamina = Math.min(this.maxStamina, this.stamina);
     }
+  }
+
+  applyStatLevels(_legacyStats, applyDeltaHeal = false) {
+    this.setStageContext(this.stageId || 1, this.activeBlessing, applyDeltaHeal);
   }
 
   healRatio(ratio, fillStamina = true) {
@@ -1138,6 +1261,10 @@ export class Player {
     this.skillCooldown = 0;
     this.fruitCooldownZ = 0;
     this.fruitCooldownX = 0;
+    this.demonCooldownZ = 0;
+    this.demonCooldownX = 0;
+    this.demonZState = null;
+    this.demonXState = null;
     this.activeFruitCast = null;
     this.parryCooldown = 0;
     this.parrySuccessFlash = 0;
@@ -1151,6 +1278,7 @@ export class Player {
     this.parryShield.visible = false;
     this.parryRing.visible = false;
     this.auraRing.visible = false;
+    this._syncWeaponHandsVisual();
 
     for (const g of this.afterimages) {
       g.life = 0;
@@ -1189,7 +1317,14 @@ export class Player {
   }
 
   isInvulnerable() {
-    return this.iFrameTimer > 0 || this.state === 'dash' || this.state === 'skill' || this.state === 'fruit_dash';
+    return (
+      this.iFrameTimer > 0 ||
+      this.state === 'dash' ||
+      this.state === 'skill' ||
+      this.state === 'fruit_dash' ||
+      this.state === 'demon_z' ||
+      this.state === 'demon_x'
+    );
   }
 
   isParrying() {
@@ -1418,6 +1553,52 @@ export class Player {
     return { x: -Math.sin(this.camYaw), z: -Math.cos(this.camYaw) };
   }
 
+  _spawnDemonSlashVisual(idx) {
+    const texSet = this._getSlashTexSet(this.activeSlashQuality);
+    this.slashActiveSignature = 'demon_moon';
+    this.slashGroup.visible = true;
+    this.slashTimer = 0;
+    this.slashDuration = idx === 2 ? 0.24 : 0.17;
+    this.slashMat.map = texSet.borderTex;
+    this.slashMat.needsUpdate = true;
+
+    this.slashSmokeMat.color.setHex(DEMON_MOON.palette.obsidian);
+    this.slashMat.color.setHex(DEMON_MOON.palette.crimson);
+    this.slashCoreMat.color.setHex(this.empowered ? 0xfef08a : DEMON_MOON.palette.silver).multiplyScalar(1.42);
+    this.slashSmokeMaxOpacity = 0.88;
+    this.slashBorderMaxOpacity = 0.94;
+    this.slashCoreMaxOpacity = 0.72;
+    this.slashRuneMesh.visible = false;
+    if (this.enmaArcHigh) this.enmaArcHigh.visible = false;
+    if (this.enmaArcLow) this.enmaArcLow.visible = false;
+
+    const scale = idx === 2 ? 1.15 : 0.92;
+    this.slashGroup.scale.set(scale, scale, scale);
+    this.slashGroup.rotation.set(0, 0, 0);
+
+    if (idx === 0) {
+      this.slashGroup.position.set(0, 1.24, 0.26);
+      this.slashGroup.rotation.z = -0.22;
+      this.slashStartAngle = -0.95;
+      this.slashEndAngle = 1.05;
+    } else if (idx === 1) {
+      this.slashGroup.position.set(0, 1.26, 0.26);
+      this.slashGroup.rotation.z = 0.34;
+      this.slashStartAngle = 1.05;
+      this.slashEndAngle = -0.95;
+    } else {
+      this.slashGroup.position.set(0, 1.35, 0.34);
+      this.slashGroup.rotation.z = 0.72;
+      this.slashStartAngle = -1.2;
+      this.slashEndAngle = 1.1;
+      const rx = this.x + Math.sin(this.yaw) * 1.65;
+      const rz = this.z + Math.cos(this.yaw) * 1.65;
+      this.vfx?.spawnCombo3Impact(rx, rz, DEMON_MOON.palette.crimson, DEMON_MOON.palette.silver);
+      this.onBloomPulse?.(0.32, 0.12);
+    }
+    this.slashGroup.rotation.y = this.slashStartAngle;
+  }
+
   _startAttack(index, moveInput, bossPos, sound, lockOn = false) {
     const step = PLAYER.combo[index];
     this.state = step.name;
@@ -1425,22 +1606,25 @@ export class Player {
     this.attackIndex = index;
     this.hitRegistered = false;
     this.hit3SpecialTriggered = false;
+    this.hit3MoonWaveTriggered = false;
     this.comboResetTimer = PLAYER.comboResetTime;
     this.bufferedAction = null;
     this.bufferTimer = 0;
     const weapon = this._activeWeaponKind();
+    const isDemon = weapon === 'brawler' && this.hasDemonMoonStyle;
+    const target = this._resolveTarget(bossPos);
 
-    if (lockOn && bossPos && bossPos.state !== 'DEAD') {
-      const dx = bossPos.x - this.x;
-      const dz = bossPos.z - this.z;
+    if (lockOn && target) {
+      const dx = target.x - this.x;
+      const dz = target.z - this.z;
       if (Math.hypot(dx, dz) > 0.05) this.yaw = Math.atan2(dx, dz);
     } else {
       const dir = this._computeMoveInputDir(moveInput);
       if (dir) {
         this.yaw = Math.atan2(dir.x, dir.z);
-      } else if (bossPos && bossPos.state !== 'DEAD') {
-        const dx = bossPos.x - this.x;
-        const dz = bossPos.z - this.z;
+      } else if (target) {
+        const dx = target.x - this.x;
+        const dz = target.z - this.z;
         const dist = Math.hypot(dx, dz);
         if (dist < 9.5) {
           this.yaw = Math.atan2(dx, dz);
@@ -1452,11 +1636,20 @@ export class Player {
     this.attackOrigin.x = this.x;
     this.attackOrigin.z = this.z;
 
-    const stepCfg = weapon === 'brawler' ? PLAYER.brawler : step;
+    const stepCfg = isDemon ? DEMON_MOON.combo[index] : weapon === 'brawler' ? PLAYER.brawler : step;
     this.vx = this.attackSwingDir.x * stepCfg.forwardStep;
     this.vz = this.attackSwingDir.z * stepCfg.forwardStep;
 
-    if (weapon === 'brawler') {
+    if (isDemon) {
+      sound?.playDemonPunch?.(stepCfg.soundRate, index === 2 ? 0.96 : 0.84);
+      this.vfx?.spawnPunchCone(
+        this.x,
+        1.28,
+        this.z,
+        this.yaw,
+        this.empowered ? 0xfacc15 : index === 2 ? DEMON_MOON.palette.silver : DEMON_MOON.palette.crimson,
+      );
+    } else if (weapon === 'brawler') {
       sound?.playPunch?.(index);
       this.vfx?.spawnPunchCone(this.x, 1.28, this.z, this.yaw, this.empowered ? 0xfacc15 : index === 2 ? 0x00d9ff : 0x38bdf8);
     } else {
@@ -1472,12 +1665,18 @@ export class Player {
     }
     this.state = 'dash';
     this.stateTimer = 0;
-    this.dashCooldown = PLAYER.dash.cooldown;
+    const dashCdMul = this.blessingEffects?.dashCdMul ?? 1.0;
+    this.dashCooldown = PLAYER.dash.cooldown * dashCdMul;
     this.iFrameTimer = PLAYER.dash.iFrames;
     this.bufferedAction = null;
     this.bufferTimer = 0;
     this.isSprinting = false;
     this.slashGroup.visible = false;
+
+    if (this.blessingEffects?.hasDashEcho) {
+      const echoDmg = Math.round(computeSwordComboDamage(this.equippedSwordId, 2, this.stageId) * 0.95 * (this.blessingEffects.dmgMul || 1));
+      this.combat?.scheduleDashEcho?.(this.x, this.z, echoDmg);
+    }
 
     const dir = this._computeMoveInputDir(moveInput);
     if (dir) {
@@ -1542,12 +1741,14 @@ export class Player {
       return false;
     }
 
+    const cdrMul = this.blessingEffects?.cdrMul ?? 1.0;
+    const effCd = Math.max(0.6, +(sk.cooldown * cdrMul).toFixed(2));
     if (key === 'z') {
-      this.fruitCooldownZ = sk.cooldown;
-      this.fruitCooldownZMax = sk.cooldown;
+      this.fruitCooldownZ = effCd;
+      this.fruitCooldownZMax = effCd;
     } else {
-      this.fruitCooldownX = sk.cooldown;
-      this.fruitCooldownXMax = sk.cooldown;
+      this.fruitCooldownX = effCd;
+      this.fruitCooldownXMax = effCd;
     }
 
     this.bufferedAction = null;
@@ -1558,7 +1759,7 @@ export class Player {
 
     const aim = this._resolveAimDir(moveInput, bossPos, lockOn);
     this.yaw = Math.atan2(aim.x, aim.z);
-    const dmg = computeFruitSkillDamage(fruit.id, key, this.meleeLevel);
+    const dmg = Math.round(computeFruitSkillDamage(fruit.id, key, this.stageId) * (this.blessingEffects?.dmgMul ?? 1.0));
     sound?.playFruitSkill?.(fruit.id, key);
     this.onBloomPulse?.(key === 'x' ? 0.33 : 0.3, key === 'x' ? 0.14 : 0.11);
 
@@ -1844,14 +2045,132 @@ export class Player {
     return false;
   }
 
+  _startDemonMoonSkill(key, moveInput, bossPos, sound, lockOn = false) {
+    if (!this.hasDemonMoonStyle) return false;
+    const sk = DEMON_MOON[key];
+    if (!sk) return false;
+    if (key === 'z' && this.demonCooldownZ > 0) return false;
+    if (key === 'x' && this.demonCooldownX > 0) return false;
+
+    if (!this._trySpendStamina(sk.staminaCost)) {
+      this.bufferedAction = null;
+      this.bufferTimer = 0;
+      return false;
+    }
+
+    const cdrMul = this.blessingEffects?.cdrMul ?? 1.0;
+    const effCd = Math.max(0.6, +(sk.cooldown * cdrMul).toFixed(2));
+    if (key === 'z') {
+      this.demonCooldownZ = effCd;
+      this.demonCooldownZMax = effCd;
+    } else {
+      this.demonCooldownX = effCd;
+      this.demonCooldownXMax = effCd;
+    }
+
+    this.bufferedAction = null;
+    this.bufferTimer = 0;
+    this.isSprinting = false;
+    this.slashGroup.visible = false;
+    this.hitRegistered = false;
+
+    const target = this._resolveTarget(bossPos);
+    const aim = this._resolveAimDir(moveInput, target, lockOn);
+    this.yaw = Math.atan2(aim.x, aim.z);
+    const dmg = Math.round(computeDemonMoonSkillDamage(key, this.stageId) * (this.blessingEffects?.dmgMul ?? 1.0));
+
+    if (key === 'z') {
+      // Nguyệt Húc: Lao tốc độ cao có luồng khí xoắn đen-đỏ-bạc -> khựng nhẹ sát địch -> kích nổ đẩy lùi
+      this.state = 'demon_z';
+      this.stateTimer = 0;
+      this.iFrameTimer = Math.max(this.iFrameTimer, 0.48);
+      this.skillSpawnedGhosts = 0;
+      const clampedEnd = this._clampPos(this.x + aim.x * sk.distance, this.z + aim.z * sk.distance);
+      const actualDist = Math.max(1.2, Math.hypot(clampedEnd.x - this.x, clampedEnd.z - this.z));
+      this.demonZState = {
+        phase: 'dash',
+        startX: this.x,
+        startZ: this.z,
+        endX: clampedEnd.x,
+        endZ: clampedEnd.z,
+        dirX: aim.x,
+        dirZ: aim.z,
+        dur: actualDist / sk.speed,
+        timer: 0,
+        stickTimer: sk.stickDuration,
+        damage: dmg,
+        radius: sk.width + 0.65,
+        knockback: sk.knockback,
+        hitstop: sk.hitstop,
+        shake: sk.shake,
+      };
+      sound?.playDemonPunch?.(1.14, 0.8);
+      this.vfx?.spawnDemonRushTube(this.x, 1.25, this.z, this.yaw, Math.min(5.8, actualDist));
+      this.vfx?.spawnFlare(this.x, 1.2, this.z, DEMON_MOON.palette.crimson, 0.55, 2.8, 0.2, 0.15);
+      return true;
+    }
+
+    // Chiêu X: Tứ Phương Nguyệt Ảnh — 4 hướng chớp nhoáng quanh mục tiêu, camera giữ nguyên góc mượt
+    this.state = 'demon_x';
+    this.stateTimer = 0;
+    this.iFrameTimer = Math.max(this.iFrameTimer, sk.iFrames);
+    let cx = this.x + aim.x * 4.5;
+    let cz = this.z + aim.z * 4.5;
+    if (target) {
+      const td = Math.hypot(target.x - this.x, target.z - this.z);
+      if (lockOn || td <= sk.castRange) {
+        cx = target.x;
+        cz = target.z;
+      }
+    }
+    const clampedCenter = this._clampPos(cx, cz);
+    this.demonXState = {
+      cx: clampedCenter.x,
+      cz: clampedCenter.z,
+      dmgTotal: dmg,
+      weights: sk.hitWeights,
+      rates: sk.hitRates,
+      radius: sk.radius,
+      hitIdx: 0,
+      hitTimes: [0.02, 0.16, 0.30, 0.44],
+      totalDur: sk.totalDuration,
+      baseYaw: this.yaw,
+      hitstop: sk.hitstopFinisher,
+      shake: sk.shake,
+    };
+    return true;
+  }
+
   getActiveAttackInfo() {
     if (this.hitRegistered) return null;
     const weapon = this._activeWeaponKind();
     if (this.state === 'attack1' || this.state === 'attack2' || this.state === 'attack3') {
       const idx = this.state === 'attack1' ? 0 : this.state === 'attack2' ? 1 : 2;
-      if (weapon === 'brawler') {
+      const hasteMul = this.blessingEffects?.attackSpeedMul ?? 1.0;
+      const dmgMul = this.blessingEffects?.dmgMul ?? 1.0;
+      if (weapon === 'brawler' && this.hasDemonMoonStyle) {
+        const step = DEMON_MOON.combo[idx];
+        const windup = step.windup / hasteMul;
+        const active = step.active / hasteMul;
+        if (this.stateTimer >= windup && this.stateTimer <= windup + active) {
+          return {
+            kind: 'demon_brawler',
+            comboIndex: idx,
+            originX: this.x,
+            originZ: this.z,
+            dirAngle: this.yaw,
+            range: step.range,
+            arcDeg: step.arcDeg,
+            damage: Math.round(computeDemonMoonComboDamage(idx, this.stageId) * dmgMul),
+            hitstop: step.hitstop,
+            shake: step.shake,
+          };
+        }
+      } else if (weapon === 'brawler') {
         const b = PLAYER.brawler;
-        if (this.stateTimer >= b.windup && this.stateTimer <= b.windup + b.active) {
+        const windup = b.windup / hasteMul;
+        const active = b.active / hasteMul;
+        if (this.stateTimer >= windup && this.stateTimer <= windup + active) {
           const mul = idx === 2 ? b.finisherMultiplier : 1.0;
           return {
             kind: 'brawler',
@@ -1861,7 +2180,7 @@ export class Player {
             dirAngle: this.yaw,
             range: b.range,
             arcDeg: b.arcDeg,
-            damage: Math.round(this.brawlerDamage * mul),
+            damage: Math.round(this.brawlerDamage * mul * dmgMul),
             hitstop: idx === 2 ? b.hitstop * 1.25 : b.hitstop,
             shake: idx === 2 ? b.shake * 1.6 : b.shake,
           };
@@ -1869,8 +2188,9 @@ export class Player {
       } else {
         const step = PLAYER.combo[idx];
         const sword = this._getSwordSpec();
-        const windup = step.windup / sword.speedMul;
-        const active = step.active / sword.speedMul;
+        const spdMul = sword.speedMul * hasteMul;
+        const windup = step.windup / spdMul;
+        const active = step.active / spdMul;
         if (this.stateTimer >= windup && this.stateTimer <= windup + active) {
           return {
             kind: 'combo',
@@ -1886,7 +2206,7 @@ export class Player {
             dirAngle: this.yaw,
             range: step.range * sword.rangeMul,
             arcDeg: step.arcDeg,
-            damage: computeSwordComboDamage(sword.id, idx, this.swordLevel),
+            damage: Math.round(computeSwordComboDamage(sword.id, idx, this.stageId) * dmgMul),
             critChance: sword.critChance || 0,
             critMultiplier: sword.critMultiplier || 1.0,
             hitstop: step.hitstop,
@@ -1910,7 +2230,8 @@ export class Player {
     return null;
   }
 
-  update(simDt, rawDt, moveInput, bossPos, sound, onDashStart, isSprintRequested = false, pillars = null, lockOn = false) {
+  update(simDt, rawDt, moveInput, bossOrTargets, sound, onDashStart, isSprintRequested = false, pillars = null, lockOn = false) {
+    const bossPos = this._resolveTarget(bossOrTargets);
     if (this.flashTimer > 0) {
       this.flashTimer = Math.max(0, this.flashTimer - rawDt);
       if (this.flashTimer === 0) this._applyFlashVisual(false);
@@ -1928,6 +2249,8 @@ export class Player {
     if (this.skillCooldown > 0) this.skillCooldown = Math.max(0, this.skillCooldown - simDt);
     if (this.fruitCooldownZ > 0) this.fruitCooldownZ = Math.max(0, this.fruitCooldownZ - simDt);
     if (this.fruitCooldownX > 0) this.fruitCooldownX = Math.max(0, this.fruitCooldownX - simDt);
+    if (this.demonCooldownZ > 0) this.demonCooldownZ = Math.max(0, this.demonCooldownZ - simDt);
+    if (this.demonCooldownX > 0) this.demonCooldownX = Math.max(0, this.demonCooldownX - simDt);
     if (this.parryCooldown > 0) this.parryCooldown = Math.max(0, this.parryCooldown - simDt);
     if (this.iFrameTimer > 0) this.iFrameTimer = Math.max(0, this.iFrameTimer - simDt);
     if (this.staminaRegenTimer > 0) {
@@ -1958,6 +2281,7 @@ export class Player {
     const inputDir = this._computeMoveInputDir(moveInput);
     this.isSprinting = false;
 
+    const isDemonSlotActive = this.equippedSlot === 'brawler' && this.hasDemonMoonStyle;
     const tryConsumeBuffer = () => {
       if (!this.bufferedAction) return false;
       if (this.bufferedAction === 'parry' && this.parryCooldown <= 0) {
@@ -1966,11 +2290,21 @@ export class Player {
       if (this.bufferedAction === 'dash' && this.dashCooldown <= 0) {
         return this._startDash(moveInput, bossPos, sound, onDashStart);
       }
-      if (this.bufferedAction === 'fruit_z' && this.fruitCooldownZ <= 0) {
-        return this._startFruitSkill('z', moveInput, bossPos, sound, lockOn);
+      if (this.bufferedAction === 'fruit_z') {
+        if (isDemonSlotActive) {
+          return this.demonCooldownZ <= 0 ? this._startDemonMoonSkill('z', moveInput, bossOrTargets, sound, lockOn) : false;
+        }
+        if (this.fruitCooldownZ <= 0) {
+          return this._startFruitSkill('z', moveInput, bossPos, sound, lockOn);
+        }
       }
-      if (this.bufferedAction === 'fruit_x' && this.fruitCooldownX <= 0) {
-        return this._startFruitSkill('x', moveInput, bossPos, sound, lockOn);
+      if (this.bufferedAction === 'fruit_x') {
+        if (isDemonSlotActive) {
+          return this.demonCooldownX <= 0 ? this._startDemonMoonSkill('x', moveInput, bossOrTargets, sound, lockOn) : false;
+        }
+        if (this.fruitCooldownX <= 0) {
+          return this._startFruitSkill('x', moveInput, bossPos, sound, lockOn);
+        }
       }
       if (this.bufferedAction === 'attack') {
         const nextIdx = this.state.startsWith('attack')
@@ -1988,10 +2322,11 @@ export class Player {
       if (!tryConsumeBuffer()) {
         if (inputDir) {
           this.state = 'run';
-          let speed = PLAYER.moveSpeed;
+          const moveMul = this.blessingEffects?.moveSpeedMul ?? 1.0;
+          let speed = PLAYER.moveSpeed * moveMul;
           if (isSprintRequested && (PLAYER.sprintStaminaCost <= 0 || this.stamina > 1.5)) {
             this.isSprinting = true;
-            speed = PLAYER.sprintSpeed;
+            speed = PLAYER.sprintSpeed * moveMul;
             if (PLAYER.sprintStaminaCost > 0) {
               this.stamina = Math.max(0, this.stamina - PLAYER.sprintStaminaCost * simDt);
               this.staminaRegenTimer = PLAYER.staminaRegenDelay * 0.55;
@@ -2061,6 +2396,126 @@ export class Player {
         this.stateTimer = 0;
         tryConsumeBuffer();
       }
+    } else if (this.state === 'demon_z' && this.demonZState) {
+      const dz = this.demonZState;
+      this.vx = 0;
+      this.vz = 0;
+      if (dz.phase === 'dash') {
+        dz.timer += simDt;
+        const t = Math.min(1, dz.timer / Math.max(0.05, dz.dur));
+        const eased = 1 - Math.pow(1 - t, 1.85);
+        const nx = THREE.MathUtils.lerp(dz.startX, dz.endX, eased);
+        const nz = THREE.MathUtils.lerp(dz.startZ, dz.endZ, eased);
+        this.x = nx;
+        this.z = nz;
+
+        const wantedGhosts = Math.floor(t * PLAYER.skill.afterimageCount);
+        while (this.skillSpawnedGhosts < wantedGhosts) {
+          this._spawnAfterimage(this.skillSpawnedGhosts, this.x, this.z, this.yaw, DEMON_MOON.palette.crimson);
+          this.skillSpawnedGhosts++;
+        }
+
+        // Nếu chạm sát mục tiêu hoặc hết quãng đường lao -> khựng ~0.15s rồi bùng nổ đẩy lùi
+        let hitEnemyNearby = false;
+        const list = Array.isArray(bossOrTargets) ? bossOrTargets : (bossPos ? [bossPos] : []);
+        for (let i = 0; i < list.length; i++) {
+          const e = list[i];
+          if (!e || e.state === 'DEAD' || e.dissolving) continue;
+          const rad = (e.hitRadius || 0.9) + 1.05;
+          if (Math.hypot(e.x - this.x, e.z - this.z) <= rad) {
+            hitEnemyNearby = true;
+            break;
+          }
+        }
+        if (hitEnemyNearby || t >= 1) {
+          dz.phase = 'stick';
+          this.vfx?.spawnFlare(
+            this.x + dz.dirX * 0.75,
+            1.28,
+            this.z + dz.dirZ * 0.75,
+            DEMON_MOON.palette.silver,
+            0.35,
+            1.9,
+            0.15,
+            0,
+          );
+        }
+      } else {
+        dz.stickTimer -= simDt;
+        if (dz.stickTimer <= 0) {
+          this.combat?.triggerDemonMoonZDetonation(
+            {
+              cx: this.x + dz.dirX * 0.9,
+              cz: this.z + dz.dirZ * 0.9,
+              dirX: dz.dirX,
+              dirZ: dz.dirZ,
+              radius: dz.radius,
+              damage: dz.damage,
+              knockback: dz.knockback,
+              hitstop: dz.hitstop,
+              shake: dz.shake,
+            },
+            this,
+            bossOrTargets,
+            pillars,
+          );
+          this.demonZState = null;
+          this.state = inputDir ? 'run' : 'idle';
+          this.stateTimer = 0;
+          tryConsumeBuffer();
+        }
+      }
+    } else if (this.state === 'demon_x' && this.demonXState) {
+      const dx = this.demonXState;
+      this.vx = 0;
+      this.vz = 0;
+      const fourAngles = [0, Math.PI * 0.5, Math.PI, -Math.PI * 0.5];
+      while (dx.hitIdx < 4 && this.stateTimer >= dx.hitTimes[dx.hitIdx]) {
+        const i = dx.hitIdx;
+        const ang = dx.baseYaw + fourAngles[i];
+        const off = 1.95;
+        const px = dx.cx + Math.sin(ang) * off;
+        const pz = dx.cz + Math.cos(ang) * off;
+        const cp = this._clampPos(px, pz);
+        this.x = cp.x;
+        this.z = cp.z;
+        this.yaw = Math.atan2(dx.cx - this.x, dx.cz - this.z);
+        this._spawnAfterimage(
+          i,
+          this.x,
+          this.z,
+          this.yaw,
+          i === 3 ? DEMON_MOON.palette.silver : DEMON_MOON.palette.crimson,
+        );
+        const stepDmg = Math.max(1, Math.round(dx.dmgTotal * dx.weights[i]));
+        this.combat?.triggerDemonMoonXHit(
+          {
+            cx: dx.cx,
+            cz: dx.cz,
+            yaw: this.yaw,
+            radius: dx.radius,
+            damage: stepDmg,
+            soundRate: dx.rates[i],
+            isFinisher: i === 3,
+            hitstop: dx.hitstop,
+            shake: dx.shake,
+          },
+          this,
+          bossOrTargets,
+          pillars,
+        );
+        dx.hitIdx++;
+      }
+      if (this.stateTimer >= dx.totalDur) {
+        const safePos = this._clampPos(dx.cx - Math.sin(dx.baseYaw) * 2.1, dx.cz - Math.cos(dx.baseYaw) * 2.1);
+        this.x = safePos.x;
+        this.z = safePos.z;
+        this.yaw = Math.atan2(dx.cx - this.x, dx.cz - this.z);
+        this.demonXState = null;
+        this.state = inputDir ? 'run' : 'idle';
+        this.stateTimer = 0;
+        tryConsumeBuffer();
+      }
     } else if (this.state === 'fruit_cast') {
       const drag = Math.exp(-10.0 * simDt);
       this.vx *= drag;
@@ -2075,14 +2530,20 @@ export class Player {
     } else if (this.state.startsWith('attack')) {
       const idx = this.state === 'attack1' ? 0 : this.state === 'attack2' ? 1 : 2;
       const isBrawler = this._activeWeaponKind() === 'brawler';
-      const step = isBrawler ? PLAYER.brawler : PLAYER.combo[idx];
+      const isDemon = isBrawler && this.hasDemonMoonStyle;
+      const step = isDemon ? DEMON_MOON.combo[idx] : isBrawler ? PLAYER.brawler : PLAYER.combo[idx];
       const sword = isBrawler ? null : this._getSwordSpec();
-      const spdMul = sword ? sword.speedMul : 1.0;
+      const hasteMul = this.blessingEffects?.attackSpeedMul ?? 1.0;
+      const spdMul = (sword ? sword.speedMul : 1.0) * hasteMul;
       const windup = step.windup / spdMul;
       const active = step.active / spdMul;
       const recovery = step.recovery / spdMul;
 
-      if (!isBrawler && this.stateTimer >= windup) {
+      if (isDemon && this.stateTimer >= windup) {
+        if (!this.slashGroup.visible && this.stateTimer < windup + active) {
+          this._spawnDemonSlashVisual(idx);
+        }
+      } else if (!isBrawler && this.stateTimer >= windup) {
         if (!this.slashGroup.visible && this.stateTimer < windup + active) {
           this._spawnSlashVisual(PLAYER.combo[idx], sword);
         }
@@ -2090,8 +2551,9 @@ export class Player {
           this.hit3SpecialTriggered = true;
           const fx = Math.sin(this.yaw);
           const fz = Math.cos(this.yaw);
+          const dmgMul = this.blessingEffects?.dmgMul ?? 1.0;
           if (sword.hit3Wave) {
-            const waveDmg = Math.round(computeSwordComboDamage(sword.id, 2, this.swordLevel) * 0.72);
+            const waveDmg = Math.round(computeSwordComboDamage(sword.id, 2, this.stageId) * 0.72 * dmgMul);
             this.combat?.spawnFruitProjectile({
               visualKind: 'sword_wave',
               fruitId: 'shusui_wave',
@@ -2119,7 +2581,7 @@ export class Player {
               tx *= ARENA.playerMaxRadius / tr;
               tz *= ARENA.playerMaxRadius / tr;
             }
-            const burstDmg = Math.round(computeSwordComboDamage(sword.id, 2, this.swordLevel) * 0.62);
+            const burstDmg = Math.round(computeSwordComboDamage(sword.id, 2, this.stageId) * 0.62 * dmgMul);
             this.vfx?.spawnEnmaLightning(tx, tz, 4.2);
             sound?.playSwordSpecial?.('enma');
             this.combat?.triggerEnmaBurst(
@@ -2132,25 +2594,49 @@ export class Player {
                 shake: 0.56,
               },
               this,
-              bossPos,
+              bossOrTargets,
               pillars,
             );
           }
         }
       }
+      // Thẻ Chúc Phúc Huyền Thoại: Nguyệt Trảm (đòn đánh thường thứ 3 phóng sóng trăng khuyết tầm ngắn)
+      if (
+        idx === 2 &&
+        this.stateTimer >= windup &&
+        !this.hit3MoonWaveTriggered &&
+        this.blessingEffects?.hasMoonWave
+      ) {
+        this.hit3MoonWaveTriggered = true;
+        const fx = Math.sin(this.yaw);
+        const fz = Math.cos(this.yaw);
+        const waveDmg = Math.round(computeSwordComboDamage(this.equippedSwordId, 2, this.stageId) * 0.85 * (this.blessingEffects?.dmgMul ?? 1.0));
+        this.combat?.spawnMoonWave?.(this.x + fx * 1.1, this.z + fz * 1.1, fx, fz, waveDmg);
+        sound?.playSwordSpecial?.('wave');
+      }
       const drag = Math.exp(-8.5 * simDt);
       this.vx *= drag;
       this.vz *= drag;
 
-      // Animation Cancel ngay từ giai đoạn hồi/vung đòn sang Lướt, Phản đòn hoặc Chiêu Trái Z/X
+      // Animation Cancel ngay từ giai đoạn hồi/vung đòn sang Lướt, Phản đòn hoặc Chiêu Z/X
       if (this.bufferedAction === 'parry' && this.parryCooldown <= 0 && this.stateTimer >= windup * 0.4) {
         this._startParry(bossPos, sound, lockOn);
       } else if (this.bufferedAction === 'dash' && this.dashCooldown <= 0 && this.stateTimer >= windup * 0.45) {
         this._startDash(moveInput, bossPos, sound, onDashStart);
-      } else if (this.bufferedAction === 'fruit_z' && this.fruitCooldownZ <= 0 && this.stateTimer >= windup * 0.45) {
-        this._startFruitSkill('z', moveInput, bossPos, sound, lockOn);
-      } else if (this.bufferedAction === 'fruit_x' && this.fruitCooldownX <= 0 && this.stateTimer >= windup * 0.45) {
-        this._startFruitSkill('x', moveInput, bossPos, sound, lockOn);
+      } else if (
+        this.bufferedAction === 'fruit_z' &&
+        (isDemonSlotActive ? this.demonCooldownZ <= 0 : this.fruitCooldownZ <= 0) &&
+        this.stateTimer >= windup * 0.45
+      ) {
+        if (isDemonSlotActive) this._startDemonMoonSkill('z', moveInput, bossOrTargets, sound, lockOn);
+        else this._startFruitSkill('z', moveInput, bossPos, sound, lockOn);
+      } else if (
+        this.bufferedAction === 'fruit_x' &&
+        (isDemonSlotActive ? this.demonCooldownX <= 0 : this.fruitCooldownX <= 0) &&
+        this.stateTimer >= windup * 0.45
+      ) {
+        if (isDemonSlotActive) this._startDemonMoonSkill('x', moveInput, bossOrTargets, sound, lockOn);
+        else this._startFruitSkill('x', moveInput, bossPos, sound, lockOn);
       } else if (this.stateTimer >= windup + active + recovery * 0.42 && this.bufferedAction) {
         tryConsumeBuffer();
       } else if (this.stateTimer >= windup + active + recovery) {
@@ -2172,20 +2658,25 @@ export class Player {
       this.vz *= drag;
     }
 
-    if (this.state !== 'fruit_dash') {
+    if (this.state !== 'fruit_dash' && this.state !== 'demon_z' && this.state !== 'demon_x') {
       this.x += this.vx * simDt;
       this.z += this.vz * simDt;
     }
 
-    if (bossPos && this.state !== 'fruit_dash' && this.state !== 'dead') {
-      const dx = this.x - bossPos.x;
-      const dz = this.z - bossPos.z;
-      const dist = Math.hypot(dx, dz);
-      const minDist = 2.65;
-      if (dist > 0.001 && dist < minDist) {
-        const push = minDist - dist;
-        this.x += (dx / dist) * push;
-        this.z += (dz / dist) * push;
+    if (this.state !== 'fruit_dash' && this.state !== 'demon_z' && this.state !== 'demon_x' && this.state !== 'dead') {
+      const sepTargets = Array.isArray(bossOrTargets) ? bossOrTargets : (bossPos ? [bossPos] : []);
+      for (let i = 0; i < sepTargets.length; i++) {
+        const enemy = sepTargets[i];
+        if (!enemy || enemy.state === 'DEAD' || enemy.dissolving) continue;
+        const dx = this.x - enemy.x;
+        const dz = this.z - enemy.z;
+        const dist = Math.hypot(dx, dz);
+        const minDist = enemy.isBoss === false ? 1.85 : 2.65;
+        if (dist > 0.001 && dist < minDist) {
+          const push = minDist - dist;
+          this.x += (dx / dist) * push;
+          this.z += (dz / dist) * push;
+        }
       }
     }
 
@@ -2196,13 +2687,10 @@ export class Player {
       this.z = _pillarOut.z;
     }
 
-    // Ràng buộc chặt chẽ trong đấu trường
-    const distFromCenter = Math.hypot(this.x, this.z);
-    if (distFromCenter > ARENA.playerMaxRadius) {
-      const scale = ARENA.playerMaxRadius / distFromCenter;
-      this.x *= scale;
-      this.z *= scale;
-    }
+    // Ràng buộc chặt chẽ trong đấu trường / thánh địa Màn 10 / hầm ngục
+    const clampedPos = this._clampPos(this.x, this.z);
+    this.x = clampedPos.x;
+    this.z = clampedPos.z;
 
     // Cập nhật khiên năng lượng Phản đòn
     if (this.state === 'parry' || this.parrySuccessFlash > 0) {
@@ -2255,6 +2743,20 @@ export class Player {
       const empBoost = this.empowered ? 1.25 : 1.0;
       this.bladeAuraOuterMat.opacity = 0.42 * auraPulse * empBoost;
       this.bladeAuraInnerMat.opacity = 0.54 * auraPulse * empBoost;
+    }
+
+    // Nhịp thở hào quang cổ tay & nắm đấm Quỷ Nguyệt (hiện ở cả đồ họa Thấp và Cao)
+    if (this.hasDemonMoonStyle && this._activeWeaponKind() === 'brawler') {
+      const nowT = performance.now() * 0.0055;
+      const pulse = 0.78 + Math.sin(nowT) * 0.22;
+      for (let i = 0; i < this.demonWristAuras.length; i++) {
+        const da = this.demonWristAuras[i];
+        da.bandMat.opacity = 0.78 + pulse * 0.2;
+        da.auraMat.opacity = 0.62 + pulse * 0.32;
+        da.fistRing.rotation.y += simDt * (i === 0 ? 3.2 : -3.2);
+        const sc = 0.94 + Math.sin(nowT * 1.4 + i) * 0.08;
+        da.fistRing.scale.set(sc, sc, sc);
+      }
     }
 
     // Cập nhật hào quang xanh lam-vàng sau Né Hoàn Hảo
@@ -2325,12 +2827,18 @@ export class Player {
       rightArm.rotation.x = 0.85;
       rightArm.rotation.z = -0.35;
       torso.rotation.set(0.45, 0, 0);
-    } else if (this.state === 'fruit_dash') {
+    } else if (this.state === 'fruit_dash' || this.state === 'demon_z') {
       leftLeg.rotation.x = -0.65;
       rightLeg.rotation.x = 0.7;
       leftArm.rotation.x = 0.8;
       rightArm.rotation.set(-1.3, 0.1, -1.2);
       torso.rotation.set(0.55, 0.6, 0);
+    } else if (this.state === 'demon_x') {
+      leftLeg.rotation.x = 0.38;
+      rightLeg.rotation.x = -0.42;
+      torso.rotation.set(0.34, Math.sin(performance.now() * 0.035) * 0.45, 0);
+      rightArm.rotation.set(-1.65, 0.2, -0.2);
+      leftArm.rotation.set(-1.45, -0.2, 0.2);
     } else if (this.state === 'fruit_cast') {
       leftLeg.rotation.x = 0.25;
       rightLeg.rotation.x = -0.25;
@@ -2340,7 +2848,8 @@ export class Player {
     } else if (this.state.startsWith('attack')) {
       const idx = this.state === 'attack1' ? 0 : this.state === 'attack2' ? 1 : 2;
       const isBrawler = this._activeWeaponKind() === 'brawler';
-      const step = isBrawler ? PLAYER.brawler : PLAYER.combo[idx];
+      const isDemon = isBrawler && this.hasDemonMoonStyle;
+      const step = isDemon ? DEMON_MOON.combo[idx] : isBrawler ? PLAYER.brawler : PLAYER.combo[idx];
       const spdMul = isBrawler ? 1.0 : this._getSwordSpec().speedMul;
       const windup = step.windup / spdMul;
       const active = step.active / spdMul;
@@ -2432,7 +2941,8 @@ export class Player {
     }
   }
 
-  updateCamera(camera, rawDt, bossPos, pillars, shakeOffset, shakeRoll, isTitle, lockOn = false) {
+  updateCamera(camera, rawDt, bossOrTargets, pillars, shakeOffset, shakeRoll, isTitle, lockOn = false) {
+    const bossPos = this._resolveTarget(bossOrTargets);
     if (isTitle) {
       const t = performance.now() * 0.00014;
       const orbitAngle = Math.sin(t) * 0.42 + 0.38;
@@ -2448,7 +2958,7 @@ export class Player {
     }
 
     const isPortrait = camera.aspect < 0.85;
-    if (lockOn && bossPos && bossPos.state !== 'DEAD' && !bossPos.dissolving) {
+    if (lockOn && bossPos) {
       const dx = bossPos.x - this.x;
       const dz = bossPos.z - this.z;
       if (Math.hypot(dx, dz) > 0.25) {
@@ -2474,21 +2984,23 @@ export class Player {
     const pivotY = CAMERA.heightOffset;
     const pivotZ = this.z + rz * effectiveShoulder;
 
-    const isDashing = this.state === 'fruit_dash' || this.state === 'dash';
+    const isDashing = this.state === 'fruit_dash' || this.state === 'dash' || this.state === 'demon_z';
     const portraitBoost = isPortrait ? 1.85 : 0;
     const dist = CAMERA.distance + portraitBoost + (isDashing ? 0.65 : this.isSprinting ? 0.35 : 0);
     const cp = Math.cos(this.camPitch);
     const sp = Math.sin(this.camPitch);
 
-    const isTallBossLock = Boolean(lockOn && bossPos && bossPos.state !== 'DEAD' && !bossPos.dissolving && (bossPos.chestHeight || 3.35) > 3.6);
+    const isTallBossLock = Boolean(lockOn && bossPos && (bossPos.chestHeight || 3.35) > 3.6);
     const bossLift = isTallBossLock ? Math.min(0.85, ((bossPos.chestHeight || 3.35) - 3.35) * 0.35) : 0;
 
     let desiredX = pivotX + Math.sin(this.camYaw) * cp * dist;
     let desiredY = pivotY + sp * dist + bossLift;
     let desiredZ = pivotZ + Math.cos(this.camYaw) * cp * dist;
 
-    // Tự kéo gần và nâng nhẹ khi sát cột đá hoặc mép đấu trường
-    const pullT = cameraPullInFraction(this.x, this.z, desiredX, desiredZ, pillars, ARENA.radius - 0.45, 0.55);
+    // Tự kéo gần và nâng nhẹ khi sát cột đá hoặc mép đấu trường / tường hành lang
+    const pullT = this.boundsCameraPullFn
+      ? this.boundsCameraPullFn(this.x, this.z, desiredX, desiredZ, pillars)
+      : cameraPullInFraction(this.x, this.z, desiredX, desiredZ, pillars, ARENA.radius - 0.45, 0.55);
     if (pullT < 0.999) {
       desiredX = THREE.MathUtils.lerp(pivotX, desiredX, pullT);
       desiredZ = THREE.MathUtils.lerp(pivotZ, desiredZ, pullT);
@@ -2499,7 +3011,7 @@ export class Player {
     }
     _camTargetPos.set(desiredX, desiredY, desiredZ);
 
-    if (lockOn && bossPos && bossPos.state !== 'DEAD' && !bossPos.dissolving) {
+    if (lockOn && bossPos) {
       _camLookTarget.set(
         bossPos.x,
         Math.max(1.1, Math.min(3.55, (bossPos.chestHeight || 2.2) * 0.72)),

@@ -1,6 +1,19 @@
 import * as THREE from 'three';
-import { ARENA, BOSS, ENCOUNTER_FX, JUICE, MINIONS, PLAYER, STAGES, getBossEvolutionSpec, getBossRewardCoins } from './config.js';
-import { normalizeAngle, pointInSector, pointInOrientedBox, resolveCircleObstacles } from './combat.js';
+import {
+  ARENA,
+  BOSS,
+  DEMON_MOON,
+  DUNGEON,
+  ENCOUNTER_FX,
+  JUICE,
+  MINIONS,
+  PLAYER,
+  STAGES,
+  computeScaledBossStats,
+  getBossEvolutionSpec,
+  getBossRewardCoins,
+} from './config.js';
+import { normalizeAngle, pointInSector, pointInOrientedBox, pointOnExpandingRing, resolveCircleObstacles } from './combat.js';
 
 const _pillarOut = { x: 0, z: 0, hitIndex: -1 };
 
@@ -1621,6 +1634,13 @@ export class Boss {
     }
   }
 
+  _capDmg(raw) {
+    if (this.isBoss && Number.isFinite(this.bossDmgCap) && this.bossDmgCap > 0) {
+      return Math.min(raw, this.bossDmgCap);
+    }
+    return raw;
+  }
+
   getCurrentAttackSpec() {
     const dmgMul = this.stageCfg?.dmgMul ?? 1.0;
     if (this.entityType === 'melee') {
@@ -1655,15 +1675,15 @@ export class Boss {
     if (!base) return null;
     return {
       ...base,
-      damage: base.damage !== undefined ? Math.max(1, Math.round(base.damage * dmgMul)) : undefined,
-      slamDamage: base.slamDamage !== undefined ? Math.max(1, Math.round(base.slamDamage * dmgMul)) : undefined,
-      waveDamage: base.waveDamage !== undefined ? Math.max(1, Math.round(base.waveDamage * dmgMul)) : undefined,
+      damage: base.damage !== undefined ? Math.max(1, this._capDmg(Math.round(base.damage * dmgMul))) : undefined,
+      slamDamage: base.slamDamage !== undefined ? Math.max(1, this._capDmg(Math.round(base.slamDamage * dmgMul))) : undefined,
+      waveDamage: base.waveDamage !== undefined ? Math.max(1, this._capDmg(Math.round(base.waveDamage * dmgMul))) : undefined,
     };
   }
 
   getWaveDamage() {
     const dmgMul = this.stageCfg?.dmgMul ?? 1.0;
-    return Math.max(1, Math.round(BOSS.attacks.slam.waveDamage * dmgMul));
+    return Math.max(1, this._capDmg(Math.round(BOSS.attacks.slam.waveDamage * dmgMul)));
   }
 
   _getTelegraphDuration() {
@@ -1684,12 +1704,14 @@ export class Boss {
     return (this.phase === 2 ? BOSS.recoverDuration.p2 : BOSS.recoverDuration.p1) * Math.max(0.85, tMul);
   }
 
-  spawnWave(stageIndex, waveIndex, x, z, yaw) {
+  spawnWave(stageIndex, waveIndex, x, z, yaw, scalingCtx = null) {
     this.stageIndex = Math.max(0, Math.min(STAGES.length - 1, stageIndex));
     this.stageCfg = STAGES[this.stageIndex];
     this.waveIndex = waveIndex;
     this.entityType = this.stageCfg.waves[waveIndex] || 'boss';
     this.isBoss = this.entityType === 'boss';
+    this.bossDmgCap = null;
+    this.scalingInfo = null;
 
     if (this.entityType === 'melee') {
       const m = MINIONS.melee;
@@ -1718,7 +1740,11 @@ export class Boss {
     } else {
       this._applyEvolutionVisuals(this.stageIndex);
       this.name = this.stageCfg.bossName;
-      this.maxHp = this.stageCfg.bossMaxHp;
+      // Chỉ tính tự co giãn Boss mềm ĐÚNG 1 LẦN lúc Boss vừa xuất hiện
+      const scaled = computeScaledBossStats(this.stageIndex + 1, scalingCtx);
+      this.scalingInfo = scaled;
+      this.maxHp = scaled.bossHP;
+      this.bossDmgCap = scaled.maxHeavyDamage;
       this.hitRadius = BOSS.hitRadius * this.bossEvoScale;
       this.chestHeight = BOSS.chestHeight * this.bossEvoScale;
       this.rewardCoins = getBossRewardCoins(this.stageIndex);
@@ -2086,7 +2112,7 @@ export class Boss {
         if (Math.hypot(px - s.x, pz - s.z) <= 1.08 + playerRadius + pad) {
           return {
             tag: 'spikes',
-            damage: Math.max(1, Math.round(spSpec.damage * dmgMul)),
+            damage: Math.max(1, this._capDmg(Math.round(spSpec.damage * dmgMul))),
             shake: spSpec.shake * 0.72,
           };
         }
@@ -2101,7 +2127,7 @@ export class Boss {
       if (Math.hypot(px - m.x, pz - m.z) <= mtSpec.meteorRadius + playerRadius + pad) {
         return {
           tag: `meteor_${i}`,
-          damage: Math.max(1, Math.round(mtSpec.damage * dmgMul)),
+          damage: Math.max(1, this._capDmg(Math.round(mtSpec.damage * dmgMul))),
           shake: mtSpec.shake,
         };
       }
@@ -2877,6 +2903,1358 @@ export class Boss {
       leftLeg.rotation.x = 0;
       rightLeg.rotation.x = 0;
       head.rotation.set(0, 0, 0);
+    }
+  }
+}
+
+// ===== Kẻ địch & Boss trong Hầm Ngục 3 Tầng (Quỷ Khuyển, Tam Đầu Khuyển, Võ Sư Quỷ Nguyệt) =====
+
+class DungeonBaseEnemy {
+  constructor(scene, cfg) {
+    this.scene = scene;
+    this.name = cfg.name;
+    this.isBoss = Boolean(cfg.isBoss);
+    this.maxHp = cfg.maxHp;
+    this.hp = cfg.maxHp;
+    this.hitRadius = cfg.hitRadius;
+    this.chestHeight = cfg.chestHeight;
+    this.rewardCoins = cfg.rewardCoins || 1;
+    this.arenaRadius = cfg.arenaRadius || DUNGEON.floor2.arenaRadius;
+    this.nonLethalOnZeroHp = Boolean(cfg.nonLethalOnZeroHp);
+
+    this.x = cfg.x || 0;
+    this.z = cfg.z || -8;
+    this.yaw = cfg.yaw || 0;
+    this.state = 'IDLE';
+    this.stateTimer = 0;
+    this.dissolving = false;
+    this.dissolveTimer = 0;
+    this.attackHitApplied = false;
+    this.currentAttack = null;
+    this.phase = 1;
+    this.waveActive = false;
+
+    this.stunTimer = 0;
+    this.slowTimer = 0;
+    this.slowFactor = 0;
+    this.burnTicksRemaining = 0;
+    this.burnTickDamage = 0;
+    this.burnInterval = 1.0;
+    this.burnTimer = 0;
+    this.flashTimer = 0;
+    this.microShakeTimer = 0;
+    this.microShakeAmp = 0;
+    this.stepPhase = 0;
+
+    this.useStandard = true;
+    this.materialEntries = [];
+    this.ownedDisposables = [];
+
+    this.group = new THREE.Group();
+    this.bodyGroup = new THREE.Group();
+    this.group.add(this.bodyGroup);
+    this.group.position.set(this.x, 0, this.z);
+    this.group.rotation.y = this.yaw;
+    this.scene.add(this.group);
+
+    this.telegraphRoot = new THREE.Group();
+    this.telegraphRoot.visible = false;
+    this.scene.add(this.telegraphRoot);
+
+    this.hazardRoot = new THREE.Group();
+    this.hazardRoot.visible = false;
+    this.scene.add(this.hazardRoot);
+
+    this.telegraphOrigin = { x: this.x, z: this.z };
+    this.telegraphYaw = this.yaw;
+  }
+
+  _regMat(stdOpts, lambertOpts) {
+    const entry = createMatPair(stdOpts, lambertOpts);
+    this.materialEntries.push(entry);
+    this.ownedDisposables.push(entry.std, entry.low);
+    return entry;
+  }
+
+  _trackGeo(geo) {
+    this.ownedDisposables.push(geo);
+    return geo;
+  }
+
+  _addMesh(parent, geo, matEntry, castShadow = true, receiveShadow = true) {
+    this._trackGeo(geo);
+    const mesh = new THREE.Mesh(geo, this.useStandard ? matEntry.std : matEntry.low);
+    mesh.castShadow = castShadow;
+    mesh.receiveShadow = receiveShadow;
+    mesh.userData.matEntry = matEntry;
+    parent.add(mesh);
+    return mesh;
+  }
+
+  setGraphicsQuality(preset) {
+    this.useStandard = Boolean(preset.useStandardMaterial);
+    this.group.traverse((obj) => {
+      if (obj.isMesh && obj.userData.matEntry) {
+        obj.material = this.useStandard ? obj.userData.matEntry.std : obj.userData.matEntry.low;
+        obj.castShadow = Boolean(preset.shadowsEnabled);
+      }
+    });
+  }
+
+  isStunned() {
+    return this.state === 'STUNNED';
+  }
+
+  enterStun(duration = 1.4) {
+    if (this.state === 'DEAD' || this.state === 'KNEELING' || this.dissolving) return;
+    this.state = 'STUNNED';
+    this.stateTimer = 0;
+    this.stunTimer = duration;
+    this.telegraphRoot.visible = false;
+    this.hazardRoot.visible = false;
+  }
+
+  applySlow(factor = 0.35, duration = 3.0) {
+    if (this.state === 'DEAD' || this.state === 'KNEELING') return;
+    this.slowFactor = Math.max(this.slowFactor, factor);
+    this.slowTimer = Math.max(this.slowTimer, duration);
+  }
+
+  applyBurn(ticks = 3, tickDmg = 10, duration = 3.0) {
+    if (this.state === 'DEAD' || this.state === 'KNEELING') return;
+    this.burnTicksRemaining = Math.max(this.burnTicksRemaining, ticks);
+    this.burnTickDamage = Math.max(this.burnTickDamage, tickDmg);
+    this.burnInterval = duration / Math.max(1, ticks);
+    this.burnTimer = this.burnInterval * 0.5;
+  }
+
+  applyKnockback(dx, dz, distance, pillars = null) {
+    if (this.state === 'DEAD' || this.state === 'KNEELING') return;
+    const len = Math.hypot(dx, dz);
+    if (len < 1e-4) return;
+    const kDist = this.isBoss ? distance * 0.42 : distance * 0.85;
+    this.x += (dx / len) * kDist;
+    this.z += (dz / len) * kDist;
+    if (pillars) {
+      resolveCircleObstacles(this.x, this.z, this.hitRadius, pillars, _pillarOut);
+      this.x = _pillarOut.x;
+      this.z = _pillarOut.z;
+    }
+    const maxR = this.arenaRadius - 0.8;
+    const r = Math.hypot(this.x, this.z);
+    if (r > maxR && r > 1e-5) {
+      this.x *= maxR / r;
+      this.z *= maxR / r;
+    }
+    this.group.position.x = this.x;
+    this.group.position.z = this.z;
+  }
+
+  triggerMicroShake(duration = 0.05, amp = 0.08) {
+    this.microShakeTimer = Math.max(this.microShakeTimer, duration);
+    this.microShakeAmp = Math.max(this.microShakeAmp, amp);
+  }
+
+  updateVisualShake(rawDt) {
+    if (this.microShakeTimer > 0) {
+      this.microShakeTimer = Math.max(0, this.microShakeTimer - rawDt);
+      const s = this.microShakeAmp * (this.microShakeTimer > 0 ? 1 : 0);
+      this.bodyGroup.position.x = (Math.random() * 2 - 1) * s;
+      this.bodyGroup.position.z = (Math.random() * 2 - 1) * s;
+    } else {
+      this.bodyGroup.position.x = 0;
+      this.bodyGroup.position.z = 0;
+    }
+  }
+
+  _applyFlashVisual(isFlashing) {
+    for (let i = 0; i < this.materialEntries.length; i++) {
+      const e = this.materialEntries[i];
+      if (isFlashing) {
+        e.std.emissive.setHex(0xffffff);
+        e.std.emissiveIntensity = 1.6;
+        e.low.emissive.setHex(0xffffff);
+        e.low.emissiveIntensity = 1.1;
+      } else {
+        e.std.emissive.copy(e.baseEmissive);
+        e.std.emissiveIntensity = e.baseEmissiveIntensity;
+        e.low.emissive.copy(e.baseEmissive);
+        e.low.emissiveIntensity = e.baseEmissiveIntensity;
+      }
+    }
+  }
+
+  takeDamage(amount) {
+    if (this.state === 'DEAD' || this.state === 'KNEELING' || this.dissolving) return false;
+    this.hp = Math.max(0, this.hp - amount);
+    this.flashTimer = 0.1;
+    this._applyFlashVisual(true);
+    if (this.hp <= 0) {
+      this.telegraphRoot.visible = false;
+      this.hazardRoot.visible = false;
+      if (this.nonLethalOnZeroHp) {
+        this.state = 'KNEELING';
+        this.stateTimer = 0;
+        this.onEnterKneeling?.();
+      } else {
+        this.state = 'DEAD';
+        this.stateTimer = 0;
+      }
+    }
+    return true;
+  }
+
+  startDissolve(particles, sound) {
+    this.dissolving = true;
+    this.dissolveTimer = 0;
+    this.telegraphRoot.visible = false;
+    this.hazardRoot.visible = false;
+    particles?.spawnDust(this.x, this.z, 18);
+    particles?.spawnSparks(this.x, this.chestHeight, this.z, 16, DEMON_MOON.palette.crimson);
+    sound?.playPortal?.(this.isBoss);
+  }
+
+  updateDissolve(rawDt) {
+    if (!this.dissolving) return true;
+    this.dissolveTimer += rawDt;
+    const t = Math.min(1, this.dissolveTimer / ENCOUNTER_FX.dissolveDuration);
+    const sc = Math.max(0.02, 1 - t * 0.92);
+    this.group.scale.set(sc, sc, sc);
+    this.group.position.y = t * 0.7;
+    if (t >= 1) {
+      this.group.visible = false;
+      return true;
+    }
+    return false;
+  }
+
+  _tickCommon(simDt, rawDt, spawnDamageNumber) {
+    if (this.flashTimer > 0) {
+      this.flashTimer = Math.max(0, this.flashTimer - rawDt);
+      if (this.flashTimer === 0) this._applyFlashVisual(false);
+    }
+    if (this.slowTimer > 0) {
+      this.slowTimer = Math.max(0, this.slowTimer - simDt);
+      if (this.slowTimer === 0) this.slowFactor = 0;
+    }
+    if (this.burnTicksRemaining > 0 && this.state !== 'DEAD' && this.state !== 'KNEELING') {
+      this.burnTimer -= simDt;
+      if (this.burnTimer <= 0) {
+        this.burnTimer = this.burnInterval;
+        this.burnTicksRemaining--;
+        this.takeDamage(this.burnTickDamage);
+        spawnDamageNumber?.(this.x, this.chestHeight + 0.5, this.z, this.burnTickDamage, 'burn');
+      }
+    }
+  }
+
+  getCurrentAttackSpec() {
+    return { damage: 22, shake: 0.28 };
+  }
+
+  isPlayerInDangerWindow() {
+    return this.state === 'ATTACK' || (this.state === 'TELEGRAPH' && this.stateTimer >= 0.28);
+  }
+
+  checkActiveAttackHit() {
+    return null;
+  }
+
+  checkHazardDanger() {
+    return null;
+  }
+
+  consumeHazardHit() {}
+
+  dispose() {
+    this.scene.remove(this.group);
+    this.scene.remove(this.telegraphRoot);
+    this.scene.remove(this.hazardRoot);
+    for (let i = 0; i < this.ownedDisposables.length; i++) {
+      this.ownedDisposables[i]?.dispose?.();
+    }
+    this.ownedDisposables.length = 0;
+  }
+}
+
+export class DungeonHoundEnemy extends DungeonBaseEnemy {
+  constructor(scene, x, z, yaw = 0) {
+    const spec = DUNGEON.floor2.hound;
+    super(scene, {
+      name: spec.name,
+      isBoss: false,
+      maxHp: spec.maxHp,
+      hitRadius: spec.hitRadius,
+      chestHeight: spec.chestHeight,
+      rewardCoins: spec.rewardCoins,
+      arenaRadius: DUNGEON.floor2.arenaRadius,
+      x,
+      z,
+      yaw,
+    });
+    this.spec = spec;
+    this.lungeStart = { x, z };
+    this.lungeEnd = { x, z };
+    this.legs = [];
+    this._buildBody();
+    this._buildTelegraph();
+  }
+
+  _buildBody() {
+    const furMat = this._regMat(
+      { color: 0x160c14, roughness: 0.72, metalness: 0.18 },
+      { color: 0x1e111b },
+    );
+    const crimsonMat = this._regMat(
+      { color: 0x9f1224, emissive: 0xd91426, emissiveIntensity: 0.9, roughness: 0.45 },
+      { color: 0xb91c1c, emissive: 0x7f1d1d, emissiveIntensity: 0.5 },
+    );
+    const eyeMat = this._regMat(
+      { color: 0xff4455, emissive: 0xff1e38, emissiveIntensity: 2.3, toneMapped: false },
+      { color: 0xff3344, emissive: 0xff1e38, emissiveIntensity: 1.5 },
+    );
+
+    const torso = this._addMesh(this.bodyGroup, new THREE.CylinderGeometry(0.38, 0.34, 1.35, 8), furMat);
+    torso.rotation.x = Math.PI / 2;
+    torso.position.set(0, 0.78, 0);
+
+    const chest = this._addMesh(this.bodyGroup, new THREE.DodecahedronGeometry(0.45, 0), furMat);
+    chest.position.set(0, 0.84, 0.42);
+
+    const head = this._addMesh(this.bodyGroup, new THREE.ConeGeometry(0.3, 0.65, 6), furMat);
+    head.rotation.x = Math.PI / 2 + 0.12;
+    head.position.set(0, 0.96, 0.92);
+
+    for (const s of [-1, 1]) {
+      const ear = this._addMesh(this.bodyGroup, new THREE.ConeGeometry(0.08, 0.28, 4), crimsonMat);
+      ear.position.set(s * 0.18, 1.2, 0.72);
+      ear.rotation.z = -s * 0.25;
+
+      const eye = this._addMesh(this.bodyGroup, new THREE.SphereGeometry(0.055, 6, 5), eyeMat, false, false);
+      eye.position.set(s * 0.13, 1.02, 1.02);
+    }
+
+    for (let i = 0; i < 3; i++) {
+      const sp = this._addMesh(this.bodyGroup, new THREE.ConeGeometry(0.08, 0.32, 4), crimsonMat);
+      sp.position.set(0, 1.18 - i * 0.04, 0.28 - i * 0.38);
+      sp.rotation.x = -0.35;
+    }
+
+    const tail = this._addMesh(this.bodyGroup, new THREE.ConeGeometry(0.09, 0.65, 5), crimsonMat);
+    tail.position.set(0, 0.9, -0.78);
+    tail.rotation.x = -0.95;
+    this.tail = tail;
+
+    const legGeo = new THREE.CylinderGeometry(0.09, 0.065, 0.68, 6);
+    const legCoords = [
+      [-0.25, 0.36, 0.42],
+      [0.25, 0.36, 0.42],
+      [-0.24, 0.36, -0.42],
+      [0.24, 0.36, -0.42],
+    ];
+    for (const [lx, ly, lz] of legCoords) {
+      const leg = this._addMesh(this.bodyGroup, legGeo, furMat);
+      leg.position.set(lx, ly, lz);
+      this.legs.push(leg);
+    }
+  }
+
+  _buildTelegraph() {
+    const tex = createTelegraphTexture('lane');
+    this.ownedDisposables.push(tex);
+    const laneGeo = this._trackGeo(new THREE.PlaneGeometry(1.75, 5.2));
+    laneGeo.rotateX(-Math.PI / 2);
+    laneGeo.translate(0, 0.05, 2.6);
+    const laneMat = new THREE.MeshBasicMaterial({
+      map: tex,
+      color: 0xff3b3b,
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    this.ownedDisposables.push(laneMat);
+    const laneMesh = new THREE.Mesh(laneGeo, laneMat);
+    this.telegraphRoot.add(laneMesh);
+    this.laneMat = laneMat;
+  }
+
+  getCurrentAttackSpec() {
+    return { damage: this.spec.damage, shake: 0.28 };
+  }
+
+  checkActiveAttackHit(px, pz, pad) {
+    if (this.state !== 'ATTACK' || this.stateTimer < 0.04 || this.stateTimer > 0.24) return null;
+    const hit = pointInOrientedBox(px, pz, this.x - Math.sin(this.telegraphYaw) * 0.5, this.z - Math.cos(this.telegraphYaw) * 0.5, this.telegraphYaw, 2.1, 1.75, pad);
+    return hit ? { damage: this.spec.damage } : null;
+  }
+
+  update(simDt, rawDt, playerPos, sound, particles, onImpactShake, pillars, spawnDamageNumber) {
+    this._tickCommon(simDt, rawDt, spawnDamageNumber);
+    if (this.state === 'DEAD' || this.dissolving) return;
+
+    this.stateTimer += simDt;
+    const dx = playerPos.x - this.x;
+    const dz = playerPos.z - this.z;
+    const dist = Math.hypot(dx, dz);
+    const angToPlayer = Math.atan2(dx, dz);
+    const spdMul = 1 - this.slowFactor * 0.55;
+
+    if (this.state === 'STUNNED') {
+      this.stunTimer -= simDt;
+      if (this.stunTimer <= 0) {
+        this.state = 'IDLE';
+        this.stateTimer = 0;
+      }
+    } else if (this.state === 'IDLE' || this.state === 'APPROACH') {
+      this.yaw = dampAngle(this.yaw, angToPlayer, 7.5, simDt);
+      if (dist <= this.spec.engageRange) {
+        this.state = 'TELEGRAPH';
+        this.stateTimer = 0;
+        this.attackHitApplied = false;
+        this.telegraphYaw = angToPlayer;
+        this.telegraphOrigin.x = this.x;
+        this.telegraphOrigin.z = this.z;
+        this.telegraphRoot.position.set(this.x, 0, this.z);
+        this.telegraphRoot.rotation.y = this.telegraphYaw;
+        this.telegraphRoot.visible = true;
+      } else {
+        this.state = 'APPROACH';
+        const spd = this.spec.moveSpeed * spdMul;
+        this.x += Math.sin(this.yaw) * spd * simDt;
+        this.z += Math.cos(this.yaw) * spd * simDt;
+        this.stepPhase += spd * simDt * 2.2;
+      }
+    } else if (this.state === 'TELEGRAPH') {
+      const p = Math.min(1, this.stateTimer / this.spec.telegraphDuration);
+      this.laneMat.opacity = 0.45 + p * 0.45;
+      if (this.stateTimer >= this.spec.telegraphDuration) {
+        this.telegraphRoot.visible = false;
+        this.state = 'ATTACK';
+        this.stateTimer = 0;
+        this.yaw = this.telegraphYaw;
+        this.lungeStart.x = this.x;
+        this.lungeStart.z = this.z;
+        this.lungeEnd.x = this.x + Math.sin(this.telegraphYaw) * this.spec.lungeRange;
+        this.lungeEnd.z = this.z + Math.cos(this.telegraphYaw) * this.spec.lungeRange;
+        sound?.playBossCharge?.();
+      }
+    } else if (this.state === 'ATTACK') {
+      const p = Math.min(1, this.stateTimer / this.spec.lungeDuration);
+      const eased = 1 - Math.pow(1 - p, 2);
+      this.x = THREE.MathUtils.lerp(this.lungeStart.x, this.lungeEnd.x, eased);
+      this.z = THREE.MathUtils.lerp(this.lungeStart.z, this.lungeEnd.z, eased);
+      if (this.stateTimer >= this.spec.lungeDuration) {
+        this.state = 'RECOVER';
+        this.stateTimer = 0;
+      }
+    } else if (this.state === 'RECOVER') {
+      if (this.stateTimer >= this.spec.recoverDuration) {
+        this.state = 'IDLE';
+        this.stateTimer = 0;
+      }
+    }
+
+    const r = Math.hypot(this.x, this.z);
+    if (r > this.arenaRadius - 0.8) {
+      const s = (this.arenaRadius - 0.8) / r;
+      this.x *= s;
+      this.z *= s;
+    }
+
+    // Hoạt ảnh chân chạy / vồ
+    const swing = this.state === 'APPROACH' ? Math.sin(this.stepPhase) * 0.65 : this.state === 'ATTACK' ? 0.55 : 0;
+    this.legs[0].rotation.x = swing;
+    this.legs[1].rotation.x = -swing;
+    this.legs[2].rotation.x = -swing * 0.85;
+    this.legs[3].rotation.x = swing * 0.85;
+    this.tail.rotation.z = Math.sin(performance.now() * 0.01) * 0.25;
+    this.bodyGroup.position.y = this.state === 'TELEGRAPH' ? -0.14 : 0;
+
+    this.group.position.set(this.x, 0, this.z);
+    this.group.rotation.y = this.yaw;
+  }
+}
+
+export class ThreeHeadedHoundBoss extends DungeonBaseEnemy {
+  constructor(scene, x = 0, z = -10.5) {
+    const spec = DUNGEON.floor2.boss;
+    super(scene, {
+      name: spec.name,
+      isBoss: true,
+      maxHp: spec.maxHp,
+      hitRadius: spec.hitRadius,
+      chestHeight: spec.chestHeight,
+      rewardCoins: spec.rewardCoins,
+      arenaRadius: DUNGEON.floor2.arenaRadius,
+      x,
+      z,
+      yaw: 0,
+    });
+    this.spec = spec;
+    this.attackIndexCycle = 0;
+    this.chargeStart = { x, z };
+    this.chargeEnd = { x, z };
+    this.fanWaves = [];
+    this.roarHitApplied = false;
+    this.roarRadius = 0;
+    this.roarActive = false;
+    this.legs = [];
+    this.heads = [];
+    this._buildBody();
+    this._buildTelegraphsAndHazards();
+  }
+
+  _buildBody() {
+    const bodyMat = this._regMat(
+      { color: 0x160b14, roughness: 0.62, metalness: 0.28 },
+      { color: 0x22121f },
+    );
+    const maneMat = this._regMat(
+      { color: 0x7f1122, emissive: 0xb91c1c, emissiveIntensity: 0.72, roughness: 0.5 },
+      { color: 0x991b1b, emissive: 0x7f1d1d, emissiveIntensity: 0.45 },
+    );
+    const eyeMat = this._regMat(
+      { color: 0xff3b52, emissive: 0xff112e, emissiveIntensity: 2.4, toneMapped: false },
+      { color: 0xff3b52, emissive: 0xff112e, emissiveIntensity: 1.5 },
+    );
+    const fangMat = this._regMat(
+      { color: 0xe8f0ff, emissive: 0x94a3b8, emissiveIntensity: 0.4 },
+      { color: 0xe2e8f0 },
+    );
+
+    const torso = this._addMesh(this.bodyGroup, new THREE.CylinderGeometry(0.82, 0.74, 2.55, 10), bodyMat);
+    torso.rotation.x = Math.PI / 2;
+    torso.position.set(0, 1.38, 0);
+
+    const chest = this._addMesh(this.bodyGroup, new THREE.DodecahedronGeometry(0.98, 0), bodyMat);
+    chest.position.set(0, 1.48, 0.78);
+
+    // Bờm gai đỏ thẫm trên lưng
+    for (let i = 0; i < 5; i++) {
+      const sp = this._addMesh(this.bodyGroup, new THREE.ConeGeometry(0.18, 0.68, 5), maneMat);
+      sp.position.set(0, 2.22 - i * 0.08, 0.68 - i * 0.46);
+      sp.rotation.x = -0.35;
+    }
+
+    // 3 Đầu Quỷ Khuyển riêng biệt (trái, giữa, phải) với 3 cặp mắt đỏ rực
+    const headConfigs = [
+      { ox: 0, oy: 1.88, oz: 1.65, yaw: 0, scale: 1.08 },
+      { ox: -0.78, oy: 1.72, oz: 1.48, yaw: -0.38, scale: 0.94 },
+      { ox: 0.78, oy: 1.72, oz: 1.48, yaw: 0.38, scale: 0.94 },
+    ];
+    for (const hc of headConfigs) {
+      const hGrp = new THREE.Group();
+      hGrp.position.set(hc.ox, hc.oy, hc.oz);
+      hGrp.rotation.y = hc.yaw;
+      hGrp.scale.setScalar(hc.scale);
+
+      const skull = this._addMesh(hGrp, new THREE.DodecahedronGeometry(0.42, 0), bodyMat);
+      const snout = this._addMesh(hGrp, new THREE.ConeGeometry(0.26, 0.62, 6), bodyMat);
+      snout.rotation.x = Math.PI / 2 + 0.08;
+      snout.position.set(0, -0.05, 0.36);
+
+      for (const s of [-1, 1]) {
+        const horn = this._addMesh(hGrp, new THREE.ConeGeometry(0.085, 0.44, 5), maneMat);
+        horn.position.set(s * 0.22, 0.34, -0.06);
+        horn.rotation.set(-0.4, 0, -s * 0.28);
+
+        const eye = this._addMesh(hGrp, new THREE.SphereGeometry(0.072, 6, 5), eyeMat, false, false);
+        eye.position.set(s * 0.16, 0.12, 0.36);
+
+        const fang = this._addMesh(hGrp, new THREE.ConeGeometry(0.04, 0.18, 4), fangMat);
+        fang.position.set(s * 0.12, -0.2, 0.5);
+        fang.rotation.x = Math.PI;
+      }
+      this.bodyGroup.add(hGrp);
+      this.heads.push(hGrp);
+    }
+
+    const tail = this._addMesh(this.bodyGroup, new THREE.ConeGeometry(0.18, 1.35, 6), maneMat);
+    tail.position.set(0, 1.55, -1.55);
+    tail.rotation.x = -0.92;
+    this.tail = tail;
+
+    const legGeo = new THREE.CylinderGeometry(0.18, 0.13, 1.15, 7);
+    const legPos = [
+      [-0.56, 0.6, 0.78],
+      [0.56, 0.6, 0.78],
+      [-0.52, 0.6, -0.78],
+      [0.52, 0.6, -0.78],
+    ];
+    for (const [lx, ly, lz] of legPos) {
+      const l = this._addMesh(this.bodyGroup, legGeo, bodyMat);
+      l.position.set(lx, ly, lz);
+      this.legs.push(l);
+    }
+  }
+
+  _buildTelegraphsAndHazards() {
+    const laneTex = createTelegraphTexture('lane');
+    const radialTex = createTelegraphTexture('radial');
+    this.ownedDisposables.push(laneTex, radialTex);
+
+    // 3 đường telegraph dùng cho chiêu 1 (1 làn lao) và chiêu 2 (3 làn quạt đỏ)
+    this.laneMeshes = [];
+    const laneGeo = this._trackGeo(new THREE.PlaneGeometry(2.3, 14.5));
+    laneGeo.rotateX(-Math.PI / 2);
+    laneGeo.translate(0, 0.06, 7.25);
+    for (let i = 0; i < 3; i++) {
+      const m = new THREE.MeshBasicMaterial({
+        map: laneTex,
+        color: 0xff3b3b,
+        transparent: true,
+        opacity: 0.75,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      this.ownedDisposables.push(m);
+      const mesh = new THREE.Mesh(laneGeo, m);
+      this.telegraphRoot.add(mesh);
+      this.laneMeshes.push({ mesh, mat: m });
+    }
+
+    // Vòng đỏ dưới chân cho chiêu 3 (Gầm sóng chấn động)
+    const radGeo = this._trackGeo(new THREE.CircleGeometry(7.6, 36));
+    radGeo.rotateX(-Math.PI / 2);
+    radGeo.translate(0, 0.06, 0);
+    const radMat = new THREE.MeshBasicMaterial({
+      map: radialTex,
+      color: 0xff3333,
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    this.ownedDisposables.push(radMat);
+    this.radialTelegraph = new THREE.Mesh(radGeo, radMat);
+    this.radialTelegraphMat = radMat;
+    this.telegraphRoot.add(this.radialTelegraph);
+
+    // 3 luồng sóng nanh đỏ bắn ra ở chiêu 2
+    const fangWaveGeo = this._trackGeo(new THREE.ConeGeometry(0.55, 2.2, 6));
+    fangWaveGeo.rotateX(Math.PI / 2);
+    for (let i = 0; i < 3; i++) {
+      const wm = new THREE.MeshBasicMaterial({
+        color: DEMON_MOON.palette.crimson,
+        transparent: true,
+        opacity: 0.92,
+      });
+      this.ownedDisposables.push(wm);
+      const mesh = new THREE.Mesh(fangWaveGeo, wm);
+      mesh.visible = false;
+      this.hazardRoot.add(mesh);
+      this.fanWaves.push({ mesh, mat: wm, active: false, x: 0, z: 0, dx: 0, dz: 0, traveled: 0, hitApplied: false });
+    }
+
+    // Vòng sóng gầm đỏ-bạc cho chiêu 3
+    const ringGeo = this._trackGeo(new THREE.RingGeometry(0.84, 1.0, 36));
+    ringGeo.rotateX(-Math.PI / 2);
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: DEMON_MOON.palette.crimson,
+      transparent: true,
+      opacity: 0.9,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    this.ownedDisposables.push(ringMat);
+    this.roarRingMesh = new THREE.Mesh(ringGeo, ringMat);
+    this.roarRingMesh.position.y = 0.14;
+    this.roarRingMesh.visible = false;
+    this.hazardRoot.add(this.roarRingMesh);
+  }
+
+  _showAttackTelegraph(atk, yaw) {
+    this.telegraphRoot.position.set(this.x, 0, this.z);
+    this.telegraphRoot.rotation.y = yaw;
+    this.telegraphRoot.visible = true;
+    for (let i = 0; i < 3; i++) this.laneMeshes[i].mesh.visible = false;
+    this.radialTelegraph.visible = false;
+
+    if (atk === 'bite_rush') {
+      this.laneMeshes[0].mesh.visible = true;
+      this.laneMeshes[0].mesh.rotation.y = 0;
+    } else if (atk === 'fan_fangs') {
+      const angles = [-0.38, 0, 0.38];
+      for (let i = 0; i < 3; i++) {
+        this.laneMeshes[i].mesh.visible = true;
+        this.laneMeshes[i].mesh.rotation.y = angles[i];
+      }
+    } else {
+      this.radialTelegraph.visible = true;
+    }
+  }
+
+  getCurrentAttackSpec() {
+    return { damage: this.spec.damage, shake: 0.42 };
+  }
+
+  checkActiveAttackHit(px, pz, pad) {
+    if (this.state !== 'ATTACK' || this.currentAttack !== 'bite_rush') return null;
+    if (this.stateTimer < 0.06 || this.stateTimer > 0.42) return null;
+    const hit = pointInOrientedBox(px, pz, this.x - Math.sin(this.telegraphYaw) * 0.8, this.z - Math.cos(this.telegraphYaw) * 0.8, this.telegraphYaw, 3.0, 2.3, pad);
+    return hit ? { damage: this.spec.damage } : null;
+  }
+
+  checkHazardDanger(px, pz, pad) {
+    if (!this.hazardRoot.visible) return null;
+    for (let i = 0; i < this.fanWaves.length; i++) {
+      const fw = this.fanWaves[i];
+      if (!fw.active || fw.hitApplied) continue;
+      if (Math.hypot(px - fw.x, pz - fw.z) <= 1.15 + pad) {
+        return { tag: `fw_${i}`, damage: Math.round(this.spec.damage * 0.85), shake: 0.36 };
+      }
+    }
+    if (this.roarActive && !this.roarHitApplied) {
+      if (Math.hypot(px - this.x, pz - this.z) <= this.roarRadius + pad * 0.5 && this.roarRadius < 7.8) {
+        if (pointOnExpandingRing(px, pz, this.x, this.z, this.roarRadius, 1.8, pad)) {
+          return { tag: 'roar', damage: Math.round(this.spec.damage * 1.1), shake: 0.52 };
+        }
+      }
+    }
+    return null;
+  }
+
+  consumeHazardHit(tag) {
+    if (tag === 'roar') this.roarHitApplied = true;
+    else if (tag && tag.startsWith('fw_')) {
+      const idx = Number(tag.slice(3));
+      if (this.fanWaves[idx]) this.fanWaves[idx].hitApplied = true;
+    }
+  }
+
+  update(simDt, rawDt, playerPos, sound, particles, onImpactShake, pillars, spawnDamageNumber) {
+    this._tickCommon(simDt, rawDt, spawnDamageNumber);
+    if (this.state === 'DEAD' || this.dissolving) return;
+
+    this.stateTimer += simDt;
+    const dx = playerPos.x - this.x;
+    const dz = playerPos.z - this.z;
+    const dist = Math.hypot(dx, dz);
+    const angToPlayer = Math.atan2(dx, dz);
+    const spdMul = 1 - this.slowFactor * 0.5;
+
+    // Cập nhật 3 luồng sóng quạt & vòng gầm đang bay
+    let anyHazard = false;
+    for (let i = 0; i < this.fanWaves.length; i++) {
+      const fw = this.fanWaves[i];
+      if (!fw.active) continue;
+      anyHazard = true;
+      const step = 22 * simDt;
+      fw.x += fw.dx * step;
+      fw.z += fw.dz * step;
+      fw.traveled += step;
+      fw.mesh.position.set(fw.x, 1.05, fw.z);
+      if (fw.traveled >= 15 || Math.hypot(fw.x, fw.z) >= this.arenaRadius) {
+        fw.active = false;
+        fw.mesh.visible = false;
+      }
+    }
+    if (this.roarActive) {
+      anyHazard = true;
+      this.roarRadius += 17.5 * simDt;
+      this.roarRingMesh.position.set(this.x, 0.14, this.z);
+      this.roarRingMesh.scale.set(this.roarRadius, 1, this.roarRadius);
+      this.roarRingMesh.material.opacity = Math.max(0, 1 - this.roarRadius / 8.5);
+      if (this.roarRadius >= 8.5) {
+        this.roarActive = false;
+        this.roarRingMesh.visible = false;
+      }
+    }
+    this.hazardRoot.visible = anyHazard;
+
+    if (this.state === 'STUNNED') {
+      this.stunTimer -= simDt;
+      if (this.stunTimer <= 0) {
+        this.state = 'IDLE';
+        this.stateTimer = 0;
+      }
+    } else if (this.state === 'IDLE' || this.state === 'APPROACH') {
+      this.yaw = dampAngle(this.yaw, angToPlayer, 5.5, simDt);
+      if (dist <= 11.2 && this.stateTimer >= 0.35) {
+        const order = ['bite_rush', 'fan_fangs', 'roar_quake'];
+        this.currentAttack = order[this.attackIndexCycle % order.length];
+        this.attackIndexCycle++;
+        this.state = 'TELEGRAPH';
+        this.stateTimer = 0;
+        this.attackHitApplied = false;
+        this.telegraphYaw = angToPlayer;
+        this._showAttackTelegraph(this.currentAttack, this.telegraphYaw);
+        sound?.playBossTelegraph?.(this.currentAttack === 'roar_quake' ? 'slam' : 'charge');
+      } else {
+        this.state = 'APPROACH';
+        const spd = this.spec.moveSpeed * spdMul;
+        this.x += Math.sin(this.yaw) * spd * simDt;
+        this.z += Math.cos(this.yaw) * spd * simDt;
+        this.stepPhase += spd * simDt * 1.65;
+      }
+    } else if (this.state === 'TELEGRAPH') {
+      const tDur = this.currentAttack === 'roar_quake' ? 0.78 : 0.7;
+      const p = Math.min(1, this.stateTimer / tDur);
+      for (let i = 0; i < 3; i++) this.laneMeshes[i].mat.opacity = 0.45 + p * 0.48;
+      this.radialTelegraphMat.opacity = 0.45 + p * 0.48;
+      if (this.stateTimer >= tDur) {
+        this.telegraphRoot.visible = false;
+        this.state = 'ATTACK';
+        this.stateTimer = 0;
+        this.yaw = this.telegraphYaw;
+        if (this.currentAttack === 'bite_rush') {
+          this.chargeStart.x = this.x;
+          this.chargeStart.z = this.z;
+          const tx = this.x + Math.sin(this.telegraphYaw) * 13.0;
+          const tz = this.z + Math.cos(this.telegraphYaw) * 13.0;
+          const tr = Math.hypot(tx, tz);
+          const maxR = this.arenaRadius - 1.2;
+          this.chargeEnd.x = tr > maxR ? tx * (maxR / tr) : tx;
+          this.chargeEnd.z = tr > maxR ? tz * (maxR / tr) : tz;
+          sound?.playBossCharge?.();
+        } else if (this.currentAttack === 'fan_fangs') {
+          const angles = [-0.38, 0, 0.38];
+          this.hazardRoot.visible = true;
+          for (let i = 0; i < 3; i++) {
+            const a = this.telegraphYaw + angles[i];
+            const fw = this.fanWaves[i];
+            fw.active = true;
+            fw.hitApplied = false;
+            fw.traveled = 0;
+            fw.x = this.x + Math.sin(a) * 1.4;
+            fw.z = this.z + Math.cos(a) * 1.4;
+            fw.dx = Math.sin(a);
+            fw.dz = Math.cos(a);
+            fw.mesh.rotation.set(0, a, 0);
+            fw.mesh.position.set(fw.x, 1.05, fw.z);
+            fw.mesh.visible = true;
+          }
+          sound?.playBossSweep?.();
+          onImpactShake?.(0.36);
+        } else {
+          this.hazardRoot.visible = true;
+          this.roarActive = true;
+          this.roarHitApplied = false;
+          this.roarRadius = 1.1;
+          this.roarRingMesh.visible = true;
+          sound?.playBossSpawnRoar?.(9);
+          particles?.spawnDust(this.x, this.z, 16);
+          onImpactShake?.(0.62);
+        }
+      }
+    } else if (this.state === 'ATTACK') {
+      const aDur = this.currentAttack === 'bite_rush' ? 0.45 : 0.48;
+      if (this.currentAttack === 'bite_rush') {
+        const p = Math.min(1, this.stateTimer / aDur);
+        const eased = 1 - Math.pow(1 - p, 2);
+        this.x = THREE.MathUtils.lerp(this.chargeStart.x, this.chargeEnd.x, eased);
+        this.z = THREE.MathUtils.lerp(this.chargeStart.z, this.chargeEnd.z, eased);
+        particles?.spawnDust(this.x, this.z, 1);
+      }
+      if (this.stateTimer >= aDur) {
+        this.state = 'RECOVER';
+        this.stateTimer = 0;
+      }
+    } else if (this.state === 'RECOVER') {
+      if (this.stateTimer >= 0.72) {
+        this.state = 'IDLE';
+        this.stateTimer = 0;
+      }
+    }
+
+    const r = Math.hypot(this.x, this.z);
+    if (r > this.arenaRadius - 1.1) {
+      const s = (this.arenaRadius - 1.1) / r;
+      this.x *= s;
+      this.z *= s;
+    }
+
+    const sw = this.state === 'APPROACH' ? Math.sin(this.stepPhase) * 0.48 : 0;
+    this.legs[0].rotation.x = sw;
+    this.legs[1].rotation.x = -sw;
+    this.legs[2].rotation.x = -sw;
+    this.legs[3].rotation.x = sw;
+    this.tail.rotation.z = Math.sin(performance.now() * 0.008) * 0.3;
+    const headBob = Math.sin(performance.now() * 0.006);
+    for (let i = 0; i < this.heads.length; i++) {
+      this.heads[i].rotation.x = this.state === 'TELEGRAPH' ? -0.28 : headBob * 0.08;
+    }
+
+    this.group.position.set(this.x, 0, this.z);
+    this.group.rotation.y = this.yaw;
+  }
+}
+
+export class DemonMoonMasterBoss extends DungeonBaseEnemy {
+  constructor(scene, x = 0, z = -10.5) {
+    const spec = DUNGEON.floor3.boss;
+    super(scene, {
+      name: spec.name,
+      isBoss: true,
+      maxHp: spec.maxHp,
+      hitRadius: spec.hitRadius,
+      chestHeight: spec.chestHeight,
+      rewardCoins: spec.rewardCoins,
+      arenaRadius: DUNGEON.floor3.arenaRadius,
+      nonLethalOnZeroHp: true,
+      x,
+      z,
+      yaw: 0,
+    });
+    this.spec = spec;
+    this.attackIndexCycle = 0;
+    this.parts = {};
+    this.zRushStart = { x, z };
+    this.zRushEnd = { x, z };
+    this.zExploded = false;
+    this.xFlashTarget = { x: 0, z: 0 };
+    this.xHitIdx = 0;
+    this.xHitTimes = [0.02, 0.17, 0.32, 0.47];
+    this.xHitApplied = [false, false, false, false];
+    this.xBlastRadius = 0;
+    this._buildBody();
+    this._buildTelegraphsAndHazards();
+  }
+
+  _buildBody() {
+    const skinMat = this._regMat({ color: 0xdcb8a2, roughness: 0.72 }, { color: 0xe6c3ad });
+    const obsidianCloth = this._regMat({ color: 0x160c14, roughness: 0.78, metalness: 0.12 }, { color: 0x1e111b });
+    const crimsonHaori = this._regMat(
+      { color: 0x8f1122, emissive: 0x45060e, emissiveIntensity: 0.38, roughness: 0.65 },
+      { color: 0xa3162a },
+    );
+    const kasaMat = this._regMat({ color: 0x261a16, roughness: 0.8 }, { color: 0x36241d });
+    const silverCrescent = this._regMat(
+      { color: 0xe8f0ff, emissive: 0xd91426, emissiveIntensity: 1.5, toneMapped: false },
+      { color: 0xe8f0ff, emissive: 0xd91426, emissiveIntensity: 0.9 },
+    );
+    const eyeMat = this._regMat(
+      { color: 0xff3b52, emissive: 0xff112e, emissiveIntensity: 2.3, toneMapped: false },
+      { color: 0xff3b52, emissive: 0xff112e, emissiveIntensity: 1.4 },
+    );
+
+    // Chân & quần Hakama rộng đặc trưng võ sư Nhật
+    const legGeo = new THREE.CylinderGeometry(0.16, 0.24, 0.92, 7);
+    const lLeg = new THREE.Group();
+    lLeg.position.set(-0.22, 0.92, 0);
+    const lMesh = this._addMesh(lLeg, legGeo, obsidianCloth);
+    lMesh.position.y = -0.46;
+    this.bodyGroup.add(lLeg);
+    this.parts.leftLeg = lLeg;
+
+    const rLeg = new THREE.Group();
+    rLeg.position.set(0.22, 0.92, 0);
+    const rMesh = this._addMesh(rLeg, legGeo.clone(), obsidianCloth);
+    rMesh.position.y = -0.46;
+    this.bodyGroup.add(rLeg);
+    this.parts.rightLeg = rLeg;
+
+    // Thân trên áo Haori đỏ thẫm + đai lưng đen
+    const torso = new THREE.Group();
+    torso.position.y = 0.96;
+    this.bodyGroup.add(torso);
+    this.parts.torso = torso;
+
+    const chest = this._addMesh(torso, new THREE.CylinderGeometry(0.36, 0.28, 0.78, 8), crimsonHaori);
+    chest.position.y = 0.39;
+    const belt = this._addMesh(torso, new THREE.CylinderGeometry(0.3, 0.31, 0.14, 8), obsidianCloth);
+    belt.position.y = 0.08;
+    const crestDisc = this._addMesh(torso, new THREE.TorusGeometry(0.15, 0.024, 6, 16), silverCrescent);
+    crestDisc.position.set(0, 0.44, -0.32);
+
+    // Đầu + nón lá Kasa rộng & huy hiệu Trăng Khuyết
+    const headGrp = new THREE.Group();
+    headGrp.position.y = 0.95;
+    torso.add(headGrp);
+    this.parts.head = headGrp;
+
+    this._addMesh(headGrp, new THREE.SphereGeometry(0.2, 10, 8), skinMat);
+    for (const s of [-1, 1]) {
+      const eye = this._addMesh(headGrp, new THREE.SphereGeometry(0.032, 6, 5), eyeMat, false, false);
+      eye.position.set(s * 0.075, 0.03, 0.17);
+    }
+    const kasa = this._addMesh(headGrp, new THREE.ConeGeometry(0.66, 0.26, 14), kasaMat);
+    kasa.position.y = 0.17;
+    const kasaCrescent = this._addMesh(headGrp, new THREE.TorusGeometry(0.14, 0.022, 6, 16, Math.PI * 1.25), silverCrescent);
+    kasaCrescent.position.set(0, 0.26, 0.28);
+    kasaCrescent.rotation.z = Math.PI * 0.85;
+
+    // Hai cánh tay võ sư quấn băng đen-đỏ-bạc Quỷ Nguyệt
+    const buildMasterArm = (side) => {
+      const arm = new THREE.Group();
+      arm.position.set(side * 0.44, 0.68, 0);
+      const sleeve = this._addMesh(arm, new THREE.CylinderGeometry(0.12, 0.15, 0.34, 7), crimsonHaori);
+      sleeve.position.y = -0.17;
+      const forearm = this._addMesh(arm, new THREE.CylinderGeometry(0.1, 0.085, 0.3, 8), obsidianCloth);
+      forearm.position.y = -0.44;
+      const band = this._addMesh(arm, new THREE.TorusGeometry(0.11, 0.02, 6, 14), silverCrescent, false, false);
+      band.rotation.x = Math.PI / 2;
+      band.position.y = -0.46;
+      const fist = this._addMesh(arm, new THREE.IcosahedronGeometry(0.095, 0), skinMat);
+      fist.position.y = -0.62;
+      torso.add(arm);
+      return arm;
+    };
+    this.parts.leftArm = buildMasterArm(-1);
+    this.parts.rightArm = buildMasterArm(1);
+  }
+
+  _buildTelegraphsAndHazards() {
+    const laneTex = createTelegraphTexture('lane');
+    const radialTex = createTelegraphTexture('radial');
+    this.ownedDisposables.push(laneTex, radialTex);
+
+    // 1. Làn đỏ cảnh báo chiêu Z (Nguyệt Húc) & vòng quạt cho đòn thường
+    const zLaneGeo = this._trackGeo(new THREE.PlaneGeometry(2.6, 14.5));
+    zLaneGeo.rotateX(-Math.PI / 2);
+    zLaneGeo.translate(0, 0.06, 7.25);
+    this.zLaneMat = new THREE.MeshBasicMaterial({
+      map: laneTex,
+      color: 0xff2a44,
+      transparent: true,
+      opacity: 0.78,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    this.ownedDisposables.push(this.zLaneMat);
+    this.zLaneMesh = new THREE.Mesh(zLaneGeo, this.zLaneMat);
+    this.telegraphRoot.add(this.zLaneMesh);
+
+    const meleeSectorGeo = this._trackGeo(new THREE.CircleGeometry(4.2, 24, Math.PI / 2 - 1.1, 2.2));
+    meleeSectorGeo.rotateX(-Math.PI / 2);
+    meleeSectorGeo.rotateY(Math.PI);
+    meleeSectorGeo.translate(0, 0.06, 0);
+    this.meleeSectorMat = new THREE.MeshBasicMaterial({
+      map: radialTex,
+      color: 0xff3333,
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    this.ownedDisposables.push(this.meleeSectorMat);
+    this.meleeSectorMesh = new THREE.Mesh(meleeSectorGeo, this.meleeSectorMat);
+    this.telegraphRoot.add(this.meleeSectorMesh);
+
+    // 2. Cảnh báo 4 vệt đỏ chớp nhoáng quanh người chơi cho chiêu X (Tứ Phương Nguyệt Ảnh)
+    this.xWarningGroup = new THREE.Group();
+    this.xWarningMat = new THREE.MeshBasicMaterial({
+      map: radialTex,
+      color: 0xff1e38,
+      transparent: true,
+      opacity: 0.85,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    this.ownedDisposables.push(this.xWarningMat);
+    const xRingGeo = this._trackGeo(new THREE.CircleGeometry(3.4, 28));
+    xRingGeo.rotateX(-Math.PI / 2);
+    xRingGeo.translate(0, 0.06, 0);
+    const xWarnRing = new THREE.Mesh(xRingGeo, this.xWarningMat);
+    this.xWarningGroup.add(xWarnRing);
+
+    const xStreakGeo = this._trackGeo(new THREE.PlaneGeometry(0.55, 6.8));
+    xStreakGeo.rotateX(-Math.PI / 2);
+    for (let i = 0; i < 2; i++) {
+      const st = new THREE.Mesh(xStreakGeo, this.xWarningMat);
+      st.position.y = 0.07;
+      st.rotation.y = (i * Math.PI) / 2;
+      this.xWarningGroup.add(st);
+    }
+    this.telegraphRoot.add(this.xWarningGroup);
+
+    // 3. Vòng sóng nổ Z / X hiển thị trong hazardRoot
+    const blastGeo = this._trackGeo(new THREE.RingGeometry(0.8, 1.0, 32));
+    blastGeo.rotateX(-Math.PI / 2);
+    this.blastMat = new THREE.MeshBasicMaterial({
+      color: DEMON_MOON.palette.crimson,
+      transparent: true,
+      opacity: 0.92,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    this.ownedDisposables.push(this.blastMat);
+    this.blastRing = new THREE.Mesh(blastGeo, this.blastMat);
+    this.blastRing.position.y = 0.14;
+    this.blastRing.visible = false;
+    this.hazardRoot.add(this.blastRing);
+  }
+
+  onEnterKneeling() {
+    this.telegraphRoot.visible = false;
+    this.hazardRoot.visible = false;
+    this.waveActive = false;
+    this.blastRing.visible = false;
+  }
+
+  getCurrentAttackSpec() {
+    return { damage: this.spec.damage, shake: 0.36 };
+  }
+
+  checkActiveAttackHit(px, pz, pad) {
+    if (this.state !== 'ATTACK') return null;
+    if (this.currentAttack === 'combo_burst' && this.stateTimer >= 0.08 && this.stateTimer <= 0.36) {
+      if (pointInSector(px, pz, this.x, this.z, this.telegraphYaw, 1.15, 4.2, pad)) {
+        return { damage: Math.round(this.spec.damage * 0.9) };
+      }
+    } else if (this.currentAttack === 'moon_rush_z' && this.stateTimer >= 0.05 && this.stateTimer <= 0.38) {
+      if (pointInOrientedBox(px, pz, this.x - Math.sin(this.telegraphYaw) * 0.8, this.z - Math.cos(this.telegraphYaw) * 0.8, this.telegraphYaw, 2.8, 2.6, pad)) {
+        return { damage: Math.round(this.spec.damage * 1.15) };
+      }
+    }
+    return null;
+  }
+
+  checkHazardDanger(px, pz, pad) {
+    if (this.state !== 'ATTACK' || !this.hazardRoot.visible) return null;
+    if (this.currentAttack === 'four_dir_x') {
+      for (let i = 0; i < 4; i++) {
+        if (this.xHitIdx > i && !this.xHitApplied[i]) {
+          if (Math.hypot(px - this.xFlashTarget.x, pz - this.xFlashTarget.z) <= 3.35 + pad) {
+            return { tag: `mx_${i}`, damage: Math.round(this.spec.damage * (i === 3 ? 0.65 : 0.42)), shake: i === 3 ? 0.56 : 0.25 };
+          }
+        }
+      }
+    } else if (this.currentAttack === 'moon_rush_z' && this.zExploded && !this.zBlastHitApplied) {
+      if (Math.hypot(px - this.x, pz - this.z) <= 4.3 + pad) {
+        return { tag: 'mz_blast', damage: Math.round(this.spec.damage * 1.15), shake: 0.55 };
+      }
+    }
+    return null;
+  }
+
+  consumeHazardHit(tag) {
+    if (tag === 'mz_blast') this.zBlastHitApplied = true;
+    else if (tag && tag.startsWith('mx_')) {
+      const idx = Number(tag.slice(3));
+      this.xHitApplied[idx] = true;
+    }
+  }
+
+  _showTelegraph(atk, playerPos, yaw) {
+    this.telegraphRoot.visible = true;
+    this.zLaneMesh.visible = false;
+    this.meleeSectorMesh.visible = false;
+    this.xWarningGroup.visible = false;
+    if (atk === 'moon_rush_z') {
+      this.telegraphRoot.position.set(this.x, 0, this.z);
+      this.telegraphRoot.rotation.y = yaw;
+      this.zLaneMesh.visible = true;
+    } else if (atk === 'four_dir_x') {
+      this.xFlashTarget.x = playerPos.x;
+      this.xFlashTarget.z = playerPos.z;
+      this.telegraphRoot.position.set(this.xFlashTarget.x, 0, this.xFlashTarget.z);
+      this.telegraphRoot.rotation.y = 0;
+      this.xWarningGroup.visible = true;
+    } else {
+      this.telegraphRoot.position.set(this.x, 0, this.z);
+      this.telegraphRoot.rotation.y = yaw;
+      this.meleeSectorMesh.visible = true;
+    }
+  }
+
+  update(simDt, rawDt, playerPos, sound, particles, onImpactShake, pillars, spawnDamageNumber) {
+    this._tickCommon(simDt, rawDt, spawnDamageNumber);
+    if (this.state === 'KNEELING' || this.state === 'DEAD' || this.dissolving) {
+      if (this.state === 'KNEELING') {
+        this._animateKneeling();
+      }
+      return;
+    }
+
+    this.stateTimer += simDt;
+    const dx = playerPos.x - this.x;
+    const dz = playerPos.z - this.z;
+    const dist = Math.hypot(dx, dz);
+    const angToPlayer = Math.atan2(dx, dz);
+    const spdMul = 1 - this.slowFactor * 0.5;
+
+    if (this.blastRing.visible) {
+      this.xBlastRadius += 14.0 * simDt;
+      this.blastRing.scale.set(this.xBlastRadius, 1, this.xBlastRadius);
+      this.blastMat.opacity = Math.max(0, 1 - this.xBlastRadius / 5.2);
+      if (this.xBlastRadius >= 5.2) {
+        this.blastRing.visible = false;
+        this.hazardRoot.visible = false;
+      }
+    }
+
+    if (this.state === 'STUNNED') {
+      this.stunTimer -= simDt;
+      if (this.stunTimer <= 0) {
+        this.state = 'IDLE';
+        this.stateTimer = 0;
+      }
+    } else if (this.state === 'IDLE' || this.state === 'APPROACH') {
+      this.yaw = dampAngle(this.yaw, angToPlayer, 8.5, simDt);
+      if (dist <= 11.5 && this.stateTimer >= 0.34) {
+        const seq = ['combo_burst', 'moon_rush_z', 'four_dir_x'];
+        this.currentAttack = seq[this.attackIndexCycle % seq.length];
+        if (this.currentAttack === 'combo_burst' && dist > 4.6) {
+          this.currentAttack = 'moon_rush_z';
+        }
+        this.attackIndexCycle++;
+        this.state = 'TELEGRAPH';
+        this.stateTimer = 0;
+        this.attackHitApplied = false;
+        this.telegraphYaw = angToPlayer;
+        this._showTelegraph(this.currentAttack, playerPos, this.telegraphYaw);
+        sound?.playBossTelegraph?.(this.currentAttack === 'four_dir_x' ? 'slam' : 'charge');
+      } else {
+        this.state = 'APPROACH';
+        const spd = this.spec.moveSpeed * spdMul;
+        this.x += Math.sin(this.yaw) * spd * simDt;
+        this.z += Math.cos(this.yaw) * spd * simDt;
+        this.stepPhase += spd * simDt * 1.9;
+      }
+    } else if (this.state === 'TELEGRAPH') {
+      const tDur = this.currentAttack === 'four_dir_x' ? 0.85 : this.currentAttack === 'moon_rush_z' ? 0.78 : 0.48;
+      const p = Math.min(1, this.stateTimer / tDur);
+      this.zLaneMat.opacity = 0.45 + p * 0.48;
+      this.meleeSectorMat.opacity = 0.42 + p * 0.48;
+      this.xWarningMat.opacity = 0.45 + p * 0.5;
+      if (this.stateTimer >= tDur) {
+        this.telegraphRoot.visible = false;
+        this.state = 'ATTACK';
+        this.stateTimer = 0;
+        this.yaw = this.telegraphYaw;
+        if (this.currentAttack === 'moon_rush_z') {
+          this.zRushStart.x = this.x;
+          this.zRushStart.z = this.z;
+          const tx = this.x + Math.sin(this.telegraphYaw) * 12.5;
+          const tz = this.z + Math.cos(this.telegraphYaw) * 12.5;
+          const tr = Math.hypot(tx, tz);
+          const maxR = this.arenaRadius - 1.2;
+          this.zRushEnd.x = tr > maxR ? tx * (maxR / tr) : tx;
+          this.zRushEnd.z = tr > maxR ? tz * (maxR / tr) : tz;
+          this.zExploded = false;
+          this.zBlastHitApplied = false;
+          sound?.playDemonPunch?.(0.95, 0.9);
+        } else if (this.currentAttack === 'four_dir_x') {
+          this.xHitIdx = 0;
+          this.xHitApplied = [false, false, false, false];
+          this.hazardRoot.visible = true;
+        } else {
+          sound?.playDemonPunch?.(1.0, 0.88);
+        }
+      }
+    } else if (this.state === 'ATTACK') {
+      if (this.currentAttack === 'combo_burst') {
+        if (this.stateTimer >= 0.42) {
+          this.state = 'RECOVER';
+          this.stateTimer = 0;
+        }
+      } else if (this.currentAttack === 'moon_rush_z') {
+        const dashDur = 0.34;
+        const p = Math.min(1, this.stateTimer / dashDur);
+        const eased = 1 - Math.pow(1 - p, 2);
+        this.x = THREE.MathUtils.lerp(this.zRushStart.x, this.zRushEnd.x, eased);
+        this.z = THREE.MathUtils.lerp(this.zRushStart.z, this.zRushEnd.z, eased);
+        if (p >= 1 && !this.zExploded) {
+          this.zExploded = true;
+          this.hazardRoot.visible = true;
+          this.xBlastRadius = 0.8;
+          this.blastRing.position.set(this.x, 0.14, this.z);
+          this.blastRing.visible = true;
+          sound?.playDemonExplosion?.(0.9, 0.88);
+          particles?.spawnDust(this.x, this.z, 14);
+          particles?.spawnSparks(this.x, 1.1, this.z, 14, DEMON_MOON.palette.crimson);
+          onImpactShake?.(0.55);
+        }
+        if (this.stateTimer >= 0.56) {
+          this.state = 'RECOVER';
+          this.stateTimer = 0;
+        }
+      } else if (this.currentAttack === 'four_dir_x') {
+        const angles = [0, Math.PI * 0.5, Math.PI, -Math.PI * 0.5];
+        const rates = [1.0, 1.07, 1.14, 0.9];
+        while (this.xHitIdx < 4 && this.stateTimer >= this.xHitTimes[this.xHitIdx]) {
+          const i = this.xHitIdx;
+          const a = angles[i];
+          const nx = this.xFlashTarget.x + Math.sin(a) * 2.1;
+          const nz = this.xFlashTarget.z + Math.cos(a) * 2.1;
+          const nr = Math.hypot(nx, nz);
+          const maxR = this.arenaRadius - 1.0;
+          this.x = nr > maxR ? nx * (maxR / nr) : nx;
+          this.z = nr > maxR ? nz * (maxR / nr) : nz;
+          this.yaw = Math.atan2(this.xFlashTarget.x - this.x, this.xFlashTarget.z - this.z);
+          sound?.playDemonPunch?.(rates[i], 0.88);
+          particles?.spawnSparks(this.xFlashTarget.x, 1.25, this.xFlashTarget.z, i === 3 ? 16 : 8, i === 3 ? DEMON_MOON.palette.silver : DEMON_MOON.palette.crimson);
+          if (i === 3) {
+            this.xBlastRadius = 0.8;
+            this.blastRing.position.set(this.xFlashTarget.x, 0.14, this.xFlashTarget.z);
+            this.blastRing.visible = true;
+            sound?.playDemonExplosion?.(1.04, 0.82);
+            onImpactShake?.(0.56);
+          }
+          this.xHitIdx++;
+        }
+        if (this.stateTimer >= 0.68) {
+          this.state = 'RECOVER';
+          this.stateTimer = 0;
+        }
+      }
+    } else if (this.state === 'RECOVER') {
+      if (this.stateTimer >= 0.68) {
+        this.state = 'IDLE';
+        this.stateTimer = 0;
+      }
+    }
+
+    const r = Math.hypot(this.x, this.z);
+    if (r > this.arenaRadius - 0.9) {
+      const s = (this.arenaRadius - 0.9) / r;
+      this.x *= s;
+      this.z *= s;
+    }
+
+    this._animateBody();
+    this.group.position.set(this.x, 0, this.z);
+    this.group.rotation.y = this.yaw;
+  }
+
+  _animateKneeling() {
+    const { torso, leftLeg, rightLeg, leftArm, rightArm, head } = this.parts;
+    this.bodyGroup.position.y = -0.34;
+    leftLeg.rotation.x = -1.12;
+    rightLeg.rotation.x = 0.92;
+    torso.rotation.set(0.32, 0.08, 0);
+    head.rotation.set(0.28, 0, 0);
+    rightArm.rotation.set(-0.35, 0, -0.18);
+    leftArm.rotation.set(0.18, 0, 0.2);
+  }
+
+  _animateBody() {
+    const { torso, leftLeg, rightLeg, leftArm, rightArm, head } = this.parts;
+    this.bodyGroup.position.y = 0;
+    head.rotation.set(0, 0, 0);
+    if (this.state === 'APPROACH') {
+      const sw = Math.sin(this.stepPhase) * 0.52;
+      leftLeg.rotation.x = sw;
+      rightLeg.rotation.x = -sw;
+      torso.rotation.set(0.14, sw * 0.12, 0);
+      leftArm.rotation.set(-sw * 0.45, 0, 0.16);
+      rightArm.rotation.set(sw * 0.45, 0, -0.16);
+    } else if (this.state === 'TELEGRAPH') {
+      leftLeg.rotation.x = 0.28;
+      rightLeg.rotation.x = -0.28;
+      torso.rotation.set(0.32, -0.35, 0);
+      rightArm.rotation.set(0.55, 0, -0.35);
+      leftArm.rotation.set(-0.65, 0, 0.28);
+    } else if (this.state === 'ATTACK') {
+      leftLeg.rotation.x = -0.45;
+      rightLeg.rotation.x = 0.48;
+      torso.rotation.set(0.36, 0.4, 0);
+      rightArm.rotation.set(-1.55, 0.1, -0.2);
+      leftArm.rotation.set(-1.35, -0.1, 0.2);
+    } else if (this.state === 'STUNNED') {
+      const w = Math.sin(this.stateTimer * 10);
+      torso.rotation.set(0.35, w * 0.18, w * 0.1);
+      rightArm.rotation.set(0.4, 0, -0.35);
+      leftArm.rotation.set(0.4, 0, 0.35);
+    } else {
+      const b = Math.sin(performance.now() * 0.003);
+      leftLeg.rotation.x = 0;
+      rightLeg.rotation.x = 0;
+      torso.rotation.set(0.06, -0.15, 0);
+      rightArm.rotation.set(-0.35 + b * 0.05, 0, -0.2);
+      leftArm.rotation.set(0.15 + b * 0.05, 0, 0.2);
     }
   }
 }

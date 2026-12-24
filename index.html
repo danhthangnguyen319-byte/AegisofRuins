@@ -32,7 +32,7 @@
       href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@600;700;800&family=Cinzel+Decorative:wght@700;900&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="./style.css?v=6" />
+    <link rel="stylesheet" href="./style.css?v=8" />
     <script type="importmap">
       {
         "imports": {
@@ -90,14 +90,15 @@
             <span class="coin-unit">xu</span>
           </div>
           <button
-            id="btn-stats"
-            class="util-btn util-btn--stats"
+            id="btn-blessing-hud"
+            class="util-btn util-btn--blessing is-empty"
             type="button"
             tabindex="-1"
-            aria-label="Mở bảng cộng chỉ số"
+            aria-label="Xem Chúc Phúc đang kích hoạt"
+            hidden
           >
-            <span>Chỉ số</span>
-            <span id="stats-badge-dot" class="stats-badge-dot" hidden aria-hidden="true"></span>
+            <span id="blessing-hud-icon" class="blessing-hud-icon" aria-hidden="true">✦</span>
+            <span id="blessing-hud-label" class="blessing-hud-label tabular">M2–4</span>
           </button>
           <button
             id="btn-skills"
@@ -177,6 +178,19 @@
         <!-- Nhãn trạng thái thoáng qua -->
         <div id="callout-banner" class="callout-banner" aria-live="polite"></div>
 
+        <!-- Nút tương tác NPC Tông Sư Quỷ Nguyệt (chỉ hiện khi đứng gần ở Màn 10) -->
+        <button
+          id="npc-interact-btn"
+          class="npc-interact-btn"
+          type="button"
+          tabindex="-1"
+          aria-label="Nói chuyện với Tông Sư Quỷ Nguyệt (phím E)"
+          hidden
+        >
+          <span class="npc-interact-key">E</span>
+          <span id="npc-interact-label">Nói chuyện · Tông Sư Quỷ Nguyệt</span>
+        </button>
+
         <!-- Thanh Sinh Lực & Thể Lực người chơi -->
         <div id="player-hud" class="player-hud" aria-hidden="true">
           <div class="player-hp-row">
@@ -204,16 +218,18 @@
 
         <!-- Hàng ô trang bị 2 tông nét dày kiểu Blox Fruits giữa cạnh dưới -->
         <nav id="hotbar-dock" class="hotbar-dock" aria-label="Ô trang bị và Trái năng lực">
-          <button type="button" class="hotbar-slot" data-slot="brawler" tabindex="-1" aria-label="Trang bị Quyền (phím 1)">
+          <button type="button" class="hotbar-slot" data-slot="brawler" id="hotbar-slot-brawler" tabindex="-1" aria-label="Trang bị Quyền (phím 1)">
             <span class="hotbar-key">1</span>
-            <svg class="hotbar-icon svg-2tone" viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path class="svg-fill-tone" d="M6 12.5V8a1.6 1.6 0 0 1 3 0v3V6.8a1.6 1.6 0 0 1 3 0V11V7.2a1.6 1.6 0 0 1 3 0V11V8.6a1.5 1.5 0 0 1 3 0v5.2a5.5 5.5 0 0 1-5.5 5.5H10a4 4 0 0 1-4-4v-2.8z"></path>
-              <path d="M6 12.5V8a1.6 1.6 0 0 1 3 0v3.5"></path>
-              <path d="M9 11V6.8a1.6 1.6 0 0 1 3 0V11"></path>
-              <path d="M12 11V7.2a1.6 1.6 0 0 1 3 0V11.5"></path>
-              <path d="M15 11.5V8.6a1.5 1.5 0 0 1 3 0v5.2a5.5 5.5 0 0 1-5.5 5.5H10a4 4 0 0 1-4-4v-2.8"></path>
-            </svg>
-            <span class="hotbar-label">Quyền</span>
+            <span id="hotbar-brawler-icon-wrap" class="hotbar-fruit-icon-wrap" aria-hidden="true">
+              <svg class="hotbar-icon svg-2tone" viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <path class="svg-fill-tone" d="M6 12.5V8a1.6 1.6 0 0 1 3 0v3V6.8a1.6 1.6 0 0 1 3 0V11V7.2a1.6 1.6 0 0 1 3 0V11V8.6a1.5 1.5 0 0 1 3 0v5.2a5.5 5.5 0 0 1-5.5 5.5H10a4 4 0 0 1-4-4v-2.8z"></path>
+                <path d="M6 12.5V8a1.6 1.6 0 0 1 3 0v3.5"></path>
+                <path d="M9 11V6.8a1.6 1.6 0 0 1 3 0V11"></path>
+                <path d="M12 11V7.2a1.6 1.6 0 0 1 3 0V11.5"></path>
+                <path d="M15 11.5V8.6a1.5 1.5 0 0 1 3 0v5.2a5.5 5.5 0 0 1-5.5 5.5H10a4 4 0 0 1-4-4v-2.8"></path>
+              </svg>
+            </span>
+            <span class="hotbar-label" id="hotbar-brawler-label">Quyền</span>
           </button>
 
           <button type="button" class="hotbar-slot is-equipped" data-slot="sword" id="hotbar-slot-sword" tabindex="-1" aria-label="Trang bị Kiếm (phím 2)">
@@ -676,21 +692,21 @@
         </div>
       </div>
 
-      <!-- Bảng cộng chỉ số -->
+      <!-- Bảng chọn 3 Thẻ Chúc Phúc (Màn 1, 5, 10, 15, 20, 25) -->
       <section
-        id="stats-modal"
+        id="blessing-select-modal"
         class="overlay-screen overlay-screen--modal"
         role="dialog"
         aria-modal="true"
-        aria-labelledby="stats-modal-title"
+        aria-labelledby="blessing-select-title"
         hidden
       >
-        <div class="modal-card stats-card">
-          <button type="button" class="modal-close-btn" data-close-modal="true" aria-label="Đóng bảng chỉ số">×</button>
+        <div class="modal-card blessing-modal-card">
+          <button type="button" class="modal-close-btn" data-close-modal="true" aria-label="Đóng bảng chọn Chúc Phúc">×</button>
           <div class="modal-header modal-header--with-close">
             <div>
-              <h2 id="stats-modal-title" class="modal-title">CHỈ SỐ</h2>
-              <p class="modal-subtitle">Mỗi điểm cộng tốn 1 xu · Áp dụng ngay</p>
+              <h2 id="blessing-select-title" class="modal-title blessing-modal-title">CHỌN CHÚC PHÚC</h2>
+              <p id="blessing-select-subtitle" class="modal-subtitle">Chọn 1 trong 3 thẻ để mang vào cụm màn tiếp theo</p>
             </div>
             <div class="coin-pill coin-pill--lg">
               <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
@@ -698,13 +714,33 @@
                 <circle cx="12" cy="12" r="6.2" fill="none" stroke="#fff0b3" stroke-width="1.2" opacity="0.85"></circle>
                 <polygon points="12,7.6 15,12 12,16.4 9,12" fill="#a66c14"></polygon>
               </svg>
-              <span id="stats-coins" class="tabular">0 xu</span>
+              <span id="blessing-coins" class="tabular">0 xu</span>
             </div>
           </div>
-          <div id="stats-list" class="stats-list"></div>
+          <div id="blessing-cards-grid" class="blessing-grid"></div>
+          <div class="blessing-footer">
+            <button id="btn-blessing-reroll" class="blessing-reroll-btn" type="button">
+              Đổi lại 3 thẻ (50 xu)
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Bảng chi tiết Chúc Phúc đang kích hoạt -->
+      <section
+        id="blessing-detail-modal"
+        class="overlay-screen overlay-screen--modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="blessing-detail-title"
+        hidden
+      >
+        <div class="modal-card blessing-detail-card">
+          <button type="button" class="modal-close-btn" data-close-modal="true" aria-label="Đóng chi tiết Chúc Phúc">×</button>
+          <div class="end-sub">CHÚC PHÚC ĐANG KÍCH HOẠT</div>
+          <div id="blessing-detail-content" class="blessing-detail-content"></div>
           <div class="modal-actions">
-            <button id="btn-stats-reset" class="secondary-cta" type="button">Đặt lại</button>
-            <button id="btn-stats-close" class="primary-cta primary-cta--sm" type="button">Tiếp tục</button>
+            <button id="btn-blessing-detail-close" class="primary-cta primary-cta--sm" type="button">Đóng</button>
           </div>
         </div>
       </section>
@@ -855,7 +891,7 @@
             <span id="clear-reward-text">+5 xu</span>
           </div>
           <div class="end-actions">
-            <button id="btn-clear-stats" class="secondary-cta" type="button">Chỉ số</button>
+            <button id="btn-clear-blessing" class="secondary-cta blessing-cta-highlight" type="button" hidden>Chọn Chúc Phúc</button>
             <button id="btn-clear-skills" class="secondary-cta" type="button">Skill</button>
             <button id="btn-next-stage" class="primary-cta primary-cta--sm" type="button">Sang Màn tiếp theo</button>
           </div>
@@ -894,16 +930,73 @@
             Chúc mừng chiến binh đã vượt qua toàn bộ 25 màn Tàn Tích Hộ Thần! Trân trọng cảm ơn bạn đã đồng hành — và lời tri ân đặc biệt gửi tới nhà phát triển <strong>Thắng</strong> đã kiến tạo nên đấu trường này.
           </p>
           <div class="end-actions">
-            <button id="btn-end-stats" class="secondary-cta" type="button">Chỉ số</button>
             <button id="btn-end-skills" class="secondary-cta" type="button">Skill</button>
+            <button id="btn-dungeon-exit" class="secondary-cta" type="button" hidden>Rời hầm ngục</button>
+            <button id="btn-dungeon-retry-floor" class="primary-cta primary-cta--sm" type="button" hidden>Thử lại tầng này</button>
             <button id="btn-retry" class="primary-cta primary-cta--sm" type="button" data-start="true">
               Chơi lại màn này
             </button>
           </div>
         </div>
       </section>
+
+      <!-- Hộp thoại Tông Sư Quỷ Nguyệt (Màn 10 & Sau khi thắng Tầng 3) -->
+      <section
+        id="npc-dialogue-modal"
+        class="overlay-screen overlay-screen--modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="npc-dialogue-title"
+        hidden
+      >
+        <div class="modal-card npc-dialogue-card">
+          <button type="button" class="modal-close-btn" data-close-modal="true" aria-label="Đóng hội thoại">×</button>
+          <div id="npc-dialogue-kicker" class="end-sub">BÍ CẢNH MÀN 10 · CẦU ĐÁ PHƯƠNG ĐÔNG</div>
+          <h2 id="npc-dialogue-title" class="modal-title npc-dialogue-title">TÔNG SƯ QUỶ NGUYỆT</h2>
+          <div id="npc-dialogue-text" class="npc-dialogue-body"></div>
+          <div class="modal-actions npc-dialogue-actions">
+            <button id="npc-btn-later" class="secondary-cta" type="button">Để sau</button>
+            <button id="npc-btn-enter-dungeon" class="primary-cta primary-cta--sm npc-crimson-cta" type="button">
+              Vào Hầm Ngục (3 Tầng)
+            </button>
+            <button id="npc-btn-claim-unlock" class="primary-cta primary-cta--sm npc-crimson-cta" type="button" hidden>
+              Nhận Quỷ Nguyệt Quyền
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Bảng tóm tắt mở khóa Võ Quỷ Nguyệt Quyền -->
+      <section
+        id="demon-unlock-modal"
+        class="overlay-screen overlay-screen--modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="demon-unlock-title"
+        hidden
+      >
+        <div class="modal-card demon-unlock-card">
+          <button type="button" class="modal-close-btn" data-close-modal="true" aria-label="Đóng bảng mở khóa Quỷ Nguyệt Quyền">×</button>
+          <div class="end-sub">THỨC TỈNH VÕ ĐẠO MỚI</div>
+          <div class="demon-unlock-hero">
+            <div class="demon-emblem-hero">
+              <img src="./assets/1000015474.png" alt="Quỷ Nguyệt Quyền" class="fruit-icon-img" decoding="async" />
+            </div>
+            <div>
+              <h2 id="demon-unlock-title" class="modal-title npc-dialogue-title">QUỶ NGUYỆT QUYỀN</h2>
+              <p class="modal-subtitle">Đã nâng cấp vĩnh viễn vào Ô 1 · Tăng sát thương theo Cận chiến</p>
+            </div>
+          </div>
+          <div id="demon-unlock-skills" class="demon-unlock-skills"></div>
+          <div class="modal-actions">
+            <button id="btn-demon-return-stage10" class="primary-cta primary-cta--sm npc-crimson-cta" type="button">
+              Trở về Màn 10
+            </button>
+          </div>
+        </div>
+      </section>
     </div>
 
-    <script type="module" src="./main.js?v=6"></script>
+    <script type="module" src="./main.js?v=8"></script>
   </body>
 </html>

@@ -363,23 +363,244 @@ export const FRUITS = [
 
 export const FRUIT_BY_ID = Object.fromEntries(FRUITS.map((f) => [f.id, f]));
 
-export function computeFruitSkillDamage(fruitId, key, meleeLevel = 0) {
+export function basePlayerDamageMul(stageId = 1) {
+  const s = Math.max(1, Math.min(25, Number(stageId) || 1));
+  const t = (s - 1) / 24;
+  return +(1 + t * 1.55 + t * t * 1.25).toFixed(3);
+}
+
+export function basePlayerDamage(stageId = 1) {
+  return Math.round(PLAYER.combo[0].baseDamage * basePlayerDamageMul(stageId));
+}
+
+export function basePlayerMaxHP(stageId = 1) {
+  const s = Math.max(1, Math.min(25, Number(stageId) || 1));
+  const t = (s - 1) / 24;
+  return Math.round(PLAYER.maxHp * (1 + t * 1.15 + t * t * 0.65));
+}
+
+export function basePlayerMaxStamina(stageId = 1) {
+  const s = Math.max(1, Math.min(25, Number(stageId) || 1));
+  const t = (s - 1) / 24;
+  return Math.round(PLAYER.maxStamina * (1 + t * 0.45));
+}
+
+export function basePlayerStaminaRegen(stageId = 1) {
+  const s = Math.max(1, Math.min(25, Number(stageId) || 1));
+  const t = (s - 1) / 24;
+  return +(PLAYER.staminaRegenRate * (1 + t * 0.35)).toFixed(1);
+}
+
+export function computeFruitSkillDamage(fruitId, key, stageOrMul = 1) {
   const fruit = FRUIT_BY_ID[fruitId];
   if (!fruit) return 0;
   const sk = fruit[key];
   if (!sk) return 0;
-  const m = Math.max(0, Math.floor(meleeLevel || 0));
-  return Math.round(sk.baseDamage + m * sk.meleeScaling);
+  const mul = stageOrMul > 0 && stageOrMul < 10 && !Number.isInteger(stageOrMul)
+    ? stageOrMul
+    : basePlayerDamageMul(stageOrMul || 1);
+  return Math.round(sk.baseDamage * mul);
 }
 
-export function computeFruitBurnTickDamage(fruitId, key, meleeLevel = 0) {
+export function computeFruitBurnTickDamage(fruitId, key, stageOrMul = 1) {
   const fruit = FRUIT_BY_ID[fruitId];
   if (!fruit) return 0;
   const sk = fruit[key];
   if (!sk || !sk.burnTickDamage) return 0;
-  const m = Math.max(0, Math.floor(meleeLevel || 0));
-  return Math.round(sk.burnTickDamage + m * (sk.burnMeleeScaling || 0));
+  const mul = stageOrMul > 0 && stageOrMul < 10 && !Number.isInteger(stageOrMul)
+    ? stageOrMul
+    : basePlayerDamageMul(stageOrMul || 1);
+  return Math.round(sk.burnTickDamage * mul);
 }
+
+// Võ Quỷ Nguyệt Quyền (Ô 1 nâng cấp sau khi vượt Hầm Ngục 3 Tầng tại Màn 10)
+export const DEMON_MOON = {
+  id: 'demon_moon',
+  name: 'Quỷ Nguyệt Quyền',
+  shortName: 'Quỷ Nguyệt',
+  cssPrimary: '#ff3a54',
+  unlockStage: 10,
+  icon: './assets/1000015474.png',
+  palette: {
+    obsidian: 0x140b12,
+    crimson: 0xd91426,
+    glowCrimson: 0xff2a44,
+    silver: 0xe8f0ff,
+  },
+  combo: [
+    {
+      index: 0,
+      name: 'demon1',
+      baseDamage: 22,
+      meleeScaling: 4.5,
+      range: 3.35,
+      arcDeg: 112,
+      forwardStep: 2.5,
+      windup: 0.055,
+      active: 0.09,
+      recovery: 0.12,
+      hitstop: 0.035,
+      shake: 0.18,
+      soundRate: 1.0,
+    },
+    {
+      index: 1,
+      name: 'demon2',
+      baseDamage: 25,
+      meleeScaling: 5.0,
+      range: 3.45,
+      arcDeg: 116,
+      forwardStep: 2.7,
+      windup: 0.055,
+      active: 0.09,
+      recovery: 0.125,
+      hitstop: 0.035,
+      shake: 0.22,
+      soundRate: 1.08,
+    },
+    {
+      index: 2,
+      name: 'demon3',
+      baseDamage: 36,
+      meleeScaling: 6.5,
+      range: 3.75,
+      arcDeg: 128,
+      forwardStep: 3.6,
+      windup: 0.08,
+      active: 0.11,
+      recovery: 0.16,
+      hitstop: 0.075,
+      shake: 0.44,
+      soundRate: 0.88,
+    },
+  ],
+  z: {
+    id: 'z',
+    name: 'Nguyệt Húc — Phá Không',
+    shortName: 'Nguyệt Húc',
+    desc: 'Lao tốc độ cao kèm luồng khí đỏ-bạc xoắn quanh người, khựng nhẹ khi chạm địch rồi bùng nổ đẩy lùi cực mạnh.',
+    baseDamage: 74,
+    meleeScaling: 13.0,
+    cooldown: 4.2,
+    staminaCost: 26,
+    distance: 11.0,
+    speed: 36.0,
+    width: 2.8,
+    stickDuration: 0.15,
+    knockback: 8.5,
+    hitstop: 0.065,
+    shake: 0.68,
+  },
+  x: {
+    id: 'x',
+    name: 'Tứ Phương Nguyệt Ảnh',
+    shortName: 'Nguyệt Ảnh',
+    desc: 'Thoắt hiện chớp nhoáng 4 hướng quanh mục tiêu tung 4 đòn chéo đỏ-bạc, nhát cuối kích nổ sóng chấn.',
+    baseDamage: 108,
+    meleeScaling: 17.0,
+    hitWeights: [0.22, 0.22, 0.22, 0.34],
+    hitRates: [1.0, 1.07, 1.14, 0.9],
+    cooldown: 6.5,
+    staminaCost: 34,
+    radius: 3.2,
+    castRange: 10.5,
+    totalDuration: 0.56,
+    iFrames: 0.64,
+    hitstopFinisher: 0.065,
+    shake: 0.78,
+  },
+};
+
+export function computeDemonMoonComboDamage(comboIdx, stageOrMul = 1) {
+  const step = DEMON_MOON.combo[Math.max(0, Math.min(DEMON_MOON.combo.length - 1, comboIdx || 0))];
+  const mul = stageOrMul > 0 && stageOrMul < 10 && !Number.isInteger(stageOrMul)
+    ? stageOrMul
+    : basePlayerDamageMul(stageOrMul || 1);
+  return Math.round(step.baseDamage * mul);
+}
+
+export function computeDemonMoonSkillDamage(key, stageOrMul = 1) {
+  const sk = DEMON_MOON[key];
+  if (!sk) return 0;
+  const mul = stageOrMul > 0 && stageOrMul < 10 && !Number.isInteger(stageOrMul)
+    ? stageOrMul
+    : basePlayerDamageMul(stageOrMul || 1);
+  return Math.round(sk.baseDamage * mul);
+}
+
+// Hầm Ngục 3 Tầng huyền bí (nhận thử thách từ NPC Tông Sư tại Màn 10)
+export const DUNGEON = {
+  title: 'Hầm Ngục Quỷ Nguyệt',
+  sanctuaryBridgeStartX: 16.5,
+  sanctuaryBridgeEndX: 26.8,
+  sanctuaryTerraceX: 29.8,
+  sanctuaryTerraceZ: 0,
+  sanctuaryTerraceRadius: 4.9,
+  npcName: 'Tông Sư Quỷ Nguyệt',
+  npcGreeting:
+    'Ta là người giữ tàn tích Quỷ Nguyệt Quyền. Nếu muốn bước vào môn võ cấm kỵ này, hãy vượt qua Hầm Ngục 3 Tầng dưới lòng đất.',
+  npcVictoryDialogue:
+    'Khá lắm! Thân pháp và tâm khí của ngươi đã đủ gánh sức mạnh Quỷ Nguyệt. Từ giờ, Quỷ Nguyệt Quyền thuộc về ngươi!',
+  unlockRewardLines: [
+    'Combo 3 đòn Quỷ Nguyệt Quyền: tốc độ cao, vệt trăng khuyết đen-đỏ-bạc & lực đánh nặng.',
+    'Chiêu Z — Nguyệt Húc: lao xoắn phá không, áp sát rồi kích nổ đẩy lùi cực mạnh.',
+    'Chiêu X — Tứ Phương Nguyệt Ảnh: thoắt hiện 4 hướng quanh địch chém liên hoàn và kết liễu nổ chấn.',
+  ],
+  floor1: {
+    title: 'Tầng 1 · Hành Lang Cổ',
+    sub: 'Tiến tới cổng dịch chuyển cuối hành lang',
+    corridorHalfWidth: 4.7,
+    corridorStartZ: 6.5,
+    corridorEndZ: -26.5,
+    portalZ: -23.8,
+    portalRadius: 2.3,
+  },
+  floor2: {
+    title: 'Tầng 2 · Đấu Trường Bầy Quỷ Khuyển',
+    sub: 'Hạ 5 Quỷ Khuyển (2 → 3) và Boss Tam Đầu Khuyển',
+    arenaRadius: 17.6,
+    waves: [2, 3],
+    hound: {
+      name: 'Quỷ Khuyển',
+      maxHp: 215,
+      damage: 22,
+      moveSpeed: 6.4,
+      hitRadius: 0.92,
+      chestHeight: 1.05,
+      engageRange: 4.8,
+      lungeRange: 5.4,
+      telegraphDuration: 0.52,
+      lungeDuration: 0.28,
+      recoverDuration: 0.66,
+      rewardCoins: 2,
+    },
+    boss: {
+      name: 'TAM ĐẦU KHUYỂN',
+      maxHp: 1750,
+      damage: 30,
+      moveSpeed: 5.4,
+      hitRadius: 1.55,
+      chestHeight: 1.55,
+      rewardCoins: 8,
+    },
+    portalZ: -13.2,
+    portalRadius: 2.4,
+  },
+  floor3: {
+    title: 'Tầng 3 · Võ Đài Trăng Máu',
+    sub: 'Đánh bại Võ Sư Quỷ Nguyệt để lĩnh ngộ võ học',
+    arenaRadius: 17.6,
+    boss: {
+      name: 'VÕ SƯ QUỶ NGUYỆT',
+      maxHp: 2400,
+      damage: 32,
+      moveSpeed: 6.2,
+      hitRadius: 0.85,
+      chestHeight: 1.5,
+      rewardCoins: 15,
+    },
+  },
+};
 
 // Danh mục 5 Thanh Kiếm lấy cảm hứng One Piece (Ô 2)
 export const SWORDS = [
@@ -542,12 +763,13 @@ export const SWORDS = [
 
 export const SWORD_BY_ID = Object.fromEntries(SWORDS.map((s) => [s.id, s]));
 
-export function computeSwordComboDamage(swordId, stepIndex, swordLevel = 0) {
+export function computeSwordComboDamage(swordId, stepIndex, stageOrMul = 1) {
   const step = PLAYER.combo[Math.max(0, Math.min(2, stepIndex || 0))];
   const sword = SWORD_BY_ID[swordId] || SWORD_BY_ID.rune;
-  const lv = Math.max(0, Math.floor(swordLevel || 0));
-  const comboBonus = lv * STATS_CONFIG.perPoint.swordComboBaseDmg;
-  return Math.round((step.baseDamage + comboBonus) * step.multiplier * sword.damageMul);
+  const mul = stageOrMul > 0 && stageOrMul < 10 && !Number.isInteger(stageOrMul)
+    ? stageOrMul
+    : basePlayerDamageMul(stageOrMul || 1);
+  return Math.round(step.baseDamage * step.multiplier * sword.damageMul * mul);
 }
 
 export function getBossEvolutionSpec(stageIndex = 0) {
@@ -935,24 +1157,409 @@ export const HOTBAR_SLOTS = [
   { id: 'locked_plus', key: '+', label: 'Sắp mở', name: 'Ô mở rộng', kind: 'locked', locked: true },
 ];
 
-export const STATS_CONFIG = {
-  storageKey: 'tth_progress_v1',
-  baseParryDamage: 18,
-  branches: [
-    { id: 'melee', label: 'Cận chiến', desc: 'Tăng sát thương Quyền, Trái (Z/X) & Phản đòn' },
-    { id: 'defense', label: 'Sinh lực', desc: 'Tăng máu tối đa' },
-    { id: 'energy', label: 'Thể lực', desc: 'Tăng thể lực tối đa & tốc độ hồi' },
-    { id: 'sword', label: 'Kiếm', desc: 'Tăng sát thương combo 3 nhịp' },
-  ],
-  perPoint: {
-    meleeBrawlerDmg: 4,
-    meleeSkillDmg: 8,
-    meleeParryDmg: 6,
-    defenseHp: 20,
-    energyStamina: 15,
-    energyRegen: 4.5,
-    swordComboBaseDmg: 5,
+export const STORAGE_KEY = 'tth_progress_v1';
+
+// Hệ thống 3 Thẻ Chúc Phúc theo cụm màn & tự co giãn Boss mềm
+export const BLESSING_STAGES = [1, 5, 10, 15, 20, 25];
+export const REROLL_COSTS = [50, 100, 150];
+
+export const BLESSING_RARITIES = {
+  common: { id: 'common', label: 'Phổ Thông', powerWeight: 0.12, cssClass: 'is-common' },
+  rare: { id: 'rare', label: 'Hiếm', powerWeight: 0.24, cssClass: 'is-rare' },
+  legendary: { id: 'legendary', label: 'Huyền Thoại', powerWeight: 0.42, cssClass: 'is-legendary' },
+};
+
+export const BLESSING_CARDS = [
+  // 8 thẻ BUFF (mở từ Màn 1, quay ra Phổ Thông hoặc Hiếm)
+  {
+    id: 'power',
+    type: 'buff',
+    name: 'Cường Lực',
+    icon: '⚔',
+    minStage: 1,
+    values: {
+      common: { dmgMul: 1.15, desc: 'Tăng +15% sát thương mọi đòn đánh và kỹ năng.' },
+      rare: { dmgMul: 1.28, desc: 'Tăng +28% sát thương mọi đòn đánh và kỹ năng.' },
+    },
   },
+  {
+    id: 'haste',
+    type: 'buff',
+    name: 'Tốc Kích',
+    icon: '⚡',
+    minStage: 1,
+    values: {
+      common: { attackSpeedMul: 1.15, desc: 'Tăng +15% tốc độ vung đòn đánh thường.' },
+      rare: { attackSpeedMul: 1.25, desc: 'Tăng +25% tốc độ vung đòn đánh thường.' },
+    },
+  },
+  {
+    id: 'crit',
+    type: 'buff',
+    name: 'Bạo Kích',
+    icon: '✦',
+    minStage: 1,
+    values: {
+      common: { critChance: 0.12, critDmgBonus: 0.25, desc: 'Tăng +12% tỉ lệ chí mạng và +25% sát thương chí mạng.' },
+      rare: { critChance: 0.22, critDmgBonus: 0.45, desc: 'Tăng +22% tỉ lệ chí mạng và +45% sát thương chí mạng.' },
+    },
+  },
+  {
+    id: 'cdr',
+    type: 'buff',
+    name: 'Linh Hoạt',
+    icon: '↻',
+    minStage: 1,
+    values: {
+      common: { cdrMul: 0.85, desc: 'Giảm 15% thời gian hồi chiêu Z và X.' },
+      rare: { cdrMul: 0.75, desc: 'Giảm 25% thời gian hồi chiêu Z và X.' },
+    },
+  },
+  {
+    id: 'vitality',
+    type: 'buff',
+    name: 'Sinh Khí',
+    icon: '♥',
+    minStage: 1,
+    values: {
+      common: { hpMul: 1.20, desc: 'Tăng +20% máu tối đa và hồi ngay phần tăng thêm.' },
+      rare: { hpMul: 1.35, desc: 'Tăng +35% máu tối đa và hồi ngay phần tăng thêm.' },
+    },
+  },
+  {
+    id: 'lifesteal',
+    type: 'buff',
+    name: 'Hút Huyết',
+    icon: '◆',
+    minStage: 1,
+    values: {
+      common: { lifestealPct: 0.04, desc: 'Hồi 4% máu tối đa khi chí mạng hoặc hạ địch.' },
+      rare: { lifestealPct: 0.07, desc: 'Hồi 7% máu tối đa khi chí mạng hoặc hạ địch.' },
+    },
+  },
+  {
+    id: 'bosshunter',
+    type: 'buff',
+    name: 'Thợ Săn Boss',
+    icon: '♛',
+    minStage: 1,
+    values: {
+      common: { bossDmgMul: 1.20, desc: 'Tăng +20% sát thương khi đánh trúng Boss.' },
+      rare: { bossDmgMul: 1.35, desc: 'Tăng +35% sát thương khi đánh trúng Boss.' },
+    },
+  },
+  {
+    id: 'agility',
+    type: 'buff',
+    name: 'Nhẹ Bước',
+    icon: '➤',
+    minStage: 1,
+    values: {
+      common: { moveSpeedMul: 1.15, dashCdMul: 0.82, desc: 'Tăng +15% tốc chạy và giảm 18% hồi lướt.' },
+      rare: { moveSpeedMul: 1.25, dashCdMul: 0.70, desc: 'Tăng +25% tốc chạy và giảm 30% hồi lướt.' },
+    },
+  },
+  // 4 thẻ KỸ NĂNG (mở từ Màn 5 trở lên, luôn Huyền Thoại)
+  {
+    id: 'moon_wave',
+    type: 'skill',
+    name: 'Nguyệt Trảm',
+    icon: '☽',
+    minStage: 5,
+    values: {
+      legendary: { desc: 'Đòn đánh thường thứ 3 phóng sóng trăng khuyết tầm ngắn gây sát thương diện rộng.' },
+    },
+  },
+  {
+    id: 'dash_echo',
+    type: 'skill',
+    name: 'Tàn Ảnh Lướt',
+    icon: '◌',
+    minStage: 5,
+    values: {
+      legendary: { desc: 'Mỗi lần lướt để lại tàn ảnh phát nổ sau 0.6s gây sát thương diện rộng.' },
+    },
+  },
+  {
+    id: 'blood_mark',
+    type: 'skill',
+    name: 'Huyết Ấn',
+    icon: '◉',
+    minStage: 5,
+    values: {
+      legendary: { desc: 'Đòn trúng tích ấn đỏ; đủ 5 ấn phát nổ AoE dữ dội.' },
+    },
+  },
+  {
+    id: 'chain_lightning',
+    type: 'skill',
+    name: 'Lôi Liên',
+    icon: '☈',
+    minStage: 5,
+    values: {
+      legendary: { desc: 'Đòn chí mạng phóng tia sét nối tới tối đa 2 mục tiêu gần nhất.' },
+    },
+  },
+];
+
+export const BLESSING_BY_ID = Object.fromEntries(BLESSING_CARDS.map((c) => [c.id, c]));
+
+export function getBlessingExpiryStage(sourceStage) {
+  const s = Number(sourceStage) || 1;
+  if (s < 5) return 5;
+  if (s < 10) return 10;
+  if (s < 15) return 15;
+  if (s < 20) return 20;
+  if (s < 25) return 25;
+  return null;
+}
+
+export function getBlessingDurationLabel(sourceStage) {
+  const s = Number(sourceStage) || 1;
+  if (s < 5) return 'Hiệu lực: Màn 2–4';
+  if (s < 10) return 'Hiệu lực: Màn 6–9';
+  if (s < 15) return 'Hiệu lực: Màn 11–14';
+  if (s < 20) return 'Hiệu lực: Màn 16–19';
+  if (s < 25) return 'Hiệu lực: Màn 21–24';
+  return 'Hiệu lực hết hành trình / cho lần chơi lại';
+}
+
+export function getBlessingMiniLabel(sourceStage) {
+  const s = Number(sourceStage) || 1;
+  if (s < 5) return 'M2–4';
+  if (s < 10) return 'M6–9';
+  if (s < 15) return 'M11–14';
+  if (s < 20) return 'M16–19';
+  if (s < 25) return 'M21–24';
+  return '∞';
+}
+
+export function getBlessingCardView(activeOrPick) {
+  if (!activeOrPick || typeof activeOrPick !== 'object') return null;
+  const def = BLESSING_BY_ID[activeOrPick.id];
+  if (!def) return null;
+  const rarity = def.type === 'skill'
+    ? 'legendary'
+    : (activeOrPick.rarity === 'rare' ? 'rare' : 'common');
+  const rarityMeta = BLESSING_RARITIES[rarity] || BLESSING_RARITIES.common;
+  const val = def.values[rarity] || def.values.common || def.values.legendary || {};
+  return {
+    id: def.id,
+    type: def.type,
+    typeLabel: def.type === 'skill' ? 'KỸ NĂNG' : 'BUFF',
+    rarity,
+    rarityLabel: rarityMeta.label,
+    cssClass: rarityMeta.cssClass,
+    powerWeight: rarityMeta.powerWeight,
+    icon: def.icon,
+    name: def.name,
+    desc: val.desc || '',
+    stats: val,
+    sourceStage: activeOrPick.sourceStage || 1,
+    expiresBeforeStage: activeOrPick.expiresBeforeStage !== undefined
+      ? activeOrPick.expiresBeforeStage
+      : getBlessingExpiryStage(activeOrPick.sourceStage || 1),
+    durationLabel: getBlessingDurationLabel(activeOrPick.sourceStage || 1),
+    miniLabel: getBlessingMiniLabel(activeOrPick.sourceStage || 1),
+  };
+}
+
+export function computeBlessingEffects(activeBlessing) {
+  const fx = {
+    dmgMul: 1,
+    attackSpeedMul: 1,
+    critChance: 0,
+    critDmgBonus: 0,
+    cdrMul: 1,
+    hpMul: 1,
+    lifestealPct: 0,
+    bossDmgMul: 1,
+    moveSpeedMul: 1,
+    dashCdMul: 1,
+    hasMoonWave: false,
+    hasDashEcho: false,
+    hasBloodMark: false,
+    hasChainLightning: false,
+    powerWeight: 0,
+  };
+  const view = getBlessingCardView(activeBlessing);
+  if (!view) return fx;
+  fx.powerWeight = view.powerWeight;
+  const v = view.stats || {};
+  if (v.dmgMul) fx.dmgMul = v.dmgMul;
+  if (v.attackSpeedMul) fx.attackSpeedMul = v.attackSpeedMul;
+  if (v.critChance) fx.critChance = v.critChance;
+  if (v.critDmgBonus) fx.critDmgBonus = v.critDmgBonus;
+  if (v.cdrMul) fx.cdrMul = v.cdrMul;
+  if (v.hpMul) fx.hpMul = v.hpMul;
+  if (v.lifestealPct) fx.lifestealPct = v.lifestealPct;
+  if (v.bossDmgMul) fx.bossDmgMul = v.bossDmgMul;
+  if (v.moveSpeedMul) fx.moveSpeedMul = v.moveSpeedMul;
+  if (v.dashCdMul) fx.dashCdMul = v.dashCdMul;
+  if (view.id === 'moon_wave') fx.hasMoonWave = true;
+  if (view.id === 'dash_echo') fx.hasDashEcho = true;
+  if (view.id === 'blood_mark') fx.hasBloodMark = true;
+  if (view.id === 'chain_lightning') fx.hasChainLightning = true;
+  return fx;
+}
+
+export function rollBlessingChoices(stageId = 1, currentIds = [], rng = Math.random) {
+  const s = Math.max(1, Math.floor(Number(stageId) || 1));
+  const buffPool = BLESSING_CARDS.filter((c) => c.type === 'buff');
+  const skillPool = s >= 5 ? BLESSING_CARDS.filter((c) => c.type === 'skill') : [];
+  const excluded = new Set(Array.isArray(currentIds) ? currentIds : []);
+  const chosenIds = new Set();
+  const picks = [];
+
+  const rollRarity = (forceRarePlus = false) => {
+    const r = rng();
+    if (s < 5) {
+      // Màn 1: 100% Buff, không có Huyền Thoại
+      if (forceRarePlus) return 'rare';
+      return r < 0.67 ? 'common' : 'rare';
+    }
+    if (forceRarePlus) {
+      // >= Màn 10 đảm bảo có ít nhất 1 Hiếm+ mà không ép Kỹ năng
+      return r < 0.72 ? 'rare' : 'legendary';
+    }
+    if (r < 0.60) return 'common';
+    if (r < 0.90) return 'rare';
+    return 'legendary';
+  };
+
+  const pickFrom = (pool) => {
+    const fresh = pool.filter((c) => !chosenIds.has(c.id) && !excluded.has(c.id));
+    const usable = fresh.length > 0 ? fresh : pool.filter((c) => !chosenIds.has(c.id));
+    if (usable.length === 0) return null;
+    const idx = Math.floor(rng() * usable.length) % usable.length;
+    return usable[idx];
+  };
+
+  for (let i = 0; i < 3; i++) {
+    let rarity = rollRarity(false);
+    let card = null;
+    if (rarity === 'legendary' && skillPool.length > 0) {
+      card = pickFrom(skillPool);
+      if (!card) rarity = 'rare';
+    }
+    if (!card) {
+      if (rarity === 'legendary') rarity = 'rare';
+      card = pickFrom(buffPool);
+    }
+    if (!card) break;
+    chosenIds.add(card.id);
+    picks.push({
+      id: card.id,
+      type: card.type,
+      rarity: card.type === 'skill' ? 'legendary' : rarity,
+      sourceStage: s,
+      expiresBeforeStage: getBlessingExpiryStage(s),
+    });
+  }
+
+  // Từ Màn 10 trở lên: đảm bảo có ít nhất 1 thẻ Hiếm hoặc Huyền Thoại
+  if (s >= 10 && picks.length > 0 && !picks.some((p) => p.rarity === 'rare' || p.rarity === 'legendary')) {
+    const slotIdx = Math.floor(rng() * picks.length) % picks.length;
+    const newRarity = rollRarity(true);
+    if (newRarity === 'legendary' && skillPool.length > 0) {
+      const alt = pickFrom(skillPool);
+      if (alt) {
+        picks[slotIdx] = {
+          id: alt.id,
+          type: 'skill',
+          rarity: 'legendary',
+          sourceStage: s,
+          expiresBeforeStage: getBlessingExpiryStage(s),
+        };
+      } else {
+        picks[slotIdx].rarity = 'rare';
+      }
+    } else {
+      picks[slotIdx].rarity = 'rare';
+    }
+  }
+
+  return picks;
+}
+
+const FRUIT_POWER_WEIGHT = {
+  rubber: 1.08,
+  lightning: 1.16,
+  flame: 1.24,
+  ice: 1.32,
+  dragon: 1.42,
+};
+
+export function getPlayerPower(state) {
+  const prog = state?.progress || state || {};
+  const ownedSwords = Array.isArray(prog.ownedSwords) ? prog.ownedSwords : ['rune'];
+  const ownedFruits = Array.isArray(prog.ownedFruits) ? prog.ownedFruits : [];
+
+  let bestSwordMul = 1.0;
+  for (let i = 0; i < ownedSwords.length; i++) {
+    const sw = SWORD_BY_ID[ownedSwords[i]];
+    if (!sw) continue;
+    const critFactor = sw.critChance ? 1 + sw.critChance * ((sw.critMultiplier || 1) - 1) : 1;
+    const eff = sw.damageMul * (0.55 + (sw.speedMul || 1) * 0.45) * critFactor;
+    if (eff > bestSwordMul) bestSwordMul = eff;
+  }
+
+  let bestFruitMul = 1.0;
+  for (let i = 0; i < ownedFruits.length; i++) {
+    const w = FRUIT_POWER_WEIGHT[ownedFruits[i]] || 1.0;
+    if (w > bestFruitMul) bestFruitMul = w;
+  }
+
+  const styleMul = prog.hasDemonMoonStyle ? 1.35 : 1.0;
+  const baseWeaponPower = Math.max(styleMul, bestSwordMul) * (1 + (bestFruitMul - 1) * 0.5);
+  const view = getBlessingCardView(prog.activeBlessing);
+  const blessingWeight = view ? view.powerWeight : 0;
+  return +(baseWeaponPower * (1 + blessingWeight)).toFixed(3);
+}
+
+export function expectedPower(stageId = 1) {
+  const s = Math.max(1, Math.min(25, Number(stageId) || 1));
+  const t = (s - 1) / 24;
+  return +(1.0 + t * 0.85).toFixed(3);
+}
+
+export function baseBossHP(stageId = 1) {
+  const idx = Math.max(0, Math.min(STAGES.length - 1, Math.floor(Number(stageId) || 1) - 1));
+  const st = STAGES[idx];
+  const isMilestone = [10, 15, 20, 25].includes(st.id);
+  return Math.round(st.bossMaxHp * (isMilestone ? 1.32 : 1.0));
+}
+
+export function computeScaledBossStats(stageId = 1, scalingState = null) {
+  const s = Math.max(1, Math.min(STAGES.length, Math.floor(Number(stageId) || 1)));
+  const pPower = getPlayerPower(scalingState);
+  const ePower = expectedPower(s);
+  const rawScale = Math.pow(Math.max(0.1, pPower / Math.max(0.5, ePower)), 0.55);
+  const hpScale = Math.max(0.80, Math.min(1.60, rawScale));
+  const bossHP = Math.round(baseBossHP(s) * hpScale);
+
+  const prog = scalingState?.progress || scalingState || {};
+  const bFx = computeBlessingEffects(prog.activeBlessing);
+  const playerMaxHp = Number.isFinite(scalingState?.playerMaxHp) && scalingState.playerMaxHp > 0
+    ? scalingState.playerMaxHp
+    : Math.round(basePlayerMaxHP(s) * bFx.hpMul);
+  const maxHeavyDamage = Math.max(12, Math.round(playerMaxHp * 0.38));
+
+  return {
+    stageId: s,
+    playerPower: pPower,
+    expectedPower: ePower,
+    hpScale: +hpScale.toFixed(3),
+    bossHP,
+    playerMaxHp,
+    maxHeavyDamage,
+  };
+}
+
+// Giữ hằng số tương thích khóa lưu cũ (tth_progress_v1)
+export const STATS_CONFIG = {
+  storageKey: STORAGE_KEY,
+  baseParryDamage: 18,
 };
 
 export const DEV_CONFIG = {
@@ -994,24 +1601,48 @@ export function createDevProgress() {
   const allSwords = SWORDS.map((s) => s.id);
   return normalizeProgress({
     coins: DEV_CONFIG.startingCoins,
-    stats: { melee: 0, defense: 0, energy: 0, sword: 0 },
     ownedFruits: allFruits,
     equippedFruit: allFruits[0] || null,
     ownedSwords: allSwords,
     equippedSword: 'rune',
     unlockedStage: STAGES.length,
+    hasDemonMoonStyle: false,
+    activeBlessing: null,
   });
 }
 
 export function createDefaultProgress() {
   return {
     coins: 0,
-    stats: { melee: 0, defense: 0, energy: 0, sword: 0 },
     ownedFruits: [],
     equippedFruit: null,
     ownedSwords: ['rune'],
     equippedSword: 'rune',
     unlockedStage: 1,
+    hasDemonMoonStyle: false,
+    activeBlessing: null,
+  };
+}
+
+export function normalizeActiveBlessing(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const def = BLESSING_BY_ID[raw.id];
+  if (!def) return null;
+  const rarity = def.type === 'skill'
+    ? 'legendary'
+    : (raw.rarity === 'rare' ? 'rare' : 'common');
+  const sourceStage = BLESSING_STAGES.includes(Number(raw.sourceStage))
+    ? Number(raw.sourceStage)
+    : (def.minStage >= 5 ? 5 : 1);
+  const expiresBeforeStage = raw.expiresBeforeStage === null
+    ? null
+    : getBlessingExpiryStage(sourceStage);
+  return {
+    id: def.id,
+    type: def.type,
+    rarity,
+    sourceStage,
+    expiresBeforeStage,
   };
 }
 
@@ -1019,8 +1650,6 @@ export function normalizeProgress(raw) {
   const def = createDefaultProgress();
   if (!raw || typeof raw !== 'object') return def;
   const coins = Number.isFinite(raw.coins) && raw.coins >= 0 ? Math.floor(raw.coins) : 0;
-  const st = raw.stats && typeof raw.stats === 'object' ? raw.stats : {};
-  const clampLvl = (v) => (Number.isFinite(v) && v >= 0 ? Math.min(999, Math.floor(v)) : 0);
 
   const validFruitIds = new Set(FRUITS.map((f) => f.id));
   const ownedFruits = Array.isArray(raw.ownedFruits)
@@ -1046,19 +1675,16 @@ export function normalizeProgress(raw) {
       ? Math.min(STAGES.length, Math.floor(raw.unlockedStage))
       : 1;
 
+  // An toàn với dữ liệu cũ: bỏ qua nhánh `stats` thủ công nếu còn trong localStorage
   return {
     coins,
-    stats: {
-      melee: clampLvl(st.melee),
-      defense: clampLvl(st.defense),
-      energy: clampLvl(st.energy),
-      sword: clampLvl(st.sword),
-    },
     ownedFruits,
     equippedFruit,
     ownedSwords,
     equippedSword,
     unlockedStage,
+    hasDemonMoonStyle: Boolean(raw.hasDemonMoonStyle),
+    activeBlessing: normalizeActiveBlessing(raw.activeBlessing),
   };
 }
 
@@ -1135,27 +1761,21 @@ export function deactivateDevMode() {
   return loadProgress();
 }
 
-export function totalSpentStatPoints(stats) {
-  if (!stats) return 0;
-  return (stats.melee || 0) + (stats.defense || 0) + (stats.energy || 0) + (stats.sword || 0);
-}
-
-export function computePlayerStats(stats) {
-  const s = stats || {};
-  const melee = Math.max(0, Math.floor(s.melee || 0));
-  const defense = Math.max(0, Math.floor(s.defense || 0));
-  const energy = Math.max(0, Math.floor(s.energy || 0));
-  const sword = Math.max(0, Math.floor(s.sword || 0));
-  const p = STATS_CONFIG.perPoint;
+export function computePlayerStats(stageIdOrNull = 1, activeBlessing = null) {
+  const stageId = typeof stageIdOrNull === 'number' && Number.isFinite(stageIdOrNull) ? stageIdOrNull : 1;
+  const dmgMul = basePlayerDamageMul(stageId);
+  const fx = computeBlessingEffects(activeBlessing);
   return {
-    meleeLevel: melee,
-    maxHp: PLAYER.maxHp + defense * p.defenseHp,
-    maxStamina: PLAYER.maxStamina + energy * p.energyStamina,
-    staminaRegen: PLAYER.staminaRegenRate + energy * p.energyRegen,
-    comboBonus: sword * p.swordComboBaseDmg,
-    brawlerDamage: PLAYER.brawler.baseDamage + melee * p.meleeBrawlerDmg,
-    skillDamage: PLAYER.skill.damage + melee * p.meleeSkillDmg,
-    parryDamage: STATS_CONFIG.baseParryDamage + melee * p.meleeParryDmg,
+    stageId,
+    damageMul: dmgMul,
+    maxHp: Math.round(basePlayerMaxHP(stageId) * fx.hpMul),
+    maxStamina: basePlayerMaxStamina(stageId),
+    staminaRegen: basePlayerStaminaRegen(stageId),
+    comboBonus: 0,
+    brawlerDamage: Math.round(PLAYER.brawler.baseDamage * dmgMul),
+    skillDamage: Math.round(PLAYER.skill.damage * dmgMul),
+    parryDamage: Math.round(STATS_CONFIG.baseParryDamage * dmgMul),
+    blessingEffects: fx,
   };
 }
 

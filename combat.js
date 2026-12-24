@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ARENA, BOSS, FRUIT_BY_ID, JUICE, PLAYER, computeFruitBurnTickDamage } from './config.js';
+import { ARENA, BOSS, DEMON_MOON, FRUIT_BY_ID, JUICE, PLAYER, computeFruitBurnTickDamage } from './config.js';
 
 // ===== Hàm toán học va chạm thuần (100% giống nhau ở cả mức Thấp và Cao) =====
 
@@ -1720,6 +1720,89 @@ export class VfxPool {
     }
     this.dragonPillarCursor = 0;
 
+    // 10b. Luồng khí xoắn đen-đỏ-bạc cho Quỷ Nguyệt Z (Nguyệt Húc)
+    const demonRushOuterGeo = createHelixTubeGeometry(4.2, 0.72, 2.8, 0.52, 22);
+    const demonRushCoreGeo = createHelixTubeGeometry(4.2, 0.44, 2.8, 0.24, 18);
+    this.demonRushTubes = [];
+    for (let i = 0; i < 3; i++) {
+      const outerMat = new THREE.MeshBasicMaterial({
+        color: DEMON_MOON.palette.crimson,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        blending: THREE.NormalBlending,
+      });
+      const darkMat = new THREE.MeshBasicMaterial({
+        color: DEMON_MOON.palette.obsidian,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        blending: THREE.NormalBlending,
+      });
+      const coreMat = new THREE.MeshBasicMaterial({
+        color: new THREE.Color(DEMON_MOON.palette.silver).multiplyScalar(1.45),
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        toneMapped: false,
+      });
+      const grp = new THREE.Group();
+      const outerTube = new THREE.Mesh(demonRushOuterGeo, outerMat);
+      const darkTube = new THREE.Mesh(demonRushOuterGeo, darkMat);
+      darkTube.rotation.z = Math.PI * 0.65;
+      darkTube.scale.set(1.12, 1.12, 0.95);
+      const coreTube = new THREE.Mesh(demonRushCoreGeo, coreMat);
+      grp.add(darkTube, outerTube, coreTube);
+      grp.visible = false;
+      this.scene.add(grp);
+      this.demonRushTubes.push({ grp, outerTube, darkTube, coreTube, outerMat, darkMat, coreMat, life: 0, maxLife: 0.28 });
+    }
+    this.demonRushCursor = 0;
+
+    // 10c. Quả cầu xung kích 3D đỏ-đen-bạc cho vụ nổ Quỷ Nguyệt Z & đòn kết liễu X
+    const demonDomeGeo = new THREE.SphereGeometry(1.0, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.58);
+    const demonCoreSphereGeo = new THREE.SphereGeometry(0.62, 14, 10);
+    const demonSpireGeo = new THREE.CylinderGeometry(0.28, 0.92, 4.8, 12, 1, true);
+    demonSpireGeo.translate(0, 2.4, 0);
+    this.demonExplosions = [];
+    for (let i = 0; i < 4; i++) {
+      const outerMat = new THREE.MeshBasicMaterial({
+        color: DEMON_MOON.palette.crimson,
+        transparent: true,
+        opacity: 0,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        blending: THREE.NormalBlending,
+      });
+      const obsidianMat = new THREE.MeshBasicMaterial({
+        color: DEMON_MOON.palette.obsidian,
+        transparent: true,
+        opacity: 0,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        blending: THREE.NormalBlending,
+      });
+      const coreMat = new THREE.MeshBasicMaterial({
+        color: new THREE.Color(DEMON_MOON.palette.silver).multiplyScalar(1.55),
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        toneMapped: false,
+      });
+      const grp = new THREE.Group();
+      const outerDome = new THREE.Mesh(demonDomeGeo, outerMat);
+      const darkSpire = new THREE.Mesh(demonSpireGeo, obsidianMat);
+      const coreOrb = new THREE.Mesh(demonCoreSphereGeo, coreMat);
+      coreOrb.position.y = 0.6;
+      grp.add(outerDome, darkSpire, coreOrb);
+      grp.visible = false;
+      this.scene.add(grp);
+      this.demonExplosions.push({ grp, outerMat, obsidianMat, coreMat, life: 0, maxLife: 0.42, baseScale: 1.0 });
+    }
+    this.demonExpCursor = 0;
+
     // 11. Pool hình ảnh đạn bay (Hỏa Cầu Z + đuôi xoắn, Tam Tiễn Băng 2.6m 2 lớp, Sóng kiếm Shusui dựng đứng)
     const fireballGeo = new THREE.SphereGeometry(0.52, 12, 10);
     const tailPts = [];
@@ -1910,6 +1993,14 @@ export class VfxPool {
     for (const dp of this.dragonPillars) {
       dp.life = 0;
       dp.grp.visible = false;
+    }
+    for (const dr of this.demonRushTubes) {
+      dr.life = 0;
+      dr.grp.visible = false;
+    }
+    for (const de of this.demonExplosions) {
+      de.life = 0;
+      de.grp.visible = false;
     }
     for (const m of this.meteors) {
       m.life = 0;
@@ -2220,6 +2311,54 @@ export class VfxPool {
     this.spawnFlare(x, 2.0, z, 0xfef08a, 1.4, 6.4, 0.36, 0.25);
   }
 
+  spawnDemonRushTube(x, y, z, yaw, length = 4.6) {
+    const dr = this.demonRushTubes[this.demonRushCursor % this.demonRushTubes.length];
+    this.demonRushCursor++;
+    dr.grp.position.set(x, y, z);
+    dr.grp.rotation.set(0, yaw, 0);
+    dr.grp.scale.set(1.0, 1.0, Math.max(0.65, length / 4.2));
+    dr.outerMat.opacity = 0.94;
+    dr.darkMat.opacity = 0.88;
+    dr.coreMat.opacity = 0.96;
+    dr.life = dr.maxLife;
+    dr.grp.visible = true;
+  }
+
+  spawnDemonSlashFlash(x, y, z, yaw, isFinisher = false) {
+    const cs = this.crossSlashes[this.crossCursor % this.crossSlashes.length];
+    this.crossCursor++;
+    cs.grp.position.set(x, y, z);
+    cs.grp.rotation.set((Math.random() - 0.5) * 0.45, yaw, (Math.random() - 0.5) * 0.65);
+    cs.matA.color.setHex(DEMON_MOON.palette.crimson);
+    cs.matB.color.setHex(DEMON_MOON.palette.silver).multiplyScalar(isFinisher ? 1.55 : 1.38);
+    cs.matA.opacity = 0.95;
+    cs.matB.opacity = 1.0;
+    cs.delay = 0;
+    cs.life = isFinisher ? 0.3 : 0.22;
+    cs.maxLife = cs.life;
+    cs.worldOriented = true;
+    const sc = isFinisher ? 1.15 : 0.82;
+    cs.grp.scale.set(sc, sc, 1);
+    cs.grp.visible = true;
+    this.spawnFlare(x, y, z, isFinisher ? DEMON_MOON.palette.silver : DEMON_MOON.palette.glowCrimson, 0.42, isFinisher ? 3.4 : 2.3, 0.18, Math.random() * Math.PI);
+  }
+
+  spawnDemonExplosion(x, y, z, scale = 1.2) {
+    const de = this.demonExplosions[this.demonExpCursor % this.demonExplosions.length];
+    this.demonExpCursor++;
+    de.grp.position.set(x, y, z);
+    de.baseScale = scale;
+    de.grp.scale.setScalar(scale * 0.45);
+    de.outerMat.opacity = 0.94;
+    de.obsidianMat.opacity = 0.88;
+    de.coreMat.opacity = 1.0;
+    de.life = de.maxLife;
+    de.grp.visible = true;
+    this.spawnRing(x, y + 0.12, z, DEMON_MOON.palette.crimson, 0.55, 3.8 * scale, 0.34, 0, 0, 0);
+    this.spawnRing(x, y + 0.55, z, DEMON_MOON.palette.silver, 0.35, 3.2 * scale, 0.28, 0.36, -0.28, 0.02);
+    this.spawnFlare(x, y + 1.1, z, DEMON_MOON.palette.silver, 0.9, 5.2 * scale, 0.3, Math.PI / 4);
+  }
+
   update(dt, camera = null, particles = null) {
     for (const f of this.flares) {
       if (f.life <= 0) continue;
@@ -2423,6 +2562,33 @@ export class VfxPool {
       if (dp.life <= 0) dp.grp.visible = false;
     }
 
+    for (const dr of this.demonRushTubes) {
+      if (dr.life <= 0) continue;
+      dr.life = Math.max(0, dr.life - dt);
+      const t = 1 - dr.life / dr.maxLife;
+      dr.outerTube.rotation.z += dt * 16;
+      dr.darkTube.rotation.z -= dt * 14;
+      dr.coreTube.rotation.z += dt * 20;
+      const fade = t < 0.45 ? 1 : (1 - t) / 0.55;
+      dr.outerMat.opacity = fade * 0.92;
+      dr.darkMat.opacity = fade * 0.85;
+      dr.coreMat.opacity = fade * 0.96;
+      if (dr.life <= 0) dr.grp.visible = false;
+    }
+
+    for (const de of this.demonExplosions) {
+      if (de.life <= 0) continue;
+      de.life = Math.max(0, de.life - dt);
+      const t = 1 - de.life / de.maxLife;
+      const sc = de.baseScale * THREE.MathUtils.lerp(0.55, 2.7, 1 - Math.pow(1 - t, 3));
+      de.grp.scale.set(sc, sc * (1 - t * 0.25), sc);
+      de.grp.rotation.y += dt * 5.2;
+      de.outerMat.opacity = (1 - t) * 0.92;
+      de.obsidianMat.opacity = (1 - t) * 0.82;
+      de.coreMat.opacity = Math.max(0, 1 - t * 1.28);
+      if (de.life <= 0) de.grp.visible = false;
+    }
+
     for (const m of this.meteors) {
       if (m.life <= 0) continue;
       m.life = Math.max(0, m.life - dt);
@@ -2474,12 +2640,13 @@ export class SoundEngine {
       ducked: true,
     };
 
-    // Bộ đệm giải mã 4 file âm thanh SFX thực tế (nạp bất đồng bộ khi unlock)
+    // Bộ đệm giải mã các file âm thanh SFX thực tế (nạp bất đồng bộ khi unlock)
     this.sfxPaths = {
       parry: './assets/sfx-parry.mp3',
       slash: './assets/sfx-slash.wav',
       roar: './assets/sfx-roar.wav',
       explosion: './assets/sfx-explosion.wav',
+      demonPunch: './assets/Am_thanh_tieng_Danh_len-www_tiengdong_com.mp3',
     };
     this.sfxBuffers = new Map();
     this.sfxLoadingStarted = false;
@@ -2955,6 +3122,54 @@ export class SoundEngine {
       // Fallback tiếng gió nắm đấm lướt nhanh nếu file chưa tải xong
       this._noiseBurst(isFinisher ? 0.14 : 0.1, 1480 * p, 320 * p, isFinisher ? 0.24 : 0.18, 'bandpass', 1.3, 0, 0.14, 0.006);
     }
+  }
+
+  // Tiếng võ Quỷ Nguyệt Quyền dùng trực tiếp âm thanh đánh đấm thực tế (biến thiên playbackRate theo nhịp)
+  playDemonPunch(playbackRate = 1.0, gain = 0.88) {
+    if (!this._canPlay('demonPunch', 40)) return;
+    const p = this._randPitch(0.05);
+    const sfxRes = this._playSfxBuffer('demonPunch', {
+      playbackRate: playbackRate * p,
+      gain,
+      reverbSend: 0.16,
+      cooldownKey: 'sfx_demon_punch',
+      cooldownMs: 38,
+    });
+    // Lót nhẹ sub-bass cho đòn kết liễu chắc lực
+    if (playbackRate <= 0.92) {
+      this._tone(0.18, 138 * p, 32, 0.26, 'sine', 0, 0, 0.22, 0.005);
+    }
+    if (!sfxRes) {
+      this._tone(0.18, 155 * p, 34, 0.38, 'sine', 0, 0, 0.2, 0.005);
+      this._noiseBurst(0.11, 1680 * p, 360 * p, 0.28, 'bandpass', 1.4, 0, 0.16, 0.005);
+    }
+  }
+
+  // Tiếng nổ Quỷ Nguyệt Z (Nguyệt Húc) & đòn thứ 4 của Quỷ Nguyệt X (Tứ Phương Nguyệt Ảnh)
+  playDemonExplosion(playbackRate = 0.94, gain = 0.94) {
+    if (!this._canPlay('demonExp', 55)) return;
+    const p = this._randPitch(0.06);
+    const sfxRes = this._playSfxBuffer('explosion', {
+      playbackRate: playbackRate * p,
+      gain,
+      duration: 1.85,
+      fadeOut: 0.55,
+      reverbSend: 0.28,
+      cooldownKey: 'sfx_demon_exp',
+      cooldownMs: 50,
+    });
+    if (!sfxRes) {
+      this._tone(0.38, 145 * p, 28, 0.44, 'sawtooth', 0, 560, 0.36, 0.008);
+      this._tone(0.42, 92 * p, 26, 0.4, 'sine', 0.01, 0, 0.36, 0.008);
+      this._noiseBurst(0.34, 1400 * p, 140 * p, 0.36, 'lowpass', 1.0, 0, 0.32, 0.01);
+    }
+  }
+
+  playDungeonGate() {
+    if (!this._canPlay('dungeonGate', 120)) return;
+    this._tone(0.55, 196, 293.66, 0.22, 'triangle', 0, 1200, 0.42, 0.02);
+    this._tone(0.68, 293.66, 440, 0.18, 'sine', 0.08, 0, 0.48, 0.02);
+    this._noiseBurst(0.42, 620, 180, 0.18, 'bandpass', 1.4, 0, 0.3, 0.02);
   }
 
   // Tiếng rút/đổi trang bị Kiếm trên thanh đáy hoặc trong cửa hàng (cắt ~0.2s đầu sfx-parry.mp3)
@@ -3661,10 +3876,16 @@ export class CombatSystem {
     this.delayedImpacts = [];
     this.frostZones = [];
     this.deferredImpacts = [];
+    this.dashEchoes = [];
+    this.bloodMarks = new WeakMap();
+    this._lastTargets = [];
+    this._lifestealCooldown = 0;
+    this.isLowQuality = false;
     this.hitSparkCounts = { combo12: 7, combo3: 11, needles: 5 };
   }
 
   setGraphicsQuality(preset) {
+    this.isLowQuality = !preset.useStandardMaterial;
     this.hitSparkCounts.combo12 = preset.hitSparkCombo12 || (preset.useStandardMaterial ? 7 : 4);
     this.hitSparkCounts.combo3 = preset.hitSparkCombo3 || (preset.useStandardMaterial ? 11 : 6);
     this.hitSparkCounts.needles = preset.tangentNeedles || (preset.useStandardMaterial ? 5 : 3);
@@ -3690,6 +3911,10 @@ export class CombatSystem {
     this.delayedImpacts.length = 0;
     this.frostZones.length = 0;
     this.deferredImpacts.length = 0;
+    this.dashEchoes.length = 0;
+    this.bloodMarks = new WeakMap();
+    this._lastTargets = [];
+    this._lifestealCooldown = 0;
   }
 
   addShake(amount) {
@@ -3785,17 +4010,27 @@ export class CombatSystem {
     return simDt;
   }
 
-  tryTriggerPerfectDodge(player, boss) {
-    if (!boss || boss.state === 'DEAD' || boss.isStunned?.()) return false;
-    if (boss.isPlayerInDangerWindow(player.x, player.z, PLAYER.hitRadius)) {
-      player.triggerPerfectDodge();
-      this.perfectDodges++;
-      this.triggerSlowMo(PLAYER.perfectDodge.slowMoDuration);
-      this.addShake(0.32);
-      this.sound.playPerfectDodge();
-      this.particles.spawnSparks(player.x, 1.15, player.z, 20, 0xffe066);
-      this.cb.onPerfectDodge?.();
-      return true;
+  _normalizeTargets(bossOrTargets) {
+    if (!bossOrTargets) return [];
+    const list = Array.isArray(bossOrTargets) ? bossOrTargets : [bossOrTargets];
+    return list.filter((e) => e && e.state !== 'DEAD' && e.state !== 'KNEELING' && !e.dissolving);
+  }
+
+  tryTriggerPerfectDodge(player, bossOrTargets) {
+    const targets = this._normalizeTargets(bossOrTargets);
+    for (let i = 0; i < targets.length; i++) {
+      const boss = targets[i];
+      if (boss.isStunned?.()) continue;
+      if (boss.isPlayerInDangerWindow?.(player.x, player.z, PLAYER.hitRadius)) {
+        player.triggerPerfectDodge();
+        this.perfectDodges++;
+        this.triggerSlowMo(PLAYER.perfectDodge.slowMoDuration);
+        this.addShake(0.32);
+        this.sound.playPerfectDodge();
+        this.particles.spawnSparks(player.x, 1.15, player.z, 20, 0xffe066);
+        this.cb.onPerfectDodge?.();
+        return true;
+      }
     }
     return false;
   }
@@ -3821,11 +4056,151 @@ export class CombatSystem {
     this.frostZones.push({ x, z, radius, life: duration, slowFactor });
   }
 
+  spawnMoonWave(x, z, dx, dz, damage) {
+    this.spawnFruitProjectile({
+      visualKind: 'sword_wave',
+      fruitId: 'moon_wave',
+      skillKey: 'wave',
+      x,
+      y: 1.18,
+      z,
+      dx,
+      dz,
+      speed: 20,
+      maxRange: 9.5,
+      hitRadius: 1.75,
+      aoeRadius: 2.35,
+      damage,
+      hitstop: 0.032,
+      shake: 0.30,
+      sparkColor: 0xe11d48,
+      _isBlessingProc: true,
+    });
+  }
+
+  scheduleDashEcho(x, z, damage) {
+    this.dashEchoes.push({
+      x,
+      z,
+      delay: 0.6,
+      radius: 4.1,
+      damage,
+    });
+    this.vfx?.spawnRing(x, 0.14, z, 0xff2a44, 0.45, 2.2, 0.58, 0, 0, 0);
+    this.vfx?.spawnFlare(x, 1.15, z, 0xe8f0ff, 0.55, 2.0, 0.52, 0.12);
+  }
+
+  _tryLifesteal(player, isCrit, enemy) {
+    const pct = player?.blessingEffects?.lifestealPct || 0;
+    if (pct <= 0 || this._lifestealCooldown > 0) return;
+    if (!isCrit && enemy.hp > 0) return;
+    const gain = Math.max(1, Math.round(player.maxHp * pct));
+    player.hp = Math.min(player.maxHp, player.hp + gain);
+    this._lifestealCooldown = 0.16;
+    this.particles?.spawnSparks?.(player.x, 1.4, player.z, this.isLowQuality ? 2 : 4, 0x4ade80);
+  }
+
+  _spawnChainLightningArc(x1, y1, z1, x2, y2, z2) {
+    const segs = this.isLowQuality ? 3 : 6;
+    for (let i = 1; i < segs; i++) {
+      const t = i / segs;
+      const jx = (Math.random() - 0.5) * 0.45;
+      const jy = (Math.random() - 0.5) * 0.35;
+      const jz = (Math.random() - 0.5) * 0.45;
+      this.particles?.spawnSparks?.(
+        x1 + (x2 - x1) * t + jx,
+        y1 + (y2 - y1) * t + jy,
+        z1 + (z2 - z1) * t + jz,
+        1,
+        i % 2 === 0 ? 0xfef08a : 0x38bdf8,
+      );
+    }
+    this.vfx?.spawnFlare(x2, y2, z2, 0x7dd3fc, 0.5, 2.2, 0.22, 0.12);
+  }
+
+  _processBlessingProcs(player, enemy, dmg, isCrit, targets, pillars) {
+    const fx = player?.blessingEffects;
+    if (!fx) return;
+
+    this._tryLifesteal(player, isCrit, enemy);
+
+    // Huyết Ấn: tích 5 ấn nổ AoE
+    if (fx.hasBloodMark && enemy.hp > 0) {
+      const nextCount = (this.bloodMarks.get(enemy) || 0) + 1;
+      if (nextCount >= 5) {
+        this.bloodMarks.set(enemy, 0);
+        const burstRadius = 4.6;
+        const burstDmg = Math.max(20, Math.round(dmg * 2.15));
+        this.vfx?.spawnDemonExplosion(enemy.x, 0.12, enemy.z, this.isLowQuality ? 1.15 : 1.48);
+        this.sound?.playDemonExplosion?.(0.92, 0.92);
+        this.addShake(0.58);
+        for (let i = 0; i < targets.length; i++) {
+          const t = targets[i];
+          if (!t || t.state === 'DEAD' || t.dissolving) continue;
+          const r = t.hitRadius || BOSS.hitRadius;
+          if (Math.hypot(t.x - enemy.x, t.z - enemy.z) <= burstRadius + r) {
+            this._applyHitToEnemy(player, t, {
+              kind: 'skill',
+              damage: burstDmg,
+              heavy: true,
+              hitX: t.x,
+              hitZ: t.z,
+              sparkColor: 0xdc2626,
+              hitstop: 0.04,
+              shake: 0.35,
+              _isBlessingProc: true,
+            }, pillars);
+          }
+        }
+      } else {
+        this.bloodMarks.set(enemy, nextCount);
+        this.vfx?.spawnRing(enemy.x, 0.14, enemy.z, 0xdc2626, 0.45, 1.2 + nextCount * 0.25, 0.26, 0, 0, 0);
+      }
+    }
+
+    // Lôi Liên: khi chí mạng nối sét tới tối đa 2 mục tiêu gần nhất
+    if (fx.hasChainLightning && isCrit && targets && targets.length > 1) {
+      const candidates = [];
+      for (let i = 0; i < targets.length; i++) {
+        const t = targets[i];
+        if (!t || t === enemy || t.state === 'DEAD' || t.dissolving) continue;
+        const dist = Math.hypot(t.x - enemy.x, t.z - enemy.z);
+        if (dist <= 11.5) candidates.push({ t, dist });
+      }
+      candidates.sort((a, b) => a.dist - b.dist);
+      const count = Math.min(2, candidates.length);
+      const chainDmg = Math.max(12, Math.round(dmg * 0.58));
+      for (let i = 0; i < count; i++) {
+        const target = candidates[i].t;
+        const y1 = enemy.isBoss === false ? 1.3 : 2.1;
+        const y2 = target.isBoss === false ? 1.3 : 2.1;
+        this._spawnChainLightningArc(enemy.x, y1, enemy.z, target.x, y2, target.z);
+        this._applyHitToEnemy(player, target, {
+          kind: 'skill',
+          damage: chainDmg,
+          heavy: false,
+          hitX: target.x,
+          hitZ: target.z,
+          sparkColor: 0x38bdf8,
+          hitstop: 0.015,
+          shake: 0.14,
+          _isBlessingProc: true,
+        }, pillars);
+      }
+    }
+  }
+
   _applyHitToEnemy(player, boss, info, pillars) {
-    const empowerMul = player.consumeEmpower();
+    const isProc = Boolean(info._isBlessingProc);
+    const fx = player?.blessingEffects || {};
+    const empowerMul = isProc ? 1.0 : player.consumeEmpower();
     const stunMul = boss.isStunned?.() ? BOSS.stunDamageMultiplier : 1.0;
-    const totalMul = empowerMul * stunMul;
-    const isCrit = totalMul > 1.05;
+    const bossMul = boss.isBoss !== false ? (fx.bossDmgMul || 1.0) : 1.0;
+    const critChance = isProc ? 0 : ((info.critChance || 0) + (fx.critChance || 0));
+    const rolledCrit = critChance > 0 && Math.random() < critChance;
+    const critMul = rolledCrit ? (Math.max(1.5, info.critMultiplier || 1.5) + (fx.critDmgBonus || 0)) : 1.0;
+    const totalMul = empowerMul * stunMul * bossMul * critMul;
+    const isCrit = totalMul > 1.05 || rolledCrit;
     const isHeavy = info.heavy || isCrit;
     const dmg = Math.max(1, Math.round(info.damage * totalMul));
 
@@ -3842,7 +4217,7 @@ export class CombatSystem {
       boss.applySlow?.(info.slowFactor || 0.35, info.slowDuration);
     }
     if (info.burnTicks > 0) {
-      const tickDmg = computeFruitBurnTickDamage(info.fruitId, info.skillKey, player.meleeLevel || 0);
+      const tickDmg = computeFruitBurnTickDamage(info.fruitId, info.skillKey, player.stageId || 1);
       boss.applyBurn?.(info.burnTicks, tickDmg, info.burnDuration || 3.0);
     }
     if (info.knockback > 0) {
@@ -3852,15 +4227,17 @@ export class CombatSystem {
     }
 
     const hitstopDur = info.hitstop || JUICE.hitstopTiers.fruitSkill;
-    this.triggerHitstop(hitstopDur);
-    boss.triggerMicroShake?.(hitstopDur, JUICE.targetShakeAmp);
-    this.addShake((info.shake || 0.3) + (isCrit ? 0.22 : 0));
-    this.sound.playHitBoss(isHeavy, isCrit, {
-      kind: info.kind || 'fruit',
-      fruitId: info.fruitId,
-      skillKey: info.skillKey,
-      isFinisher: isCrit || info.skillKey === 'x',
-    });
+    if (!isProc) {
+      this.triggerHitstop(hitstopDur);
+      boss.triggerMicroShake?.(hitstopDur, JUICE.targetShakeAmp);
+      this.addShake((info.shake || 0.3) + (isCrit ? 0.22 : 0));
+      this.sound.playHitBoss(isHeavy, isCrit, {
+        kind: info.kind || 'fruit',
+        fruitId: info.fruitId,
+        skillKey: info.skillKey,
+        isFinisher: isCrit || info.skillKey === 'x',
+      });
+    }
 
     const hx = info.hitX !== undefined ? info.hitX : THREE.MathUtils.lerp(player.x, boss.x, 0.72);
     const hz = info.hitZ !== undefined ? info.hitZ : THREE.MathUtils.lerp(player.z, boss.z, 0.72);
@@ -3878,26 +4255,64 @@ export class CombatSystem {
       awayZ: -awayZ,
       tangX: -awayZ,
       tangZ: awayX,
-      sparkCount: this.hitSparkCounts.combo3,
-      needleCount: this.hitSparkCounts.needles,
+      sparkCount: isProc ? Math.max(2, Math.floor(this.hitSparkCounts.combo12 * 0.6)) : this.hitSparkCounts.combo3,
+      needleCount: isProc ? 0 : this.hitSparkCounts.needles,
       borderColor: sparkBorder,
       coreColor: isCrit ? 0xfef08a : 0xfff8dc,
       dmg,
       numY,
       dmgKind: isCrit ? 'crit' : isHeavy ? 'heavy' : 'normal',
     });
+
+    if (!isProc) {
+      this._processBlessingProcs(player, boss, dmg, isCrit, this._lastTargets || [], pillars);
+    }
   }
 
-  updateFruitEffects(simDt, player, boss, pillars = null) {
-    if (player.state === 'dead' || !boss || boss.state === 'DEAD' || boss.dissolving) return;
-    const enemyRadius = boss.hitRadius || BOSS.hitRadius;
+  updateFruitEffects(simDt, player, bossOrTargets, pillars = null) {
+    if (this._lifestealCooldown > 0) this._lifestealCooldown = Math.max(0, this._lifestealCooldown - simDt);
+    const targets = this._normalizeTargets(bossOrTargets);
+    this._lastTargets = targets;
+    if (player.state === 'dead') return;
+
+    // 0. Tàn Ảnh Lướt (Thẻ Kỹ Năng Huyền Thoại): phát nổ sau 0.6s
+    for (let i = this.dashEchoes.length - 1; i >= 0; i--) {
+      const ec = this.dashEchoes[i];
+      ec.delay -= simDt;
+      if (ec.delay > 0) continue;
+      this.dashEchoes.splice(i, 1);
+      this.vfx?.spawnDemonExplosion(ec.x, 0.1, ec.z, this.isLowQuality ? 0.95 : 1.25);
+      this.sound?.playDemonExplosion?.(1.06, 0.78);
+      this.addShake(0.42);
+      for (let tIdx = 0; tIdx < targets.length; tIdx++) {
+        const enemy = targets[tIdx];
+        const enemyRadius = enemy.hitRadius || BOSS.hitRadius;
+        if (Math.hypot(enemy.x - ec.x, enemy.z - ec.z) <= ec.radius + enemyRadius) {
+          this._applyHitToEnemy(player, enemy, {
+            kind: 'skill',
+            damage: ec.damage,
+            heavy: true,
+            hitX: ec.x,
+            hitZ: ec.z,
+            sparkColor: 0xff2a44,
+            _isBlessingProc: true,
+          }, pillars);
+        }
+      }
+    }
+
+    if (targets.length === 0) return;
 
     // 1. Vùng băng trên mặt đất làm chậm liên tục khi địch đứng bên trong
     for (let i = this.frostZones.length - 1; i >= 0; i--) {
       const fz = this.frostZones[i];
       fz.life -= simDt;
-      if (Math.hypot(boss.x - fz.x, boss.z - fz.z) <= fz.radius + enemyRadius * 0.5) {
-        boss.applySlow?.(fz.slowFactor, 0.6);
+      for (let tIdx = 0; tIdx < targets.length; tIdx++) {
+        const enemy = targets[tIdx];
+        const enemyRadius = enemy.hitRadius || BOSS.hitRadius;
+        if (Math.hypot(enemy.x - fz.x, enemy.z - fz.z) <= fz.radius + enemyRadius * 0.5) {
+          enemy.applySlow?.(fz.slowFactor, 0.6);
+        }
       }
       if (fz.life <= 0) this.frostZones.splice(i, 1);
     }
@@ -3921,15 +4336,19 @@ export class CombatSystem {
       this.particles.spawnDust(imp.x, imp.z, 18);
       this.addShake(imp.shake || 0.85);
 
-      const d = Math.hypot(boss.x - imp.x, boss.z - imp.z);
-      if (d <= imp.radius + enemyRadius) {
-        this._applyHitToEnemy(player, boss, {
-          ...imp,
-          heavy: true,
-          hitX: boss.x,
-          hitZ: boss.z,
-          sparkColor: imp.colorHex,
-        }, pillars);
+      for (let tIdx = 0; tIdx < targets.length; tIdx++) {
+        const enemy = targets[tIdx];
+        const enemyRadius = enemy.hitRadius || BOSS.hitRadius;
+        const d = Math.hypot(enemy.x - imp.x, enemy.z - imp.z);
+        if (d <= imp.radius + enemyRadius) {
+          this._applyHitToEnemy(player, enemy, {
+            ...imp,
+            heavy: true,
+            hitX: enemy.x,
+            hitZ: enemy.z,
+            sparkColor: imp.colorHex,
+          }, pillars);
+        }
       }
     }
 
@@ -3944,9 +4363,17 @@ export class CombatSystem {
         pr.visual.root.position.set(pr.x, pr.y, pr.z);
       }
 
-      let hitEnemy = Math.hypot(boss.x - pr.x, boss.z - pr.z) <= enemyRadius + (pr.hitRadius || 0.8);
+      let hitEnemyObj = null;
+      for (let tIdx = 0; tIdx < targets.length; tIdx++) {
+        const enemy = targets[tIdx];
+        const enemyRadius = enemy.hitRadius || BOSS.hitRadius;
+        if (Math.hypot(enemy.x - pr.x, enemy.z - pr.z) <= enemyRadius + (pr.hitRadius || 0.8)) {
+          hitEnemyObj = enemy;
+          break;
+        }
+      }
       let hitObstacle = false;
-      if (!hitEnemy && pillars) {
+      if (!hitEnemyObj && pillars) {
         for (const p of pillars) {
           if (p && p.intact && Math.hypot(pr.x - p.x, pr.z - p.z) <= p.colRadius + 0.35) {
             hitObstacle = true;
@@ -3954,30 +4381,34 @@ export class CombatSystem {
           }
         }
       }
-      const outOfBounds = pr.traveled >= pr.maxRange || Math.hypot(pr.x, pr.z) >= ARENA.radius;
+      const outOfBounds = pr.traveled >= pr.maxRange || Math.hypot(pr.x, pr.z) >= ARENA.radius + 12;
 
-      if (hitEnemy || hitObstacle || outOfBounds) {
+      if (hitEnemyObj || hitObstacle || outOfBounds) {
         if (pr.aoeRadius > 0) {
           // Hỏa cầu nổ AOE + cột lửa cao 4.5m
           this.vfx?.spawnFlamePillar(pr.x, pr.z, 4.5, 1.55);
           this.vfx?.spawnRing(pr.x, 0.1, pr.z, 0xb91c1c, 0.45, pr.aoeRadius * 1.1, 0.32, 0, 0, 0);
           this.vfx?.spawnFlare(pr.x, 1.4, pr.z, 0xfde047, 0.9, 4.6, 0.25, 0.2);
-          if (Math.hypot(boss.x - pr.x, boss.z - pr.z) <= pr.aoeRadius + enemyRadius) {
-            this._applyHitToEnemy(player, boss, {
-              ...pr,
-              heavy: true,
-              hitX: pr.x,
-              hitZ: pr.z,
-              sparkColor: 0xb91c1c,
-            }, pillars);
+          for (let tIdx = 0; tIdx < targets.length; tIdx++) {
+            const enemy = targets[tIdx];
+            const enemyRadius = enemy.hitRadius || BOSS.hitRadius;
+            if (Math.hypot(enemy.x - pr.x, enemy.z - pr.z) <= pr.aoeRadius + enemyRadius) {
+              this._applyHitToEnemy(player, enemy, {
+                ...pr,
+                heavy: true,
+                hitX: pr.x,
+                hitZ: pr.z,
+                sparkColor: 0xb91c1c,
+              }, pillars);
+            }
           }
-        } else if (hitEnemy) {
+        } else if (hitEnemyObj) {
           const flareCol = pr.sparkColor || 0x0369a1;
           this.vfx?.spawnFlare(pr.x, 1.2, pr.z, flareCol, 0.6, 3.0, 0.2, 0);
           if (pr.visualKind === 'sword_wave') {
             this.vfx?.spawnRing(pr.x, 0.1, pr.z, 0x6b21a8, 0.4, 3.4, 0.26, 0, 0, 0);
           }
-          this._applyHitToEnemy(player, boss, {
+          this._applyHitToEnemy(player, hitEnemyObj, {
             ...pr,
             heavy: pr.visualKind === 'sword_wave',
             hitX: pr.x,
@@ -3992,93 +4423,159 @@ export class CombatSystem {
     }
   }
 
-  triggerEnmaBurst(opts, player, boss, pillars = null) {
-    if (!boss || boss.state === 'DEAD' || boss.dissolving) return;
-    const enemyRadius = boss.hitRadius || BOSS.hitRadius;
-    const d = Math.hypot(boss.x - opts.cx, boss.z - opts.cz);
-    if (d <= opts.radius + enemyRadius) {
-      this._applyHitToEnemy(player, boss, {
-        kind: 'skill',
-        damage: opts.damage,
-        hitstop: opts.hitstop || JUICE.hitstopTiers.combo3,
-        shake: opts.shake || 0.48,
-        hitX: boss.x,
-        hitZ: boss.z,
-        sparkColor: 0x7e22ce,
-      }, pillars);
+  triggerEnmaBurst(opts, player, bossOrTargets, pillars = null) {
+    const targets = this._normalizeTargets(bossOrTargets);
+    for (let i = 0; i < targets.length; i++) {
+      const boss = targets[i];
+      const enemyRadius = boss.hitRadius || BOSS.hitRadius;
+      const d = Math.hypot(boss.x - opts.cx, boss.z - opts.cz);
+      if (d <= opts.radius + enemyRadius) {
+        this._applyHitToEnemy(player, boss, {
+          kind: 'skill',
+          damage: opts.damage,
+          hitstop: opts.hitstop || JUICE.hitstopTiers.combo3,
+          shake: opts.shake || 0.48,
+          hitX: boss.x,
+          hitZ: boss.z,
+          sparkColor: 0x7e22ce,
+        }, pillars);
+      }
     }
   }
 
-  resolveCombat(player, boss, pillars = null) {
-    if (player.state === 'dead' || boss.state === 'DEAD' || boss.dissolving) return;
+  triggerDemonMoonZDetonation(opts, player, bossOrTargets, pillars = null) {
+    const targets = this._normalizeTargets(bossOrTargets);
+    this.vfx?.spawnDemonExplosion(opts.cx, 0.08, opts.cz, 1.38);
+    this.particles.spawnDust(opts.cx, opts.cz, 16);
+    this.particles.spawnHitQuadSparks?.(
+      opts.cx,
+      1.25,
+      opts.cz,
+      opts.dirX || 0,
+      opts.dirZ || 1,
+      this.hitSparkCounts.combo3,
+      DEMON_MOON.palette.crimson,
+      DEMON_MOON.palette.silver,
+    );
+    this.sound.playDemonExplosion(0.92, 0.96);
+    this.triggerHitstop(opts.hitstop || DEMON_MOON.z.hitstop);
+    this.addShake(opts.shake || DEMON_MOON.z.shake);
+    this.cb.onBloomPulse?.(0.35, 0.16);
 
-    const enemyRadius = boss.hitRadius || BOSS.hitRadius;
+    for (let i = 0; i < targets.length; i++) {
+      const boss = targets[i];
+      const enemyRadius = boss.hitRadius || BOSS.hitRadius;
+      const d = Math.hypot(boss.x - opts.cx, boss.z - opts.cz);
+      if (d <= opts.radius + enemyRadius) {
+        const kx = boss.x - player.x;
+        const kz = boss.z - player.z;
+        this._applyHitToEnemy(player, boss, {
+          kind: 'brawler',
+          damage: opts.damage,
+          heavy: true,
+          knockback: opts.knockback || DEMON_MOON.z.knockback,
+          knockDirX: Math.hypot(kx, kz) > 0.08 ? kx : opts.dirX,
+          knockDirZ: Math.hypot(kx, kz) > 0.08 ? kz : opts.dirZ,
+          hitstop: opts.hitstop || DEMON_MOON.z.hitstop,
+          shake: 0.25,
+          hitX: boss.x,
+          hitZ: boss.z,
+          sparkColor: DEMON_MOON.palette.crimson,
+        }, pillars);
+        this.particles.spawnDust(boss.x, boss.z, 8);
+      }
+    }
+  }
 
-    // 1. Kiểm tra người chơi đánh trúng kẻ địch hiện tại (quái thường hoặc boss)
+  triggerDemonMoonXHit(opts, player, bossOrTargets, pillars = null) {
+    const targets = this._normalizeTargets(bossOrTargets);
+    this.vfx?.spawnDemonSlashFlash(opts.cx, 1.35, opts.cz, opts.yaw || 0, Boolean(opts.isFinisher));
+    this.sound.playDemonPunch(opts.soundRate || 1.0, opts.isFinisher ? 0.98 : 0.86);
+
+    if (opts.isFinisher) {
+      this.vfx?.spawnDemonExplosion(opts.cx, 0.12, opts.cz, 1.28);
+      this.sound.playDemonExplosion(1.06, 0.82);
+      this.particles.spawnDust(opts.cx, opts.cz, 14);
+      this.triggerHitstop(opts.hitstop || DEMON_MOON.x.hitstopFinisher);
+      this.addShake(opts.shake || DEMON_MOON.x.shake);
+      this.cb.onBloomPulse?.(0.36, 0.16);
+    } else {
+      this.addShake(0.22);
+    }
+
+    for (let i = 0; i < targets.length; i++) {
+      const boss = targets[i];
+      const enemyRadius = boss.hitRadius || BOSS.hitRadius;
+      const d = Math.hypot(boss.x - opts.cx, boss.z - opts.cz);
+      if (d <= opts.radius + enemyRadius) {
+        this._applyHitToEnemy(player, boss, {
+          kind: 'brawler',
+          damage: opts.damage,
+          heavy: Boolean(opts.isFinisher),
+          knockback: opts.isFinisher ? 3.8 : 0,
+          hitstop: opts.isFinisher ? (opts.hitstop || DEMON_MOON.x.hitstopFinisher) : 0.024,
+          shake: opts.isFinisher ? 0.28 : 0.1,
+          hitX: boss.x,
+          hitZ: boss.z,
+          sparkColor: DEMON_MOON.palette.crimson,
+        }, pillars);
+      }
+    }
+  }
+
+  resolveCombat(player, bossOrTargets, pillars = null) {
+    const targets = this._normalizeTargets(bossOrTargets);
+    if (player.state === 'dead' || targets.length === 0) return;
+
+    // 1. Kiểm tra người chơi đánh trúng các kẻ địch đang sống (quái thường, bầy quái hoặc boss)
     const atk = player.getActiveAttackInfo();
     if (atk) {
-      let hit = false;
-      if (atk.kind === 'combo' || atk.kind === 'brawler' || atk.kind === 'fruit_sector') {
-        hit = pointInSector(
-          boss.x,
-          boss.z,
-          atk.originX,
-          atk.originZ,
-          atk.dirAngle,
-          THREE.MathUtils.degToRad(atk.arcDeg) / 2,
-          atk.range,
-          enemyRadius,
-        );
-      } else if (atk.kind === 'skill' || atk.kind === 'fruit_line') {
-        hit = segmentHitsCircle(
-          atk.startX,
-          atk.startZ,
-          atk.endX,
-          atk.endZ,
-          boss.x,
-          boss.z,
-          enemyRadius + atk.width * 0.5,
-        );
-      } else if (atk.kind === 'fruit_aoe') {
-        hit = Math.hypot(boss.x - atk.cx, boss.z - atk.cz) <= atk.radius + enemyRadius;
+      const hitTargets = [];
+      for (let i = 0; i < targets.length; i++) {
+        const boss = targets[i];
+        const enemyRadius = boss.hitRadius || BOSS.hitRadius;
+        let hit = false;
+        if (atk.kind === 'combo' || atk.kind === 'brawler' || atk.kind === 'demon_brawler' || atk.kind === 'fruit_sector') {
+          hit = pointInSector(
+            boss.x,
+            boss.z,
+            atk.originX,
+            atk.originZ,
+            atk.dirAngle,
+            THREE.MathUtils.degToRad(atk.arcDeg) / 2,
+            atk.range,
+            enemyRadius,
+          );
+        } else if (atk.kind === 'skill' || atk.kind === 'fruit_line') {
+          hit = segmentHitsCircle(
+            atk.startX,
+            atk.startZ,
+            atk.endX,
+            atk.endZ,
+            boss.x,
+            boss.z,
+            enemyRadius + atk.width * 0.5,
+          );
+        } else if (atk.kind === 'fruit_aoe') {
+          hit = Math.hypot(boss.x - atk.cx, boss.z - atk.cz) <= atk.radius + enemyRadius;
+        }
+        if (hit) hitTargets.push(boss);
       }
 
-      if (hit) {
+      if (hitTargets.length > 0) {
         player.hitRegistered = true;
         const empowerMul = player.consumeEmpower();
-        const stunMul = boss.isStunned?.() ? BOSS.stunDamageMultiplier : 1.0;
-        const swordCrit = atk.critChance > 0 && Math.random() < atk.critChance;
-        const critMul = swordCrit ? (atk.critMultiplier || 1.5) : 1.0;
-        const totalMul = empowerMul * stunMul * critMul;
-        const isCrit = totalMul > 1.05 || swordCrit;
+        const comboIdx =
+          atk.kind === 'combo'
+            ? atk.comboStep?.index
+            : (atk.kind === 'brawler' || atk.kind === 'demon_brawler')
+              ? atk.comboIndex
+              : -1;
         const isHeavy =
           (atk.kind === 'combo' && atk.comboStep.index === 2) ||
-          (atk.kind === 'brawler' && atk.comboIndex === 2) ||
+          ((atk.kind === 'brawler' || atk.kind === 'demon_brawler') && atk.comboIndex === 2) ||
           atk.kind === 'skill' ||
           atk.kind.startsWith('fruit_');
-        const dmg = Math.round(atk.damage * totalMul);
-
-        this.totalDamageDealt += dmg;
-        boss.takeDamage(dmg, this.sound, () => {
-          this.addShake(0.68);
-          this.cb.onPhase2?.();
-        });
-
-        if (atk.stunDuration > 0) {
-          boss.enterStun?.(atk.stunDuration);
-        }
-        if (atk.slowDuration > 0) {
-          boss.applySlow?.(atk.slowFactor || 0.35, atk.slowDuration);
-        }
-        if (atk.burnTicks > 0) {
-          const tickDmg = computeFruitBurnTickDamage(atk.fruitId, atk.skillKey, player.meleeLevel || 0);
-          boss.applyBurn?.(atk.burnTicks, tickDmg, atk.burnDuration || 3.0);
-        }
-        if (atk.knockback > 0) {
-          boss.applyKnockback?.(boss.x - player.x, boss.z - player.z, atk.knockback, pillars);
-        }
-
-        const comboIdx = atk.kind === 'combo' ? atk.comboStep?.index : atk.kind === 'brawler' ? atk.comboIndex : -1;
         const hitstopDur =
           atk.kind === 'combo'
             ? (comboIdx === 2 ? JUICE.hitstopTiers.combo3 : JUICE.hitstopTiers.combo12)
@@ -4086,9 +4583,104 @@ export class CombatSystem {
               ? JUICE.hitstopTiers.fruitSkill
               : (atk.hitstop || JUICE.hitstopTiers.combo12);
 
+        this._lastTargets = targets;
+        const fx = player?.blessingEffects || {};
+        let anyCrit = false;
+        for (let hIdx = 0; hIdx < hitTargets.length; hIdx++) {
+          const boss = hitTargets[hIdx];
+          const stunMul = boss.isStunned?.() ? BOSS.stunDamageMultiplier : 1.0;
+          const bossMul = boss.isBoss !== false ? (fx.bossDmgMul || 1.0) : 1.0;
+          const combinedCritChance = (atk.critChance || 0) + (fx.critChance || 0);
+          const swordCrit = combinedCritChance > 0 && Math.random() < combinedCritChance;
+          const critMul = swordCrit ? (Math.max(1.5, atk.critMultiplier || 1.5) + (fx.critDmgBonus || 0)) : 1.0;
+          const totalMul = empowerMul * stunMul * bossMul * critMul;
+          const isCrit = totalMul > 1.05 || swordCrit;
+          if (isCrit) anyCrit = true;
+          const dmg = Math.round(atk.damage * totalMul);
+
+          this.totalDamageDealt += dmg;
+          boss.takeDamage(dmg, this.sound, () => {
+            this.addShake(0.68);
+            this.cb.onPhase2?.();
+          });
+
+          if (atk.stunDuration > 0) {
+            boss.enterStun?.(atk.stunDuration);
+          }
+          if (atk.slowDuration > 0) {
+            boss.applySlow?.(atk.slowFactor || 0.35, atk.slowDuration);
+          }
+          if (atk.burnTicks > 0) {
+            const tickDmg = computeFruitBurnTickDamage(atk.fruitId, atk.skillKey, player.stageId || 1);
+            boss.applyBurn?.(atk.burnTicks, tickDmg, atk.burnDuration || 3.0);
+          }
+          if (atk.knockback > 0) {
+            boss.applyKnockback?.(boss.x - player.x, boss.z - player.z, atk.knockback, pillars);
+          }
+          boss.triggerMicroShake?.(hitstopDur, JUICE.targetShakeAmp);
+          this._processBlessingProcs(player, boss, dmg, isCrit, targets, pillars);
+
+          const hx = THREE.MathUtils.lerp(player.x, boss.x, 0.72);
+          const hz = THREE.MathUtils.lerp(player.z, boss.z, 0.72);
+          const hitY = boss.isBoss === false ? 1.35 : 1.9;
+          const numY = boss.isBoss === false ? 2.2 : 3.2;
+          const dirAngle = atk.dirAngle !== undefined ? atk.dirAngle : player.yaw;
+          const fwdX = Math.sin(dirAngle);
+          const fwdZ = Math.cos(dirAngle);
+          const tangX = atk.tangX !== undefined ? atk.tangX : Math.cos(dirAngle);
+          const tangZ = atk.tangZ !== undefined ? atk.tangZ : -Math.sin(dirAngle);
+
+          let sparkCount = comboIdx === 2 ? this.hitSparkCounts.combo3 : this.hitSparkCounts.combo12;
+          const needleCount = this.hitSparkCounts.needles;
+          let borderColor = atk.sparkBorderColor || 0x047857;
+          const coreColor = isCrit ? 0xfef08a : atk.kind === 'demon_brawler' ? DEMON_MOON.palette.silver : 0xfff8dc;
+          let extraFlareColor = null;
+
+          if (atk.kind === 'demon_brawler') {
+            borderColor = DEMON_MOON.palette.crimson;
+            extraFlareColor = comboIdx === 2 ? DEMON_MOON.palette.silver : DEMON_MOON.palette.glowCrimson;
+            if (hIdx === 0) {
+              this.vfx?.spawnDemonSlashFlash(hx, hitY, hz, dirAngle, comboIdx === 2);
+            }
+          } else if (atk.kind === 'brawler') {
+            borderColor = isCrit ? 0xb45309 : 0x0369a1;
+            extraFlareColor = isCrit ? 0xffe484 : 0x7dd3fc;
+          } else if (atk.kind === 'combo' && comboIdx === 2) {
+            this.vfx?.spawnCombo3Impact(hx, hz, atk.vfxColor || 0xffaa1a, atk.combo3FlareColor || 0xffd066);
+          } else if (atk.kind === 'skill') {
+            const bx = boss.x + Math.sin(player.yaw) * 0.9;
+            const bz = boss.z + Math.cos(player.yaw) * 0.9;
+            this.vfx?.spawnDelayedCrossSlash(bx, hitY, bz, player.yaw, 0.08, player.empowered ? 0xfacc15 : 0x0284c7);
+            sparkCount = this.hitSparkCounts.combo3;
+            borderColor = 0x0369a1;
+          } else if (atk.kind.startsWith('fruit_')) {
+            const fruitCol = FRUIT_BY_ID[atk.fruitId]?.colorHex || 0x0369a1;
+            sparkCount = this.hitSparkCounts.combo3;
+            borderColor = fruitCol;
+            extraFlareColor = isCrit ? 0xffe052 : fruitCol;
+          }
+
+          this._queueImpactRelease({
+            x: hx,
+            y: hitY,
+            z: hz,
+            awayX: -fwdX,
+            awayZ: -fwdZ,
+            tangX,
+            tangZ,
+            sparkCount,
+            needleCount,
+            borderColor,
+            coreColor,
+            extraFlareColor,
+            dmg,
+            numY,
+            dmgKind: isCrit ? 'crit' : isHeavy ? 'heavy' : 'normal',
+          });
+        }
+
         this.triggerHitstop(hitstopDur);
-        boss.triggerMicroShake?.(hitstopDur, JUICE.targetShakeAmp);
-        this.addShake(atk.shake + (isCrit ? 0.22 : 0));
+        this.addShake(atk.shake + (anyCrit ? 0.22 : 0));
 
         const isFinisher =
           comboIdx === 2 ||
@@ -4097,179 +4689,139 @@ export class CombatSystem {
         if (isHeavy) {
           this.cb.onBloomPulse?.(isFinisher ? 0.33 : 0.3, 0.12);
         }
-        this.sound.playHitBoss(isHeavy, isCrit, {
-          kind: atk.kind,
+        this.sound.playHitBoss(isHeavy, anyCrit, {
+          kind: atk.kind === 'demon_brawler' ? 'brawler' : atk.kind,
           comboIndex: comboIdx,
           fruitId: atk.fruitId,
           isFinisher,
-          isBoss: boss.isBoss !== false,
-        });
-
-        const hx = THREE.MathUtils.lerp(player.x, boss.x, 0.72);
-        const hz = THREE.MathUtils.lerp(player.z, boss.z, 0.72);
-        const hitY = boss.isBoss === false ? 1.35 : 1.9;
-        const numY = boss.isBoss === false ? 2.2 : 3.2;
-        const dirAngle = atk.dirAngle !== undefined ? atk.dirAngle : player.yaw;
-        const fwdX = Math.sin(dirAngle);
-        const fwdZ = Math.cos(dirAngle);
-        const tangX = atk.tangX !== undefined ? atk.tangX : Math.cos(dirAngle);
-        const tangZ = atk.tangZ !== undefined ? atk.tangZ : -Math.sin(dirAngle);
-
-        let sparkCount = comboIdx === 2 ? this.hitSparkCounts.combo3 : this.hitSparkCounts.combo12;
-        let needleCount = this.hitSparkCounts.needles;
-        let borderColor = atk.sparkBorderColor || 0x047857;
-        let coreColor = isCrit ? 0xfef08a : 0xfff8dc;
-        let extraFlareColor = null;
-
-        if (atk.kind === 'brawler') {
-          borderColor = isCrit ? 0xb45309 : 0x0369a1;
-          extraFlareColor = isCrit ? 0xffe484 : 0x7dd3fc;
-        } else if (atk.kind === 'combo' && comboIdx === 2) {
-          this.vfx?.spawnCombo3Impact(hx, hz, atk.vfxColor || 0xffaa1a, atk.combo3FlareColor || 0xffd066);
-        } else if (atk.kind === 'skill') {
-          const bx = boss.x + Math.sin(player.yaw) * 0.9;
-          const bz = boss.z + Math.cos(player.yaw) * 0.9;
-          this.vfx?.spawnDelayedCrossSlash(bx, hitY, bz, player.yaw, 0.08, player.empowered ? 0xfacc15 : 0x0284c7);
-          sparkCount = this.hitSparkCounts.combo3;
-          borderColor = 0x0369a1;
-        } else if (atk.kind.startsWith('fruit_')) {
-          const fruitCol = FRUIT_BY_ID[atk.fruitId]?.colorHex || 0x0369a1;
-          sparkCount = this.hitSparkCounts.combo3;
-          borderColor = fruitCol;
-          extraFlareColor = isCrit ? 0xffe052 : fruitCol;
-        }
-
-        // Hàng đợi bung tia lửa + kim sáng + số sát thương đúng lúc nhả hitstop
-        this._queueImpactRelease({
-          x: hx,
-          y: hitY,
-          z: hz,
-          awayX: -fwdX,
-          awayZ: -fwdZ,
-          tangX,
-          tangZ,
-          sparkCount,
-          needleCount,
-          borderColor,
-          coreColor,
-          extraFlareColor,
-          dmg,
-          numY,
-          dmgKind: isCrit ? 'crit' : isHeavy ? 'heavy' : 'normal',
+          isBoss: hitTargets[0].isBoss !== false,
         });
       }
     }
 
-    // 2. Boss húc trúng cột đá khi lao (charge) -> vỡ cột đá & choáng Boss 2.0s
-    if (pillars && boss.isBoss !== false && boss.state === 'ATTACK' && boss.currentAttack === 'charge') {
-      const hitDist = enemyRadius * 0.85;
-      for (let i = 0; i < pillars.length; i++) {
-        const p = pillars[i];
-        if (!p || !p.intact) continue;
-        const d = Math.hypot(boss.x - p.x, boss.z - p.z);
-        if (d <= hitDist + p.colRadius) {
-          p.intact = false;
-          this.pillarsBroken++;
-          this.debris?.spawnShatter(p.x, 0.65, p.z, p.height, 26);
-          this.particles.spawnDust(p.x, p.z, 20);
-          this.particles.spawnSparks(p.x, 1.8, p.z, 18, 0xffd080);
-          this.sound.playPillarShatter();
-          this.triggerHitstop(0.068);
-          this.addShake(0.76);
-          boss.enterStun(BOSS.pillarStunDuration);
-          this.cb.onPillarShatter?.(p, i);
-          return;
-        }
-      }
-    }
+    // 2–5. Kiểm tra từng kẻ địch đánh trúng cột đá & người chơi
+    for (let tIdx = 0; tIdx < targets.length; tIdx++) {
+      const boss = targets[tIdx];
+      const enemyRadius = boss.hitRadius || BOSS.hitRadius;
 
-    // 3. Kiểm tra kẻ địch đánh trúng người chơi (kiểm tra Phản đòn trước!)
-    if (boss.state === 'ATTACK' && !boss.attackHitApplied) {
-      const spec = boss.getCurrentAttackSpec ? boss.getCurrentAttackSpec() : BOSS.attacks[boss.currentAttack];
-      if (!spec) return;
-      let inDanger = false;
-      let damage = 0;
-
-      if (boss.currentAttack === 'sweep') {
-        if (boss.stateTimer >= spec.activeStart && boss.stateTimer <= spec.activeEnd) {
-          inDanger = pointInSector(
-            player.x,
-            player.z,
-            boss.telegraphOrigin.x,
-            boss.telegraphOrigin.z,
-            boss.telegraphYaw,
-            THREE.MathUtils.degToRad(spec.arcDeg) / 2,
-            spec.radius,
-            PLAYER.hitRadius,
-          );
-          damage = spec.damage;
-        }
-      } else if (boss.currentAttack === 'charge') {
-        if (boss.stateTimer >= spec.activeStart && boss.stateTimer <= spec.activeEnd) {
-          const boxLen = boss.isBoss === false ? 2.4 : 3.8;
-          const backOff = boss.isBoss === false ? 0.9 : 1.4;
-          inDanger = pointInOrientedBox(
-            player.x,
-            player.z,
-            boss.x - boss.chargeDir.x * backOff,
-            boss.z - boss.chargeDir.z * backOff,
-            boss.telegraphYaw,
-            boxLen,
-            spec.width,
-            PLAYER.hitRadius,
-          );
-          damage = spec.damage;
-        }
-      } else if (boss.currentAttack === 'slam') {
-        if (boss.stateTimer >= spec.impactTime && boss.stateTimer <= spec.impactTime + 0.14) {
-          inDanger = Math.hypot(player.x - boss.x, player.z - boss.z) <= spec.telegraphRadius + PLAYER.hitRadius;
-          damage = spec.slamDamage;
+      // 2. Boss húc trúng cột đá khi lao (charge) -> vỡ cột đá & choáng Boss 2.0s
+      if (pillars && boss.isBoss !== false && boss.state === 'ATTACK' && boss.currentAttack === 'charge') {
+        const hitDist = enemyRadius * 0.85;
+        for (let i = 0; i < pillars.length; i++) {
+          const p = pillars[i];
+          if (!p || !p.intact) continue;
+          const d = Math.hypot(boss.x - p.x, boss.z - p.z);
+          if (d <= hitDist + p.colRadius) {
+            p.intact = false;
+            this.pillarsBroken++;
+            this.debris?.spawnShatter(p.x, 0.65, p.z, p.height, 26);
+            this.particles.spawnDust(p.x, p.z, 20);
+            this.particles.spawnSparks(p.x, 1.8, p.z, 18, 0xffd080);
+            this.sound.playPillarShatter();
+            this.triggerHitstop(0.068);
+            this.addShake(0.76);
+            boss.enterStun?.(BOSS.pillarStunDuration);
+            this.cb.onPillarShatter?.(p, i);
+            return;
+          }
         }
       }
 
-      if (inDanger) {
+      // 3. Kiểm tra kẻ địch đánh trúng người chơi (kiểm tra Phản đòn trước!)
+      if (boss.state === 'ATTACK' && !boss.attackHitApplied) {
+        const spec = boss.getCurrentAttackSpec ? boss.getCurrentAttackSpec() : BOSS.attacks[boss.currentAttack];
+        if (spec) {
+          let inDanger = false;
+          let damage = 0;
+
+          if (typeof boss.checkActiveAttackHit === 'function') {
+            const custom = boss.checkActiveAttackHit(player.x, player.z, PLAYER.hitRadius);
+            if (custom) {
+              inDanger = true;
+              damage = custom.damage;
+            }
+          } else if (boss.currentAttack === 'sweep') {
+            if (boss.stateTimer >= spec.activeStart && boss.stateTimer <= spec.activeEnd) {
+              inDanger = pointInSector(
+                player.x,
+                player.z,
+                boss.telegraphOrigin.x,
+                boss.telegraphOrigin.z,
+                boss.telegraphYaw,
+                THREE.MathUtils.degToRad(spec.arcDeg) / 2,
+                spec.radius,
+                PLAYER.hitRadius,
+              );
+              damage = spec.damage;
+            }
+          } else if (boss.currentAttack === 'charge') {
+            if (boss.stateTimer >= spec.activeStart && boss.stateTimer <= spec.activeEnd) {
+              const boxLen = boss.isBoss === false ? 2.4 : 3.8;
+              const backOff = boss.isBoss === false ? 0.9 : 1.4;
+              inDanger = pointInOrientedBox(
+                player.x,
+                player.z,
+                boss.x - boss.chargeDir.x * backOff,
+                boss.z - boss.chargeDir.z * backOff,
+                boss.telegraphYaw,
+                boxLen,
+                spec.width,
+                PLAYER.hitRadius,
+              );
+              damage = spec.damage;
+            }
+          } else if (boss.currentAttack === 'slam') {
+            if (boss.stateTimer >= spec.impactTime && boss.stateTimer <= spec.impactTime + 0.14) {
+              inDanger = Math.hypot(player.x - boss.x, player.z - boss.z) <= spec.telegraphRadius + PLAYER.hitRadius;
+              damage = spec.slamDamage;
+            }
+          }
+
+          if (inDanger) {
+            if (player.isParrying?.()) {
+              boss.attackHitApplied = true;
+              this._applyParrySuccess(player, boss);
+            } else if (!player.isInvulnerable()) {
+              boss.attackHitApplied = true;
+              this._applyBossHitToPlayer(player, boss, damage, spec.shake || 0.32);
+            }
+          }
+        }
+      }
+
+      // 4. Kiểm tra sóng vòng tròn từ chiêu đập đất
+      if (boss.waveActive && !boss.waveHitPlayer) {
+        const waveDmg = boss.getWaveDamage ? boss.getWaveDamage() : BOSS.attacks.slam.waveDamage;
+        const onWave = pointOnExpandingRing(
+          player.x,
+          player.z,
+          boss.waveOrigin.x,
+          boss.waveOrigin.z,
+          boss.waveRadius,
+          BOSS.attacks.slam.ringWidth,
+          PLAYER.hitRadius * 0.65,
+        );
+        if (onWave) {
+          if (player.isParrying?.()) {
+            boss.waveHitPlayer = true;
+            this._applyParrySuccess(player, boss);
+          } else if (!player.isInvulnerable()) {
+            boss.waveHitPlayer = true;
+            this._applyBossHitToPlayer(player, boss, waveDmg, 0.44);
+          }
+        }
+      }
+
+      // 5. Kiểm tra chiêu hazard (Gai Đất, Thiên Thạch, Sóng Nửa Sân, Ảnh Kiếm, chiêu Boss Hầm Ngục)
+      const hazard = boss.checkHazardDanger?.(player.x, player.z, PLAYER.hitRadius);
+      if (hazard) {
         if (player.isParrying?.()) {
-          boss.attackHitApplied = true;
+          boss.consumeHazardHit?.(hazard.tag, true);
           this._applyParrySuccess(player, boss);
         } else if (!player.isInvulnerable()) {
-          boss.attackHitApplied = true;
-          this._applyBossHitToPlayer(player, boss, damage, spec.shake);
+          boss.consumeHazardHit?.(hazard.tag, false);
+          this._applyBossHitToPlayer(player, boss, hazard.damage, hazard.shake || 0.5);
         }
-      }
-    }
-
-    // 4. Kiểm tra sóng vòng tròn từ chiêu đập đất
-    if (boss.waveActive && !boss.waveHitPlayer) {
-      const waveDmg = boss.getWaveDamage ? boss.getWaveDamage() : BOSS.attacks.slam.waveDamage;
-      const onWave = pointOnExpandingRing(
-        player.x,
-        player.z,
-        boss.waveOrigin.x,
-        boss.waveOrigin.z,
-        boss.waveRadius,
-        BOSS.attacks.slam.ringWidth,
-        PLAYER.hitRadius * 0.65,
-      );
-      if (onWave) {
-        if (player.isParrying?.()) {
-          boss.waveHitPlayer = true;
-          this._applyParrySuccess(player, boss);
-        } else if (!player.isInvulnerable()) {
-          boss.waveHitPlayer = true;
-          this._applyBossHitToPlayer(player, boss, waveDmg, 0.44);
-        }
-      }
-    }
-
-    // 5. Kiểm tra 4 chiêu Boss tiến hóa cộng dồn (Gai Đất, Thiên Thạch, Sóng Nửa Sân, Ảnh Kiếm)
-    const hazard = boss.checkHazardDanger?.(player.x, player.z, PLAYER.hitRadius);
-    if (hazard) {
-      if (player.isParrying?.()) {
-        boss.consumeHazardHit?.(hazard.tag, true);
-        this._applyParrySuccess(player, boss);
-      } else if (!player.isInvulnerable()) {
-        boss.consumeHazardHit?.(hazard.tag, false);
-        this._applyBossHitToPlayer(player, boss, hazard.damage, hazard.shake || 0.5);
       }
     }
   }

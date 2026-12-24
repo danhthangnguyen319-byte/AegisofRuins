@@ -6,7 +6,10 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import {
   ARENA,
+  BLESSING_STAGES,
   CAMERA,
+  DEMON_MOON,
+  DUNGEON,
   ENCOUNTER_FX,
   FRUIT_BY_ID,
   FRUITS,
@@ -14,33 +17,37 @@ import {
   HOTBAR_SLOTS,
   JUICE,
   PLAYER,
+  REROLL_COSTS,
   STAGES,
-  STATS_CONFIG,
   SWORDS,
   SWORD_BY_ID,
   activateDevMode,
+  computeDemonMoonComboDamage,
+  computeDemonMoonSkillDamage,
   computeFruitSkillDamage,
   computePlayerStats,
   computeSwordComboDamage,
   deactivateDevMode,
   detectDefaultGraphicsQuality,
+  getBlessingCardView,
   getBossRewardCoins,
   isDevModeActive,
   isTouchDevice,
   loadProgress,
+  rollBlessingChoices,
   saveProgress,
-  totalSpentStatPoints,
   verifyDevAccessCode,
 } from './config.js';
 import { Player } from './player.js';
-import { Boss } from './boss.js';
-import { CombatSystem, DebrisPool, ParticlePool, SoundEngine, VfxPool } from './combat.js';
+import { Boss, DemonMoonMasterBoss, DungeonHoundEnemy, ThreeHeadedHoundBoss } from './boss.js';
+import { CombatSystem, DebrisPool, ParticlePool, SoundEngine, VfxPool, cameraPullInFraction } from './combat.js';
 
 // ===== DOM refs =====
 const canvas = document.getElementById('game-canvas');
 const coinCountEl = document.getElementById('coin-count');
-const btnStats = document.getElementById('btn-stats');
-const statsBadgeDot = document.getElementById('stats-badge-dot');
+const btnBlessingHud = document.getElementById('btn-blessing-hud');
+const blessingHudIcon = document.getElementById('blessing-hud-icon');
+const blessingHudLabel = document.getElementById('blessing-hud-label');
 const btnSkills = document.getElementById('btn-skills');
 const skillsBadgeDot = document.getElementById('skills-badge-dot');
 const btnStages = document.getElementById('btn-stages');
@@ -55,7 +62,6 @@ const btnTitleStages = document.getElementById('btn-title-stages');
 const btnTitleSkills = document.getElementById('btn-title-skills');
 const btnTitleSettings = document.getElementById('btn-title-settings');
 const btnRetry = document.getElementById('btn-retry');
-const btnEndStats = document.getElementById('btn-end-stats');
 const btnEndSkills = document.getElementById('btn-end-skills');
 const btnOpenBrowser = document.getElementById('btn-open-browser');
 const browserTipPopover = document.getElementById('browser-tip-popover');
@@ -80,11 +86,15 @@ const statFruitsItem = document.getElementById('stat-fruits-item');
 const statFruits = document.getElementById('stat-fruits');
 const endTribute = document.getElementById('end-tribute');
 
-const statsModal = document.getElementById('stats-modal');
-const statsCoinsEl = document.getElementById('stats-coins');
-const statsListEl = document.getElementById('stats-list');
-const btnStatsReset = document.getElementById('btn-stats-reset');
-const btnStatsClose = document.getElementById('btn-stats-close');
+const blessingSelectModal = document.getElementById('blessing-select-modal');
+const blessingSelectSubtitle = document.getElementById('blessing-select-subtitle');
+const blessingCoinsEl = document.getElementById('blessing-coins');
+const blessingCardsGrid = document.getElementById('blessing-cards-grid');
+const btnBlessingReroll = document.getElementById('btn-blessing-reroll');
+
+const blessingDetailModal = document.getElementById('blessing-detail-modal');
+const blessingDetailContent = document.getElementById('blessing-detail-content');
+const btnBlessingDetailClose = document.getElementById('btn-blessing-detail-close');
 
 const skillShopModal = document.getElementById('skill-shop-modal');
 const skillShopSubtitle = document.getElementById('skill-shop-subtitle');
@@ -118,6 +128,9 @@ const btnDevHeal = document.getElementById('btn-dev-heal');
 const btnDevExit = document.getElementById('btn-dev-exit');
 
 const hotbarButtons = Array.from(document.querySelectorAll('#hotbar-dock .hotbar-slot'));
+const hotbarSlotBrawler = document.getElementById('hotbar-slot-brawler');
+const hotbarBrawlerIconWrap = document.getElementById('hotbar-brawler-icon-wrap');
+const hotbarBrawlerLabel = document.getElementById('hotbar-brawler-label');
 const hotbarSlotSword = document.getElementById('hotbar-slot-sword');
 const hotbarSwordIconWrap = document.getElementById('hotbar-sword-icon-wrap');
 const hotbarSwordLabel = document.getElementById('hotbar-sword-label');
@@ -125,11 +138,25 @@ const hotbarSlotFruit = document.getElementById('hotbar-slot-fruit');
 const hotbarFruitIconWrap = document.getElementById('hotbar-fruit-icon-wrap');
 const hotbarFruitLabel = document.getElementById('hotbar-fruit-label');
 
+const npcInteractBtn = document.getElementById('npc-interact-btn');
+const npcInteractLabel = document.getElementById('npc-interact-label');
+const npcDialogueModal = document.getElementById('npc-dialogue-modal');
+const npcDialogueKicker = document.getElementById('npc-dialogue-kicker');
+const npcDialogueText = document.getElementById('npc-dialogue-text');
+const npcBtnLater = document.getElementById('npc-btn-later');
+const npcBtnEnterDungeon = document.getElementById('npc-btn-enter-dungeon');
+const npcBtnClaimUnlock = document.getElementById('npc-btn-claim-unlock');
+const demonUnlockModal = document.getElementById('demon-unlock-modal');
+const demonUnlockSkills = document.getElementById('demon-unlock-skills');
+const btnDemonReturnStage10 = document.getElementById('btn-demon-return-stage10');
+const btnDungeonRetryFloor = document.getElementById('btn-dungeon-retry-floor');
+const btnDungeonExit = document.getElementById('btn-dungeon-exit');
+
 const stageClearModal = document.getElementById('stage-clear-modal');
 const clearStageSub = document.getElementById('clear-stage-sub');
 const clearTitle = document.getElementById('clear-title');
 const clearRewardText = document.getElementById('clear-reward-text');
-const btnClearStats = document.getElementById('btn-clear-stats');
+const btnClearBlessing = document.getElementById('btn-clear-blessing');
 const btnClearSkills = document.getElementById('btn-clear-skills');
 const btnNextStage = document.getElementById('btn-next-stage');
 
@@ -236,6 +263,34 @@ function getFruitSkillSvg(fruitId, key) {
   if (key === 'z') return getFruitSvg(fruitId, 20);
   // Chiêu X mang hình vòng bùng nổ / thiên giáng
   return `<svg class="svg-2tone" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle class="svg-fill-tone" cx="12" cy="12" r="7.5"></circle><polygon points="12,3 14.4,9.6 21,12 14.4,14.4 12,21 9.6,14.4 3,12 9.6,9.6"></polygon></svg>`;
+}
+
+function getDemonMoonSkillSvg(key) {
+  if (key === 'z') {
+    return `<svg class="svg-2tone" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path class="svg-fill-tone" d="M16.5 3.5A8.5 8.5 0 1 0 20.5 16a7 7 0 1 1-4-12.5z"></path><path d="M16.5 3.5A8.5 8.5 0 1 0 20.5 16a7 7 0 1 1-4-12.5z"></path><path d="M11 11l6-2-2 6"></path></svg>`;
+  }
+  return `<svg class="svg-2tone" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle class="svg-fill-tone" cx="12" cy="12" r="5"></circle><line x1="12" y1="2" x2="12" y2="7"></line><line x1="12" y1="17" x2="12" y2="22"></line><line x1="2" y1="12" x2="7" y2="12"></line><line x1="17" y1="12" x2="22" y2="12"></line></svg>`;
+}
+
+function mountDemonMoonIconImg(container, fallbackSize = 26, imgBoxClass = '') {
+  if (!container) return;
+  if (imgBoxClass) container.classList.add(imgBoxClass);
+  container.innerHTML = '';
+  const img = document.createElement('img');
+  img.className = 'fruit-icon-img';
+  img.src = DEMON_MOON.icon;
+  img.alt = DEMON_MOON.name;
+  img.decoding = 'async';
+  img.draggable = false;
+  img.addEventListener(
+    'error',
+    () => {
+      if (imgBoxClass) container.classList.remove(imgBoxClass);
+      container.innerHTML = WEAPON_SVG.brawler;
+    },
+    { once: true },
+  );
+  container.appendChild(img);
 }
 
 function mountFruitIconImg(container, fruitId, fallbackSize = 26, imgBoxClass = '') {
@@ -564,6 +619,7 @@ function createRadialGlowTexture(size, stops) {
 
 // ===== Bầu trời nắng trưa & Tia nắng =====
 const sunbeams = [];
+let skyMesh = null;
 let skyUniforms = null;
 let sunFlareGroup = null;
 let dustPoints = null;
@@ -636,7 +692,8 @@ function buildSkyDome() {
       }
     `,
   });
-  scene.add(new THREE.Mesh(skyGeo, skyMat));
+  skyMesh = new THREE.Mesh(skyGeo, skyMat);
+  scene.add(skyMesh);
 }
 
 function buildSunAndAtmosphere() {
@@ -1072,6 +1129,8 @@ const pillars = [];
 let rimGlowMat = null;
 let distantRuinsMesh = null;
 let currentArenaThemeId = null;
+let sanctuaryNpc = null;
+const sanctuaryMeshes = [];
 
 function trackArenaGeo(geo) {
   arenaDisposables.geometries.push(geo);
@@ -1108,6 +1167,8 @@ function disposeCurrentArena() {
   pillars.length = 0;
   rimGlowMat = null;
   distantRuinsMesh = null;
+  sanctuaryNpc = null;
+  sanctuaryMeshes.length = 0;
 }
 
 function createArenaTextures(size, buildPbrMaps, themeId) {
@@ -1770,11 +1831,205 @@ function buildArenaForTheme(themeId) {
     distantRuinsMesh.receiveShadow = false;
     arenaGroup.add(distantRuinsMesh);
   }
+
+  if (themeId === 'stage10' && !progress.hasDemonMoonStyle) {
+    buildStage10Sanctuary(stoneMat, trimMat, rockUnderMat);
+  }
+}
+
+function buildStage10Sanctuary(stoneMat, trimMat, rockUnderMat) {
+  const sGroup = new THREE.Group();
+  const bridgeLen = DUNGEON.sanctuaryBridgeEndX - DUNGEON.sanctuaryBridgeStartX;
+  const bridgeMidX = (DUNGEON.sanctuaryBridgeStartX + DUNGEON.sanctuaryBridgeEndX) * 0.5;
+
+  // Cầu đá nối từ mép Đông Màn 10 ra khu biệt lập
+  const deckGeo = trackArenaGeo(new THREE.BoxGeometry(bridgeLen + 1.8, 0.72, 4.4));
+  const deck = new THREE.Mesh(deckGeo, stoneMat.std);
+  deck.position.set(bridgeMidX, -0.36, 0);
+  deck.receiveShadow = true;
+  deck.userData.matEntry = stoneMat;
+  sGroup.add(deck);
+
+  const railGeo = trackArenaGeo(new THREE.BoxGeometry(bridgeLen + 1.0, 0.38, 0.28));
+  for (const sz of [-2.12, 2.12]) {
+    const rail = new THREE.Mesh(railGeo, trimMat.std);
+    rail.position.set(bridgeMidX, 0.19, sz);
+    rail.userData.matEntry = trimMat;
+    sGroup.add(rail);
+  }
+
+  // Bục tròn khu vực biệt lập của Tông Sư Quỷ Nguyệt
+  const tx = DUNGEON.sanctuaryTerraceX;
+  const tz = DUNGEON.sanctuaryTerraceZ;
+  const tr = DUNGEON.sanctuaryTerraceRadius;
+  const terraceGeo = trackArenaGeo(new THREE.CylinderGeometry(tr, tr + 0.45, 0.9, 28));
+  const terrace = new THREE.Mesh(terraceGeo, stoneMat.std);
+  terrace.position.set(tx, -0.45, tz);
+  terrace.receiveShadow = true;
+  terrace.userData.matEntry = stoneMat;
+  sGroup.add(terrace);
+
+  const baseGeo = trackArenaGeo(new THREE.CylinderGeometry(tr + 0.45, tr + 2.8, 6.2, 18));
+  const baseRock = new THREE.Mesh(baseGeo, rockUnderMat.std);
+  baseRock.position.set(tx, -3.9, tz);
+  baseRock.userData.matEntry = rockUnderMat;
+  sGroup.add(baseRock);
+
+  const curbGeo = trackArenaGeo(new THREE.TorusGeometry(tr, 0.24, 8, 32));
+  curbGeo.rotateX(Math.PI / 2);
+  const curb = new THREE.Mesh(curbGeo, trimMat.std);
+  curb.position.set(tx, 0.08, tz);
+  curb.userData.matEntry = trimMat;
+  sGroup.add(curb);
+
+  // Vòng ấn đỏ-bạc & 2 trụ đèn đá cổ bên Tông Sư
+  const moonSealMat = new THREE.MeshBasicMaterial({
+    color: DEMON_MOON.palette.crimson,
+    transparent: true,
+    opacity: 0.72,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  arenaDisposables.materials.push(moonSealMat);
+  const sealGeo = trackArenaGeo(new THREE.RingGeometry(1.75, 2.08, 32));
+  sealGeo.rotateX(-Math.PI / 2);
+  const sealMesh = new THREE.Mesh(sealGeo, moonSealMat);
+  sealMesh.position.set(tx + 0.55, 0.03, tz);
+  sGroup.add(sealMesh);
+
+  const lanternGlowMat = new THREE.MeshBasicMaterial({
+    color: DEMON_MOON.palette.glowCrimson,
+    toneMapped: false,
+  });
+  arenaDisposables.materials.push(lanternGlowMat);
+  const postGeo = trackArenaGeo(new THREE.CylinderGeometry(0.24, 0.3, 2.25, 7));
+  const orbGeo = trackArenaGeo(new THREE.OctahedronGeometry(0.26, 0));
+  for (const lz of [-3.3, 3.3]) {
+    const post = new THREE.Mesh(postGeo, stoneMat.std);
+    post.position.set(tx + 1.4, 1.12, lz);
+    post.userData.matEntry = stoneMat;
+    sGroup.add(post);
+
+    const orb = new THREE.Mesh(orbGeo, lanternGlowMat);
+    orb.position.set(tx + 1.4, 2.48, lz);
+    sGroup.add(orb);
+  }
+
+  // Mô hình NPC Tông Sư Quỷ Nguyệt đứng trên bục nhìn về phía cầu đá
+  const npcGrp = new THREE.Group();
+  const npcX = tx + 0.55;
+  const npcZ = tz;
+  npcGrp.position.set(npcX, 0, npcZ);
+  npcGrp.rotation.y = -Math.PI / 2;
+
+  const npcCloth = regArenaMat({ color: 0x160c14, roughness: 0.78 }, { color: 0x1f121c });
+  const npcHaori = regArenaMat(
+    { color: 0x8f1122, emissive: 0x3b050b, emissiveIntensity: 0.32, roughness: 0.62 },
+    { color: 0xa3162a },
+  );
+  const npcSkin = regArenaMat({ color: 0xdcb8a2, roughness: 0.7 }, { color: 0xe6c3ad });
+  const npcKasa = regArenaMat({ color: 0x261914, roughness: 0.8 }, { color: 0x36241d });
+
+  const npcLegGeo = trackArenaGeo(new THREE.CylinderGeometry(0.15, 0.22, 0.9, 7));
+  for (const sx of [-0.18, 0.18]) {
+    const leg = new THREE.Mesh(npcLegGeo, npcCloth.std);
+    leg.position.set(sx, 0.45, 0);
+    leg.userData.matEntry = npcCloth;
+    npcGrp.add(leg);
+  }
+  const npcTorsoGeo = trackArenaGeo(new THREE.CylinderGeometry(0.32, 0.26, 0.78, 8));
+  const npcTorso = new THREE.Mesh(npcTorsoGeo, npcHaori.std);
+  npcTorso.position.y = 1.28;
+  npcTorso.userData.matEntry = npcHaori;
+  npcGrp.add(npcTorso);
+
+  const npcHeadGeo = trackArenaGeo(new THREE.SphereGeometry(0.19, 10, 8));
+  const npcHead = new THREE.Mesh(npcHeadGeo, npcSkin.std);
+  npcHead.position.y = 1.82;
+  npcHead.userData.matEntry = npcSkin;
+  npcGrp.add(npcHead);
+
+  const npcKasaGeo = trackArenaGeo(new THREE.ConeGeometry(0.62, 0.25, 14));
+  const npcKasaMesh = new THREE.Mesh(npcKasaGeo, npcKasa.std);
+  npcKasaMesh.position.y = 1.98;
+  npcKasaMesh.userData.matEntry = npcKasa;
+  npcGrp.add(npcKasaMesh);
+
+  const npcCrestGeo = trackArenaGeo(new THREE.TorusGeometry(0.13, 0.02, 6, 14, Math.PI * 1.2));
+  const npcCrest = new THREE.Mesh(npcCrestGeo, lanternGlowMat);
+  npcCrest.position.set(0, 2.08, 0.24);
+  npcCrest.rotation.z = Math.PI * 0.85;
+  npcGrp.add(npcCrest);
+
+  const npcArmGeo = trackArenaGeo(new THREE.CylinderGeometry(0.09, 0.08, 0.62, 7));
+  for (const sx of [-0.36, 0.36]) {
+    const arm = new THREE.Mesh(npcArmGeo, npcCloth.std);
+    arm.position.set(sx, 1.25, 0.06);
+    arm.rotation.x = -0.32;
+    arm.userData.matEntry = npcCloth;
+    npcGrp.add(arm);
+  }
+
+  sGroup.add(npcGrp);
+  arenaGroup.add(sGroup);
+  sanctuaryMeshes.push(sGroup);
+  sanctuaryNpc = {
+    group: npcGrp,
+    sealMesh,
+    x: npcX,
+    z: npcZ,
+    baseY: 0,
+  };
+}
+
+function stage10ClampBounds(x, z) {
+  // Cho phép đi tự do trên đảo tròn chính (r <= ARENA.playerMaxRadius), cầu đá phía Đông và bục tròn Tông Sư
+  const r = Math.hypot(x, z);
+  if (r <= ARENA.playerMaxRadius) return { x, z };
+  const tx = DUNGEON.sanctuaryTerraceX;
+  const tz = DUNGEON.sanctuaryTerraceZ;
+  const maxTerraceR = DUNGEON.sanctuaryTerraceRadius - 0.65;
+  const dTerrace = Math.hypot(x - tx, z - tz);
+  if (dTerrace <= maxTerraceR) return { x, z };
+  const onBridge = x >= 15.8 && x <= 26.8 && Math.abs(z) <= 1.85;
+  if (onBridge) return { x, z };
+
+  if (x > 16.0) {
+    if (x >= 25.0) {
+      const s = maxTerraceR / Math.max(1e-4, dTerrace);
+      return { x: tx + (x - tx) * s, z: tz + (z - tz) * s };
+    }
+    return {
+      x: THREE.MathUtils.clamp(x, 16.0, 26.8),
+      z: THREE.MathUtils.clamp(z, -1.85, 1.85),
+    };
+  }
+  const s = ARENA.playerMaxRadius / Math.max(1e-4, r);
+  return { x: x * s, z: z * s };
+}
+
+function stage10CameraPull(px, pz, desiredX, desiredZ, pillarsArg) {
+  // Khi đang đi trên cầu đá / bục Tông Sư phía Đông, không kéo camera về tâm đảo
+  if (px >= 15.5 || desiredX >= 15.5) {
+    return 1.0;
+  }
+  return cameraPullInFraction(px, pz, desiredX, desiredZ, pillarsArg, ARENA.radius - 0.45, 0.55);
+}
+
+function syncStage10BoundsHandler() {
+  if (!inDungeon && stageIndex === 9 && !progress.hasDemonMoonStyle) {
+    player.setBoundsHandlers(stage10ClampBounds, stage10CameraPull);
+  } else if (!inDungeon) {
+    player.setBoundsHandlers(null, null);
+  }
 }
 
 function ensureArenaTheme(themeId) {
   const target = themeId || 'default';
-  if (currentArenaThemeId !== target) {
+  const needsSanctuaryRebuild =
+    target === 'stage10' &&
+    ((!progress.hasDemonMoonStyle && !sanctuaryNpc) || (progress.hasDemonMoonStyle && sanctuaryNpc));
+  if (currentArenaThemeId !== target || needsSanctuaryRebuild) {
     buildArenaForTheme(target);
     applyGraphicsQuality(currentQuality);
   }
@@ -1794,12 +2049,13 @@ const progress = loadProgress();
 const player = new Player(scene);
 player.setVfx(vfx);
 player.setParticles(particles);
-player.applyStatLevels(progress.stats, false);
+player.setStageContext(1, progress.activeBlessing, false);
 player.setEquippedFruit(progress.equippedFruit);
 player.setEquippedSword(progress.equippedSword);
+player.setDemonMoonStyle(progress.hasDemonMoonStyle);
 player.reset();
 const boss = new Boss(scene);
-boss.spawnWave(0, 4, 0, -5.5, 0);
+boss.spawnWave(0, 4, 0, -5.5, 0, { progress, playerMaxHp: player.maxHp });
 
 let rawViewportW = window.innerWidth;
 let rawViewportH = window.innerHeight;
@@ -1884,13 +2140,33 @@ function updateFloatingNumbers(dt) {
   }
 }
 
+function getActivePrimaryTarget() {
+  if (inDungeon) {
+    let firstAlive = null;
+    let bestDist = Infinity;
+    for (let i = 0; i < dungeonEnemies.length; i++) {
+      const e = dungeonEnemies[i];
+      if (!e || e.state === 'DEAD' || e.state === 'KNEELING' || e.dissolving) continue;
+      const d = Math.hypot(e.x - player.x, e.z - player.z);
+      if (d < bestDist) {
+        bestDist = d;
+        firstAlive = e;
+      }
+    }
+    return firstAlive || dungeonEnemies[0] || null;
+  }
+  return boss;
+}
+
 function updateLockReticle() {
-  const show = gameState === 'playing' && lockOn && wavePhase === 'fighting' && boss.state !== 'DEAD' && !boss.dissolving;
+  const target = getActivePrimaryTarget();
+  const fighting = inDungeon ? (dungeonFloor >= 2 && target && target.state !== 'DEAD' && target.state !== 'KNEELING' && !target.dissolving) : (wavePhase === 'fighting' && target && target.state !== 'DEAD' && !target.dissolving);
+  const show = gameState === 'playing' && lockOn && fighting;
   if (!show) {
     lockReticleEl.hidden = true;
     return;
   }
-  _projVec.set(boss.x, boss.chestHeight || 2.2, boss.z).project(camera);
+  _projVec.set(target.x, target.chestHeight || 2.2, target.z).project(camera);
   if (_projVec.z < -1 || _projVec.z > 1) {
     lockReticleEl.hidden = true;
     return;
@@ -1976,14 +2252,14 @@ function applyGraphicsQuality(qualityId) {
     scene.fog = null;
   }
 
-  if (sunFlareGroup) sunFlareGroup.visible = Boolean(preset.showSunFlare);
-  if (distantRuinsMesh) distantRuinsMesh.visible = Boolean(preset.useStandardMaterial);
-  if (dustPoints) dustPoints.visible = Boolean(preset.showDustMotes);
-  if (oceanGlintMesh) oceanGlintMesh.visible = Boolean(preset.oceanSpecular);
-  activeWindCap = preset.windRibbonCount || (preset.useStandardMaterial ? 14 : 7);
+  if (sunFlareGroup) sunFlareGroup.visible = !inDungeon && Boolean(preset.showSunFlare);
+  if (distantRuinsMesh) distantRuinsMesh.visible = !inDungeon && Boolean(preset.useStandardMaterial);
+  if (dustPoints) dustPoints.visible = !inDungeon && Boolean(preset.showDustMotes);
+  if (oceanGlintMesh) oceanGlintMesh.visible = !inDungeon && Boolean(preset.oceanSpecular);
+  activeWindCap = inDungeon ? 0 : (preset.windRibbonCount || (preset.useStandardMaterial ? 14 : 7));
   for (let i = 0; i < sunbeams.length; i++) {
     const beam = sunbeams[i];
-    beam.visible = i < preset.sunbeamsVisible;
+    beam.visible = !inDungeon && i < preset.sunbeamsVisible;
     beam.material.opacity = preset.useStandardMaterial ? beam.userData.baseOpacity : 0.075;
   }
 
@@ -1994,6 +2270,20 @@ function applyGraphicsQuality(qualityId) {
       obj.receiveShadow = preset.shadowsEnabled;
     }
   });
+  if (inDungeon && dungeonGroup) {
+    dungeonGroup.traverse((obj) => {
+      if (obj.isMesh && obj.userData.matEntry) {
+        obj.material = preset.useStandardMaterial ? obj.userData.matEntry.std : obj.userData.matEntry.low;
+        obj.receiveShadow = preset.shadowsEnabled;
+      }
+      if (obj.isPointLight) {
+        obj.visible = Boolean(preset.useStandardMaterial);
+      }
+    });
+    for (let i = 0; i < dungeonEnemies.length; i++) {
+      dungeonEnemies[i]?.setGraphicsQuality?.(preset);
+    }
+  }
 
   player.setGraphicsQuality(preset);
   boss.setGraphicsQuality(preset);
@@ -2005,7 +2295,7 @@ function applyGraphicsQuality(qualityId) {
   btnGraphics.textContent = label;
   if (btnPauseGraphics) btnPauseGraphics.textContent = label;
   document.body.dataset.graphics = currentQuality;
-  renderer.toneMappingExposure = THEME_EXPOSURES[currentArenaThemeId] ?? 0.96;
+  renderer.toneMappingExposure = inDungeon ? 1.04 : (THEME_EXPOSURES[currentArenaThemeId] ?? 0.96);
 
   if (preset.bloomEnabled) {
     ensureHighComposer();
@@ -2030,17 +2320,47 @@ function syncAudioUI() {
   if (btnPauseAudio) btnPauseAudio.textContent = muted ? 'Âm thanh: Tắt' : 'Âm thanh: Bật';
 }
 
-// ===== Đồng bộ thanh trang bị, nút Đánh & 2 chiêu Z/X theo Trái đang cầm =====
+// ===== Đồng bộ thanh trang bị, nút Đánh & 2 chiêu Z/X theo Trái / Quỷ Nguyệt đang cầm =====
 function syncFruitAndWeaponHUD() {
   const fruit = progress.equippedFruit ? FRUIT_BY_ID[progress.equippedFruit] : null;
   const sword = SWORD_BY_ID[progress.equippedSword] || SWORD_BY_ID.rune;
+  const hasDemon = Boolean(progress.hasDemonMoonStyle);
+  const isDemonSelected = hasDemon && player.equippedSlot === 'brawler';
   const isFruitSelected = Boolean(fruit && player.equippedSlot === 'fruit');
   const activeWeapon = player._activeWeaponKind();
+  const useDemonBrawler = hasDemon && activeWeapon === 'brawler';
 
-  // Icon nút Đánh khớp vũ khí đang dùng (Quyền / Kiếm đang trang bị)
-  touchAttackIcon.innerHTML = activeWeapon === 'brawler' ? WEAPON_SVG.brawler : getSwordSvg(sword.id, 30);
-  touchAttackLabel.textContent = activeWeapon === 'brawler' ? 'Đấm' : sword.id === 'rune' ? 'Chém' : sword.name;
-  deskAttackTitle.textContent = activeWeapon === 'brawler' ? 'Đấm' : sword.name;
+  // Ô 1 (Quyền / Quỷ Nguyệt Quyền)
+  if (hotbarSlotBrawler && hotbarBrawlerIconWrap && hotbarBrawlerLabel) {
+    hotbarSlotBrawler.classList.toggle('is-demon-moon', hasDemon);
+    const wanted = hasDemon ? 'demon' : 'brawler';
+    if (hotbarBrawlerIconWrap.dataset.renderedBrawler !== wanted) {
+      if (hasDemon) {
+        mountDemonMoonIconImg(hotbarBrawlerIconWrap, 22, 'is-fruit-img-box');
+      } else {
+        hotbarBrawlerIconWrap.classList.remove('is-fruit-img-box');
+        hotbarBrawlerIconWrap.innerHTML = WEAPON_SVG.brawler;
+      }
+      hotbarBrawlerIconWrap.dataset.renderedBrawler = wanted;
+    }
+    hotbarBrawlerLabel.textContent = hasDemon ? DEMON_MOON.shortName : 'Quyền';
+  }
+
+  // Icon nút Đánh khớp vũ khí đang dùng (Quỷ Nguyệt / Quyền / Kiếm đang trang bị)
+  btnAttack.classList.toggle('is-demon-moon', useDemonBrawler);
+  if (useDemonBrawler) {
+    if (touchAttackIcon.dataset.renderedWeapon !== 'demon') {
+      mountDemonMoonIconImg(touchAttackIcon, 30, '');
+      touchAttackIcon.dataset.renderedWeapon = 'demon';
+    }
+    touchAttackLabel.textContent = DEMON_MOON.shortName;
+    deskAttackTitle.textContent = DEMON_MOON.name;
+  } else {
+    touchAttackIcon.dataset.renderedWeapon = activeWeapon;
+    touchAttackIcon.innerHTML = activeWeapon === 'brawler' ? WEAPON_SVG.brawler : getSwordSvg(sword.id, 30);
+    touchAttackLabel.textContent = activeWeapon === 'brawler' ? 'Đấm' : sword.id === 'rune' ? 'Chém' : sword.name;
+    deskAttackTitle.textContent = activeWeapon === 'brawler' ? 'Đấm' : sword.name;
+  }
 
   // Ô 2 (Kiếm) trên thanh trang bị đáy giữa
   if (hotbarSlotSword && hotbarSwordIconWrap && hotbarSwordLabel) {
@@ -2078,13 +2398,30 @@ function syncFruitAndWeaponHUD() {
     btn.classList.toggle('is-equipped', btn.dataset.slot === player.equippedSlot);
   }
 
-  // Nút Z & X chỉ nổi bật động khi chọn Ô 3 và đã trang bị Trái
-  btnSkillZ.hidden = !isFruitSelected;
-  btnSkillX.hidden = !isFruitSelected;
-  deskSlotSkillZ.hidden = !isFruitSelected;
-  deskSlotSkillX.hidden = !isFruitSelected;
+  // Nút Z & X hiện khi cầm Trái (Ô 3) HOẶC cầm Quỷ Nguyệt Quyền (Ô 1 đã mở khóa)
+  const showZX = isFruitSelected || isDemonSelected;
+  btnSkillZ.hidden = !showZX;
+  btnSkillX.hidden = !showZX;
+  deskSlotSkillZ.hidden = !showZX;
+  deskSlotSkillX.hidden = !showZX;
 
-  if (fruit) {
+  btnSkillZ.classList.toggle('is-demon-moon', isDemonSelected);
+  btnSkillX.classList.toggle('is-demon-moon', isDemonSelected);
+  skillZRingFg.classList.toggle('is-demon-moon', isDemonSelected);
+  skillXRingFg.classList.toggle('is-demon-moon', isDemonSelected);
+  deskSlotSkillZ.classList.toggle('is-demon-moon', isDemonSelected);
+  deskSlotSkillX.classList.toggle('is-demon-moon', isDemonSelected);
+
+  if (isDemonSelected) {
+    btnSkillZ.style.setProperty('--fruit-color', DEMON_MOON.cssPrimary);
+    btnSkillX.style.setProperty('--fruit-color', DEMON_MOON.cssPrimary);
+    touchSkillZIcon.innerHTML = getDemonMoonSkillSvg('z');
+    touchSkillXIcon.innerHTML = getDemonMoonSkillSvg('x');
+    touchSkillZLabel.textContent = DEMON_MOON.z.shortName;
+    touchSkillXLabel.textContent = DEMON_MOON.x.shortName;
+    deskSkillZTitle.textContent = DEMON_MOON.z.shortName;
+    deskSkillXTitle.textContent = DEMON_MOON.x.shortName;
+  } else if (fruit) {
     btnSkillZ.style.setProperty('--fruit-color', fruit.cssPrimary);
     btnSkillX.style.setProperty('--fruit-color', fruit.cssPrimary);
     touchSkillZIcon.innerHTML = getFruitSkillSvg(fruit.id, 'z');
@@ -2146,12 +2483,17 @@ function selectHotbarSlot(slotId, silent = false) {
     sound.playSwordEquip();
   }
   if (!silent && gameState === 'playing') {
-    showCallout(def.name.toUpperCase(), false, 0.65);
+    const label = slotId === 'brawler' && progress.hasDemonMoonStyle ? DEMON_MOON.name.toUpperCase() : def.name.toUpperCase();
+    showCallout(label, false, 0.65);
   }
 }
 
 function triggerFruitSkill(key) {
   if (gameState !== 'playing') return;
+  if (player.equippedSlot === 'brawler' && progress.hasDemonMoonStyle) {
+    player.requestAction(key === 'x' ? 'fruit_x' : 'fruit_z');
+    return;
+  }
   if (!progress.equippedFruit) {
     showCallout('CHƯA CÓ TRÁI!', false, 0.85);
     return;
@@ -2171,12 +2513,15 @@ for (const btn of hotbarButtons) {
   });
 }
 
-btnStats.addEventListener('click', (e) => {
-  sound.unlock();
-  e.currentTarget.blur();
-  if (activeModal === 'stats') closeActiveModal();
-  else openModal('stats');
-});
+if (btnBlessingHud) {
+  btnBlessingHud.addEventListener('click', (e) => {
+    sound.unlock();
+    e.currentTarget.blur();
+    if (!progress.activeBlessing) return;
+    if (activeModal === 'blessing_detail') closeActiveModal();
+    else openModal('blessing_detail');
+  });
+}
 
 btnSkills.addEventListener('click', (e) => {
   sound.unlock();
@@ -2219,10 +2564,12 @@ if (btnTitleSettings) {
   });
 }
 
-btnStatsClose.addEventListener('click', () => {
-  sound.unlock();
-  closeActiveModal();
-});
+if (btnBlessingDetailClose) {
+  btnBlessingDetailClose.addEventListener('click', () => {
+    sound.unlock();
+    closeActiveModal();
+  });
+}
 btnShopClose.addEventListener('click', () => {
   sound.unlock();
   closeActiveModal();
@@ -2263,27 +2610,93 @@ btnPauseRestart.addEventListener('click', () => {
   activeModal = null;
   pausedFromState = null;
   pauseModal.hidden = true;
-  startStage(stageIndex, true, false);
+  if (inDungeon) {
+    enterDungeonFloor(dungeonFloor);
+  } else {
+    startStage(stageIndex, true, false);
+  }
 });
 
-btnStatsReset.addEventListener('click', () => {
-  sound.unlock();
-  resetStatAllocations();
-});
+if (npcInteractBtn) {
+  npcInteractBtn.addEventListener('pointerdown', (e) => {
+    e.stopPropagation();
+    sound.unlock();
+    if (gameState === 'playing' && canInteractWithNpc()) {
+      openNpcDialogue(false);
+    }
+  });
+}
 
-btnClearStats.addEventListener('click', () => {
-  sound.unlock();
-  openModal('stats');
-});
+if (npcBtnLater) {
+  npcBtnLater.addEventListener('click', () => {
+    sound.unlock();
+    closeActiveModal();
+  });
+}
+
+if (npcBtnEnterDungeon) {
+  npcBtnEnterDungeon.addEventListener('click', () => {
+    sound.unlock();
+    if (npcDialogueModal) npcDialogueModal.hidden = true;
+    activeModal = null;
+    pausedFromState = null;
+    gameState = 'playing';
+    document.body.dataset.state = 'playing';
+    enterDungeonFloor(1);
+  });
+}
+
+if (npcBtnClaimUnlock) {
+  npcBtnClaimUnlock.addEventListener('click', () => {
+    sound.unlock();
+    openDemonUnlockModal();
+  });
+}
+
+if (btnDemonReturnStage10) {
+  btnDemonReturnStage10.addEventListener('click', () => {
+    sound.unlock();
+    completeDemonMoonUnlock();
+  });
+}
+
+if (btnDungeonRetryFloor) {
+  btnDungeonRetryFloor.addEventListener('click', () => {
+    sound.unlock();
+    screenEnd.hidden = true;
+    enterDungeonFloor(Math.max(1, dungeonFloor));
+  });
+}
+
+if (btnDungeonExit) {
+  btnDungeonExit.addEventListener('click', () => {
+    sound.unlock();
+    screenEnd.hidden = true;
+    exitDungeonToStage10();
+  });
+}
+
+if (btnBlessingReroll) {
+  btnBlessingReroll.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    sound.unlock();
+    rerollBlessingOffer();
+  });
+}
+
+if (btnClearBlessing) {
+  btnClearBlessing.addEventListener('click', () => {
+    sound.unlock();
+    const stId = STAGES[stageIndex].id;
+    if (BLESSING_STAGES.includes(stId) && blessingPickedForStage !== stId) {
+      openBlessingSelectModal(stId, 'stage_clear');
+    }
+  });
+}
 
 btnClearSkills.addEventListener('click', () => {
   sound.unlock();
   openModal('skills');
-});
-
-btnEndStats.addEventListener('click', () => {
-  sound.unlock();
-  openModal('stats');
 });
 
 btnEndSkills.addEventListener('click', () => {
@@ -2320,7 +2733,7 @@ document.querySelectorAll('[data-close-modal="true"]').forEach((btn) => {
   });
 });
 
-for (const backdrop of [statsModal, skillShopModal, stageSelectModal, pauseModal, devModal, stageClearModal, screenEnd]) {
+for (const backdrop of [blessingSelectModal, blessingDetailModal, skillShopModal, stageSelectModal, pauseModal, devModal, stageClearModal, screenEnd, npcDialogueModal, demonUnlockModal]) {
   if (!backdrop) continue;
   backdrop.addEventListener('click', (e) => {
     if (e.target === backdrop) {
@@ -2333,15 +2746,13 @@ for (const backdrop of [statsModal, skillShopModal, stageSelectModal, pauseModal
 // ===== Chế độ kiểm thử DEV (ẩn hoàn toàn với người chơi bình thường) =====
 function replaceActiveProgress(next) {
   progress.coins = next.coins;
-  progress.stats.melee = next.stats.melee;
-  progress.stats.defense = next.stats.defense;
-  progress.stats.energy = next.stats.energy;
-  progress.stats.sword = next.stats.sword;
   progress.ownedFruits = [...next.ownedFruits];
   progress.equippedFruit = next.equippedFruit;
   progress.ownedSwords = [...(next.ownedSwords || ['rune'])];
   progress.equippedSword = next.equippedSword || 'rune';
   progress.unlockedStage = next.unlockedStage;
+  progress.hasDemonMoonStyle = Boolean(next.hasDemonMoonStyle);
+  progress.activeBlessing = next.activeBlessing || null;
 }
 
 function setDevFeedback(text, kind = '') {
@@ -2391,11 +2802,13 @@ function handleDevCodeSubmit() {
 
   const devProg = activateDevMode();
   replaceActiveProgress(devProg);
-  player.applyStatLevels(progress.stats, false);
+  player.setStageContext(STAGES[stageIndex].id, progress.activeBlessing, false);
   player.setEquippedFruit(progress.equippedFruit);
   player.setEquippedSword(progress.equippedSword);
+  player.setDemonMoonStyle(progress.hasDemonMoonStyle);
   playerHpLag = Math.min(playerHpLag, player.maxHp);
   syncCoinUI();
+  syncBlessingHud();
   syncFruitAndWeaponHUD();
   syncDevUI();
   sound.playFruitPurchase();
@@ -2436,6 +2849,12 @@ if (btnDevJumpBoss) {
   btnDevJumpBoss.addEventListener('click', () => {
     if (!isDevModeActive()) return;
     sound.unlock();
+    if (inDungeon) {
+      disposeDungeonFloor();
+      inDungeon = false;
+      dungeonFloor = 0;
+      restoreIslandLightingAndSky();
+    }
     const fromTitle = pausedFromState === 'title' || gameState === 'title';
     devModal.hidden = true;
     activeModal = null;
@@ -2458,7 +2877,7 @@ if (btnDevJumpBoss) {
     const bossX = 0;
     const bossZ = -3.2;
     const facePlayerYaw = Math.atan2(player.x - bossX, player.z - bossZ);
-    boss.spawnWave(stageIndex, 4, bossX, bossZ, facePlayerYaw);
+    boss.spawnWave(stageIndex, 4, bossX, bossZ, facePlayerYaw, { progress, playerMaxHp: player.maxHp });
     bossHpLag = boss.maxHp;
     bossBarTrackEl.classList.remove('is-phase2');
     document.body.dataset.bossPhase = '1';
@@ -2491,9 +2910,10 @@ if (btnDevExit) {
     sound.unlock();
     const restored = deactivateDevMode();
     replaceActiveProgress(restored);
-    player.applyStatLevels(progress.stats, false);
+    player.setStageContext(STAGES[stageIndex].id, progress.activeBlessing, false);
     player.setEquippedFruit(progress.equippedFruit);
     player.setEquippedSword(progress.equippedSword);
+    player.setDemonMoonStyle(progress.hasDemonMoonStyle);
     if (player.equippedSlot === 'fruit' && !progress.equippedFruit) {
       player.setEquippedSlot('sword');
     }
@@ -2502,6 +2922,7 @@ if (btnDevExit) {
       stageIndex = Math.max(0, (progress.unlockedStage || 1) - 1);
     }
     syncCoinUI();
+    syncBlessingHud();
     syncFruitAndWeaponHUD();
     syncDevUI();
     setDevFeedback('');
@@ -2878,8 +3299,10 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (!e.repeat && (e.code === 'KeyC' || e.code === 'Tab')) {
-    if (activeModal === 'stats') closeActiveModal();
-    else openModal('stats');
+    if (progress.activeBlessing) {
+      if (activeModal === 'blessing_detail') closeActiveModal();
+      else openModal('blessing_detail');
+    }
     return;
   }
   if (!e.repeat && e.code === 'KeyK') {
@@ -2903,15 +3326,22 @@ window.addEventListener('keydown', (e) => {
   }
   if (gameState === 'gameover') {
     if (e.code === 'Enter' || e.code === 'Space') {
-      const replayFromStart = lastOutcome === 'victory';
-      startStage(replayFromStart ? 0 : stageIndex, true, replayFromStart);
+      if (inDungeon) {
+        screenEnd.hidden = true;
+        enterDungeonFloor(Math.max(1, dungeonFloor));
+      } else {
+        const replayFromStart = lastOutcome === 'victory';
+        startStage(replayFromStart ? 0 : stageIndex, true, replayFromStart);
+      }
     }
     return;
   }
 
   keysHeld.add(e.code);
   if (!e.repeat) {
-    if (e.code === 'Space') {
+    if (e.code === 'KeyE' && canInteractWithNpc()) {
+      openNpcDialogue(false);
+    } else if (e.code === 'Space') {
       player.requestAction('dash');
     } else if (e.code === 'KeyF') {
       player.requestAction('parry');
@@ -3200,117 +3630,190 @@ function hasAffordableUnownedItem() {
 }
 
 function totalAccumulatedCoins() {
-  const spentStats = totalSpentStatPoints(progress.stats);
   const spentFruits = progress.ownedFruits.reduce((sum, id) => sum + (FRUIT_BY_ID[id]?.price || 0), 0);
   const spentSwords = (progress.ownedSwords || ['rune']).reduce((sum, id) => sum + (SWORD_BY_ID[id]?.price || 0), 0);
-  return progress.coins + spentStats + spentFruits + spentSwords;
+  return progress.coins + spentFruits + spentSwords;
 }
 
 function syncCoinUI() {
   coinCountEl.textContent = String(progress.coins);
-  statsBadgeDot.hidden = progress.coins <= 0;
+  if (blessingCoinsEl) blessingCoinsEl.textContent = `${progress.coins} xu`;
   if (skillsBadgeDot) {
     skillsBadgeDot.hidden = !hasAffordableUnownedItem();
   }
+  syncRerollButton();
 }
 
-function getBranchSummary(branchId, computed) {
-  if (branchId === 'melee') {
-    const f = progress.equippedFruit ? FRUIT_BY_ID[progress.equippedFruit] : null;
-    if (f) {
-      const zDmg = computeFruitSkillDamage(f.id, 'z', computed.meleeLevel);
-      const xDmg = computeFruitSkillDamage(f.id, 'x', computed.meleeLevel);
-      return `Quyền ${computed.brawlerDamage} · ${f.name} Z:${zDmg} / X:${xDmg} · Đỡ ${computed.parryDamage}`;
-    }
-    return `Quyền ${computed.brawlerDamage} · Trái (Z/X) · Đỡ ${computed.parryDamage}`;
+// ===== Hệ thống 3 Thẻ Chúc Phúc theo cụm màn =====
+let blessingOfferStageId = 1;
+let blessingOfferChoices = [];
+let blessingRerollCount = 0;
+let blessingReturnTo = 'none';
+let blessingPickedForStage = -1;
+
+function syncBlessingHud() {
+  if (!btnBlessingHud) return;
+  const view = getBlessingCardView(progress.activeBlessing);
+  if (!view) {
+    btnBlessingHud.hidden = true;
+    btnBlessingHud.className = 'util-btn util-btn--blessing is-empty';
+    return;
   }
-  if (branchId === 'defense') {
-    return `Máu tối đa ${computed.maxHp}`;
-  }
-  if (branchId === 'energy') {
-    return `Thể lực ${computed.maxStamina} · Hồi ${computed.staminaRegen.toFixed(1)}/s`;
-  }
-  const sw = SWORD_BY_ID[progress.equippedSword] || SWORD_BY_ID.rune;
-  const c1 = computeSwordComboDamage(sw.id, 0, computed.swordLevel);
-  const c2 = computeSwordComboDamage(sw.id, 1, computed.swordLevel);
-  const c3 = computeSwordComboDamage(sw.id, 2, computed.swordLevel);
-  return `${sw.name}: ${c1} / ${c2} / ${c3}`;
+  btnBlessingHud.hidden = false;
+  btnBlessingHud.className = `util-btn util-btn--blessing ${view.cssClass}`;
+  if (blessingHudIcon) blessingHudIcon.textContent = view.icon;
+  if (blessingHudLabel) blessingHudLabel.textContent = view.miniLabel;
+  btnBlessingHud.setAttribute('aria-label', `Chúc Phúc: ${view.name} (${view.durationLabel})`);
 }
 
-function renderStatsModal() {
-  const computed = computePlayerStats(progress.stats);
-  statsCoinsEl.textContent = `${progress.coins} xu`;
-  const spent = totalSpentStatPoints(progress.stats);
-  btnStatsReset.disabled = spent <= 0;
+function checkBlessingExpiry(stageId) {
+  const cur = progress.activeBlessing;
+  if (!cur || !BLESSING_STAGES.includes(stageId)) return false;
+  if (cur.expiresBeforeStage !== null && stageId >= cur.expiresBeforeStage) {
+    progress.activeBlessing = null;
+    saveProgress(progress);
+    syncBlessingHud();
+    return true;
+  }
+  return false;
+}
 
-  statsListEl.innerHTML = '';
-  for (const branch of STATS_CONFIG.branches) {
-    const lvl = progress.stats[branch.id] || 0;
-    const row = document.createElement('div');
-    row.className = 'stat-row';
+function buildBlessingCardElement(view, clickable = true, onPick = null) {
+  const el = document.createElement(clickable ? 'button' : 'div');
+  if (clickable) el.type = 'button';
+  el.className = `blessing-card ${view.cssClass}`;
 
-    const info = document.createElement('div');
-    info.className = 'stat-row-info';
+  const top = document.createElement('div');
+  top.className = 'blessing-card-top';
+  const typeBadge = document.createElement('span');
+  typeBadge.className = 'blessing-type-badge';
+  typeBadge.textContent = view.typeLabel;
+  const rarityEl = document.createElement('span');
+  rarityEl.className = 'blessing-rarity-label';
+  rarityEl.textContent = view.rarityLabel;
+  top.append(typeBadge, rarityEl);
 
-    const head = document.createElement('div');
-    head.className = 'stat-row-head';
-    const nameEl = document.createElement('span');
-    nameEl.className = 'stat-row-name';
-    nameEl.textContent = branch.label;
-    const lvlEl = document.createElement('span');
-    lvlEl.className = 'stat-row-lvl tabular';
-    lvlEl.textContent = `Cấp ${lvl}`;
-    head.append(nameEl, lvlEl);
+  const head = document.createElement('div');
+  head.className = 'blessing-card-head';
+  const iconEl = document.createElement('span');
+  iconEl.className = 'blessing-card-icon';
+  iconEl.textContent = view.icon;
+  const nameEl = document.createElement('span');
+  nameEl.className = 'blessing-card-name';
+  nameEl.textContent = view.name;
+  head.append(iconEl, nameEl);
 
-    const descEl = document.createElement('div');
-    descEl.className = 'stat-row-desc tabular';
-    descEl.textContent = `${branch.desc} · ${getBranchSummary(branch.id, computed)}`;
-    info.append(head, descEl);
+  const descEl = document.createElement('div');
+  descEl.className = 'blessing-card-desc';
+  descEl.textContent = view.desc;
 
-    const plusBtn = document.createElement('button');
-    plusBtn.type = 'button';
-    plusBtn.className = 'stat-plus-btn';
-    plusBtn.textContent = '+';
-    plusBtn.dataset.branch = branch.id;
-    plusBtn.disabled = progress.coins < 1;
-    plusBtn.setAttribute('aria-label', `Tăng 1 điểm ${branch.label} (tốn 1 xu)`);
-    plusBtn.addEventListener('click', () => upgradeStatBranch(branch.id));
+  const durEl = document.createElement('div');
+  durEl.className = 'blessing-card-duration';
+  durEl.textContent = view.durationLabel;
 
-    row.append(info, plusBtn);
-    statsListEl.appendChild(row);
+  el.append(top, head, descEl, durEl);
+  if (clickable && typeof onPick === 'function') {
+    el.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      sound.unlock();
+      onPick();
+    });
+  }
+  return el;
+}
+
+function syncRerollButton() {
+  if (!btnBlessingReroll) return;
+  if (blessingRerollCount >= REROLL_COSTS.length) {
+    btnBlessingReroll.disabled = true;
+    btnBlessingReroll.textContent = 'Đã hết lượt đổi lại';
+    return;
+  }
+  const cost = REROLL_COSTS[blessingRerollCount];
+  const missing = cost - progress.coins;
+  if (missing > 0) {
+    btnBlessingReroll.disabled = true;
+    btnBlessingReroll.textContent = `Đổi lại (${cost} xu · thiếu ${missing} xu)`;
+  } else {
+    btnBlessingReroll.disabled = false;
+    btnBlessingReroll.textContent = `Đổi lại 3 thẻ (${cost} xu)`;
   }
 }
 
-function upgradeStatBranch(branchId) {
-  if (progress.coins < 1) return;
-  if (!(branchId in progress.stats)) return;
-  sound.unlock();
-  progress.coins -= 1;
-  progress.stats[branchId] += 1;
+function renderBlessingSelectModal() {
+  if (!blessingCardsGrid) return;
+  if (blessingCoinsEl) blessingCoinsEl.textContent = `${progress.coins} xu`;
+  if (blessingSelectSubtitle) {
+    blessingSelectSubtitle.textContent = blessingOfferStageId >= 25
+      ? 'Phần thưởng cuối hành trình · Có hiệu lực cho lần chơi lại'
+      : `Mốc Màn ${blessingOfferStageId} · Chọn 1 trong 3 thẻ (thay thế thẻ cũ nếu có)`;
+  }
+  blessingCardsGrid.innerHTML = '';
+  for (let i = 0; i < blessingOfferChoices.length; i++) {
+    const pick = blessingOfferChoices[i];
+    const view = getBlessingCardView(pick);
+    if (!view) continue;
+    const cardEl = buildBlessingCardElement(view, true, () => chooseBlessingCard(pick));
+    blessingCardsGrid.appendChild(cardEl);
+  }
+  syncRerollButton();
+}
+
+function renderBlessingDetailModal() {
+  if (!blessingDetailContent) return;
+  blessingDetailContent.innerHTML = '';
+  const view = getBlessingCardView(progress.activeBlessing);
+  if (!view) return;
+  blessingDetailContent.appendChild(buildBlessingCardElement(view, false, null));
+}
+
+function openBlessingSelectModal(sourceStageId, returnTo = 'stage_clear') {
+  blessingOfferStageId = sourceStageId;
+  blessingRerollCount = 0;
+  blessingReturnTo = returnTo;
+  blessingOfferChoices = rollBlessingChoices(sourceStageId, []);
+  if (stageClearModal) stageClearModal.hidden = true;
+  if (screenEnd) screenEnd.hidden = true;
+  openModal('blessing_select');
+}
+
+function rerollBlessingOffer() {
+  if (activeModal !== 'blessing_select') return;
+  if (blessingRerollCount >= REROLL_COSTS.length) return;
+  const cost = REROLL_COSTS[blessingRerollCount];
+  if (progress.coins < cost) return;
+  progress.coins -= cost;
+  blessingRerollCount += 1;
   saveProgress(progress);
-  player.applyStatLevels(progress.stats, true);
-  playerHpLag = Math.max(playerHpLag, player.hp);
+  const currentIds = blessingOfferChoices.map((c) => c.id);
+  blessingOfferChoices = rollBlessingChoices(blessingOfferStageId, currentIds);
   sound.playCoin();
   syncCoinUI();
-  renderStatsModal();
-  updateHud(0.016);
+  renderBlessingSelectModal();
 }
 
-function resetStatAllocations() {
-  const spent = totalSpentStatPoints(progress.stats);
-  if (spent <= 0) return;
-  progress.coins += spent;
-  progress.stats.melee = 0;
-  progress.stats.defense = 0;
-  progress.stats.energy = 0;
-  progress.stats.sword = 0;
+function chooseBlessingCard(pick) {
+  progress.activeBlessing = {
+    id: pick.id,
+    type: pick.type,
+    rarity: pick.rarity,
+    sourceStage: pick.sourceStage,
+    expiresBeforeStage: pick.expiresBeforeStage,
+  };
+  blessingPickedForStage = pick.sourceStage;
   saveProgress(progress);
-  player.applyStatLevels(progress.stats, false);
-  playerHpLag = player.hp;
-  syncCoinUI();
-  renderStatsModal();
-  updateHud(0.016);
+  player.setStageContext(STAGES[stageIndex].id, progress.activeBlessing, true);
+  playerHpLag = Math.max(playerHpLag, player.hp);
+  sound.playPerfectDodge();
+  syncBlessingHud();
+  if (btnClearBlessing) btnClearBlessing.hidden = true;
+  const view = getBlessingCardView(progress.activeBlessing);
+  if (view) {
+    showCallout(`CHÚC PHÚC: ${view.name.toUpperCase()}`, view.rarity === 'legendary', 1.45);
+  }
+  closeActiveModal();
 }
+
 
 // ===== Cửa hàng Skill: 5 Trái năng lực (Ô 3) & 5 Thanh Kiếm (Ô 2) =====
 let activeShopTab = 'fruits';
@@ -3357,7 +3860,7 @@ function renderSkillShopModal() {
   }
 
   if (isSwordsTab) {
-    const swordLvl = progress.stats.sword || 0;
+    const curStageId = STAGES[stageIndex].id;
     const ownedSwords = progress.ownedSwords || ['rune'];
     const equippedSwordId = progress.equippedSword || 'rune';
 
@@ -3365,9 +3868,9 @@ function renderSkillShopModal() {
       const owned = ownedSwords.includes(sword.id);
       const equipped = equippedSwordId === sword.id;
       const canAfford = progress.coins >= sword.price;
-      const c1 = computeSwordComboDamage(sword.id, 0, swordLvl);
-      const c2 = computeSwordComboDamage(sword.id, 1, swordLvl);
-      const c3 = computeSwordComboDamage(sword.id, 2, swordLvl);
+      const c1 = computeSwordComboDamage(sword.id, 0, curStageId);
+      const c2 = computeSwordComboDamage(sword.id, 1, curStageId);
+      const c3 = computeSwordComboDamage(sword.id, 2, curStageId);
 
       const card = document.createElement('div');
       card.className = 'fruit-card' + (equipped ? ' is-equipped' : '');
@@ -3427,13 +3930,13 @@ function renderSkillShopModal() {
     return;
   }
 
-  const meleeLvl = progress.stats.melee || 0;
+  const curStageId = STAGES[stageIndex].id;
   for (const fruit of FRUITS) {
     const owned = progress.ownedFruits.includes(fruit.id);
     const equipped = progress.equippedFruit === fruit.id;
     const canAfford = progress.coins >= fruit.price;
-    const zDmg = computeFruitSkillDamage(fruit.id, 'z', meleeLvl);
-    const xDmg = computeFruitSkillDamage(fruit.id, 'x', meleeLvl);
+    const zDmg = computeFruitSkillDamage(fruit.id, 'z', curStageId);
+    const xDmg = computeFruitSkillDamage(fruit.id, 'x', curStageId);
 
     const card = document.createElement('div');
     card.className = 'fruit-card' + (equipped ? ' is-equipped' : '');
@@ -3615,9 +4118,769 @@ function renderStageSelectModal() {
   }
 }
 
+// ===== Hệ thống NPC Tông Sư Màn 10 & Hầm Ngục 3 Tầng =====
+let inDungeon = false;
+let dungeonFloor = 0;
+let dungeonSubState = 'none'; // 'corridor' | 'wave1' | 'wave2' | 'boss_summoning' | 'boss' | 'floor_clear' | 'master_kneeling'
+let dungeonTimer = 0;
+let dungeonHoundsDefeated = 0;
+let dungeonPostWinPending = false;
+
+const dungeonGroup = new THREE.Group();
+scene.add(dungeonGroup);
+const dungeonDisposables = { geometries: [], materials: [], textures: [] };
+const dungeonEnemies = [];
+const dungeonBanners = [];
+const dungeonTorchFlames = [];
+let dungeonPortalObj = null;
+
+function trackDungeonGeo(geo) {
+  dungeonDisposables.geometries.push(geo);
+  return geo;
+}
+
+function regDungeonMat(stdOpts, lambertOpts) {
+  const entry = {
+    std: new THREE.MeshStandardMaterial(stdOpts),
+    low: new THREE.MeshLambertMaterial(lambertOpts),
+  };
+  dungeonDisposables.materials.push(entry.std, entry.low);
+  return entry;
+}
+
+function addDungeonMesh(parent, geo, matEntry, receiveShadow = true) {
+  trackDungeonGeo(geo);
+  const mesh = new THREE.Mesh(geo, currentQuality === 'HIGH' ? matEntry.std : matEntry.low);
+  mesh.castShadow = false;
+  mesh.receiveShadow = Boolean(receiveShadow && GRAPHICS[currentQuality].shadowsEnabled);
+  mesh.userData.matEntry = matEntry;
+  parent.add(mesh);
+  return mesh;
+}
+
+function disposeDungeonFloor() {
+  for (let i = 0; i < dungeonEnemies.length; i++) {
+    dungeonEnemies[i]?.dispose?.();
+  }
+  dungeonEnemies.length = 0;
+  dungeonBanners.length = 0;
+  dungeonTorchFlames.length = 0;
+  dungeonPortalObj = null;
+
+  while (dungeonGroup.children.length > 0) {
+    dungeonGroup.remove(dungeonGroup.children[0]);
+  }
+  for (const g of dungeonDisposables.geometries) g.dispose();
+  for (const m of dungeonDisposables.materials) m.dispose();
+  for (const t of dungeonDisposables.textures) t.dispose();
+  dungeonDisposables.geometries.length = 0;
+  dungeonDisposables.materials.length = 0;
+  dungeonDisposables.textures.length = 0;
+}
+
+function setIslandWorldVisible(visible) {
+  if (skyMesh) skyMesh.visible = visible;
+  if (oceanGroup) oceanGroup.visible = visible;
+  if (arenaGroup) arenaGroup.visible = visible;
+  if (sunFlareGroup) sunFlareGroup.visible = visible && Boolean(GRAPHICS[currentQuality].showSunFlare);
+  if (dustPoints) dustPoints.visible = visible && Boolean(GRAPHICS[currentQuality].showDustMotes);
+  for (let i = 0; i < sunbeams.length; i++) {
+    sunbeams[i].visible = visible && i < GRAPHICS[currentQuality].sunbeamsVisible;
+  }
+  for (let i = 0; i < windRibbons.length; i++) {
+    if (!visible) windRibbons[i].mesh.visible = false;
+  }
+  if (boss) {
+    if (boss.group) boss.group.visible = visible;
+    if (boss.telegraphRoot) boss.telegraphRoot.visible = false;
+    if (boss.hazardRoot) boss.hazardRoot.visible = false;
+    if (boss.portalGroup) boss.portalGroup.visible = false;
+  }
+}
+
+function restoreIslandLightingAndSky() {
+  setIslandWorldVisible(true);
+  hemiLight.color.setHex(0xb5d9ff);
+  hemiLight.groundColor.setHex(0x3b4452);
+  keyLight.color.setHex(0xfff4db);
+  keyLight.position.set(16, 36, 12);
+  rimLight.color.setHex(0xd4e8ff);
+  scene.background.copy(SKY_P1.bg);
+  fog.color.copy(SKY_P1.fog);
+  player.setBoundsHandlers(null, null);
+}
+
+function buildDungeonPortalMesh(x, z, radius = 1.9) {
+  const grp = new THREE.Group();
+  grp.position.set(x, 0, z);
+
+  const ringMat = new THREE.MeshBasicMaterial({
+    color: DEMON_MOON.palette.glowCrimson,
+    transparent: true,
+    opacity: 0.92,
+    side: THREE.DoubleSide,
+    toneMapped: false,
+  });
+  const coreMat = new THREE.MeshBasicMaterial({
+    color: DEMON_MOON.palette.silver,
+    transparent: true,
+    opacity: 0.56,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  const floorMat = new THREE.MeshBasicMaterial({
+    color: DEMON_MOON.palette.crimson,
+    transparent: true,
+    opacity: 0.44,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  dungeonDisposables.materials.push(ringMat, coreMat, floorMat);
+
+  const arch = new THREE.Mesh(trackDungeonGeo(new THREE.TorusGeometry(radius, 0.14, 8, 28)), ringMat);
+  arch.position.y = radius + 0.1;
+  const inner = new THREE.Mesh(trackDungeonGeo(new THREE.CircleGeometry(radius * 0.88, 24)), coreMat);
+  inner.position.y = radius + 0.1;
+  const pad = new THREE.Mesh(trackDungeonGeo(new THREE.RingGeometry(radius * 0.55, radius * 1.15, 28)), floorMat);
+  pad.rotation.x = -Math.PI / 2;
+  pad.position.y = 0.05;
+
+  grp.add(arch, inner, pad);
+  dungeonGroup.add(grp);
+  return { group: grp, arch, inner, pad, x, z, radius: 2.35, active: true };
+}
+
+function createDungeonTorchWall(x, y, z, sideSign) {
+  const holderMat = regDungeonMat({ color: 0x261d2b, roughness: 0.6, metalness: 0.5 }, { color: 0x33273a });
+  const flameMat = new THREE.MeshBasicMaterial({
+    color: 0xff493b,
+    toneMapped: false,
+  });
+  dungeonDisposables.materials.push(flameMat);
+
+  const bracket = addDungeonMesh(dungeonGroup, new THREE.BoxGeometry(0.26, 0.18, 0.24), holderMat, false);
+  bracket.position.set(x, y, z);
+
+  const bowl = addDungeonMesh(dungeonGroup, new THREE.CylinderGeometry(0.16, 0.09, 0.28, 6), holderMat, false);
+  bowl.position.set(x - sideSign * 0.14, y + 0.12, z);
+
+  const flame = new THREE.Mesh(trackDungeonGeo(new THREE.ConeGeometry(0.14, 0.42, 6)), flameMat);
+  flame.position.set(x - sideSign * 0.14, y + 0.4, z);
+  dungeonGroup.add(flame);
+  dungeonTorchFlames.push({ mesh: flame, baseScaleY: 1, phase: (x + z) * 0.7 });
+}
+
+function floor1ClampBounds(x, z) {
+  return {
+    x: THREE.MathUtils.clamp(x, -4.0, 4.0),
+    z: THREE.MathUtils.clamp(z, -24.8, 5.4),
+  };
+}
+
+function floor1CameraPull(px, pz, desiredX, desiredZ) {
+  const dx = desiredX - px;
+  const dz = desiredZ - pz;
+  let t = 1.0;
+  if (desiredX < -4.2 && dx < -1e-4) t = Math.min(t, (-4.2 - px) / dx);
+  if (desiredX > 4.2 && dx > 1e-4) t = Math.min(t, (4.2 - px) / dx);
+  if (desiredZ < -25.4 && dz < -1e-4) t = Math.min(t, (-25.4 - pz) / dz);
+  if (desiredZ > 6.2 && dz > 1e-4) t = Math.min(t, (6.2 - pz) / dz);
+  return THREE.MathUtils.clamp(t, 0.22, 1.0);
+}
+
+function buildDungeonFloor1() {
+  const stoneMat = regDungeonMat({ color: 0x22202f, roughness: 0.86, metalness: 0.08 }, { color: 0x2d2a3d });
+  const darkWallMat = regDungeonMat({ color: 0x161420, roughness: 0.9, metalness: 0.06 }, { color: 0x1f1c2c });
+  const runeMat = new THREE.MeshBasicMaterial({
+    color: DEMON_MOON.palette.crimson,
+    transparent: true,
+    opacity: 0.65,
+  });
+  const bannerMat = new THREE.MeshBasicMaterial({
+    color: 0x8f1122,
+    side: THREE.DoubleSide,
+  });
+  const beamMat = new THREE.MeshBasicMaterial({
+    color: 0xb8d4ff,
+    transparent: true,
+    opacity: 0.085,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  dungeonDisposables.materials.push(runeMat, bannerMat, beamMat);
+
+  // Sàn đá hành lang dài ~33m
+  const floor = addDungeonMesh(dungeonGroup, new THREE.BoxGeometry(10.0, 0.8, 34.0), stoneMat, true);
+  floor.position.set(0, -0.4, -9.5);
+
+  // Đường rune đỏ thẫm chạy dọc giữa hành lang dẫn về Cổng Tầng 2
+  const centerStrip = new THREE.Mesh(trackDungeonGeo(new THREE.PlaneGeometry(0.45, 29.0)), runeMat);
+  centerStrip.rotation.x = -Math.PI / 2;
+  centerStrip.position.set(0, 0.025, -9.5);
+  dungeonGroup.add(centerStrip);
+
+  // Hai tường đá hai bên & trần đá có khe sáng trăng
+  for (const sx of [-1, 1]) {
+    const wall = addDungeonMesh(dungeonGroup, new THREE.BoxGeometry(0.9, 6.2, 34.0), darkWallMat, true);
+    wall.position.set(sx * 4.95, 3.1, -9.5);
+  }
+  const backWall = addDungeonMesh(dungeonGroup, new THREE.BoxGeometry(10.6, 6.2, 0.9), darkWallMat, false);
+  backWall.position.set(0, 3.1, 7.2);
+  const farWall = addDungeonMesh(dungeonGroup, new THREE.BoxGeometry(10.6, 6.2, 0.9), darkWallMat, false);
+  farWall.position.set(0, 3.1, -26.2);
+
+  // Dãy cột vòm, cờ rủ & đuốc tường
+  const colGeo = new THREE.BoxGeometry(0.85, 6.0, 0.85);
+  const lintelGeo = new THREE.BoxGeometry(9.6, 0.75, 0.85);
+  const bannerGeo = trackDungeonGeo(new THREE.PlaneGeometry(0.95, 2.6, 1, 4));
+  bannerGeo.translate(0, -1.3, 0);
+  const beamGeo = trackDungeonGeo(new THREE.PlaneGeometry(2.6, 8.8));
+
+  for (let i = 0; i < 5; i++) {
+    const zPos = 3.0 - i * 6.0;
+    for (const sx of [-1, 1]) {
+      const col = addDungeonMesh(dungeonGroup, colGeo, stoneMat, true);
+      col.position.set(sx * 4.2, 3.0, zPos);
+      createDungeonTorchWall(sx * 4.3, 2.65, zPos + 2.8, sx);
+
+      const banner = new THREE.Mesh(bannerGeo, bannerMat);
+      banner.position.set(sx * 3.72, 4.7, zPos);
+      banner.rotation.y = sx < 0 ? Math.PI / 2 : -Math.PI / 2;
+      dungeonGroup.add(banner);
+      dungeonBanners.push({ mesh: banner, phase: i * 1.1 + sx });
+    }
+    const lintel = addDungeonMesh(dungeonGroup, lintelGeo, darkWallMat, false);
+    lintel.position.set(0, 5.9, zPos);
+
+    if (i < 4) {
+      const beam = new THREE.Mesh(beamGeo, beamMat);
+      beam.position.set(0.4, 3.2, zPos - 3.0);
+      beam.rotation.z = -0.24;
+      dungeonGroup.add(beam);
+    }
+  }
+
+  // Đèn điểm ấm tạo chiều sâu trên mức Đồ họa Cao
+  for (const lz of [1.0, -11.0, -22.5]) {
+    const pt = new THREE.PointLight(0xff4a3d, 6.5, 16, 1.8);
+    pt.position.set(0, 3.4, lz);
+    pt.visible = GRAPHICS[currentQuality].useStandardMaterial;
+    dungeonGroup.add(pt);
+  }
+
+  dungeonPortalObj = buildDungeonPortalMesh(0, -23.5, 1.85);
+}
+
+function buildDungeonFloor2() {
+  const r = DUNGEON.floor2.arenaRadius;
+  const stoneMat = regDungeonMat({ color: 0x201e2e, roughness: 0.85, metalness: 0.1 }, { color: 0x2b283c });
+  const darkMat = regDungeonMat({ color: 0x15121f, roughness: 0.9, metalness: 0.08 }, { color: 0x1d192a });
+  const trimMat = regDungeonMat(
+    { color: 0x8f1122, emissive: 0x45060e, emissiveIntensity: 0.45, roughness: 0.45 },
+    { color: 0xa3162a },
+  );
+
+  const floor = addDungeonMesh(dungeonGroup, new THREE.CylinderGeometry(r, r + 0.5, 0.9, 8), stoneMat, true);
+  floor.position.y = -0.45;
+
+  const runeMat = new THREE.MeshBasicMaterial({
+    color: DEMON_MOON.palette.crimson,
+    transparent: true,
+    opacity: 0.58,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  dungeonDisposables.materials.push(runeMat);
+  const outerRing = new THREE.Mesh(trackDungeonGeo(new THREE.RingGeometry(r - 1.1, r - 0.72, 32)), runeMat);
+  outerRing.rotation.x = -Math.PI / 2;
+  outerRing.position.y = 0.03;
+  dungeonGroup.add(outerRing);
+
+  const midRing = new THREE.Mesh(trackDungeonGeo(new THREE.RingGeometry(5.6, 5.9, 32)), runeMat);
+  midRing.rotation.x = -Math.PI / 2;
+  midRing.position.y = 0.03;
+  dungeonGroup.add(midRing);
+
+  // 8 cột đá + chậu lửa đỏ quanh rìa bát giác
+  const colGeo = new THREE.CylinderGeometry(0.82, 0.98, 5.2, 7);
+  const capGeo = new THREE.BoxGeometry(1.85, 0.42, 1.85);
+  const flameMat = new THREE.MeshBasicMaterial({ color: 0xff3b4d, toneMapped: false });
+  dungeonDisposables.materials.push(flameMat);
+
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
+    const px = Math.cos(a) * (r + 0.35);
+    const pz = Math.sin(a) * (r + 0.35);
+    const col = addDungeonMesh(dungeonGroup, colGeo, darkMat, true);
+    col.position.set(px, 2.6, pz);
+    const cap = addDungeonMesh(dungeonGroup, capGeo, trimMat, false);
+    cap.position.set(px, 5.3, pz);
+    const flame = new THREE.Mesh(trackDungeonGeo(new THREE.ConeGeometry(0.36, 0.85, 6)), flameMat);
+    flame.position.set(px, 5.95, pz);
+    dungeonGroup.add(flame);
+    dungeonTorchFlames.push({ mesh: flame, baseScaleY: 1, phase: i * 0.9 });
+  }
+
+  for (const [lx, lz] of [[-8, -8], [8, -8], [0, 8]]) {
+    const pt = new THREE.PointLight(0xff384c, 8.5, 24, 1.7);
+    pt.position.set(lx, 4.5, lz);
+    pt.visible = GRAPHICS[currentQuality].useStandardMaterial;
+    dungeonGroup.add(pt);
+  }
+}
+
+function buildDungeonFloor3() {
+  const r = DUNGEON.floor3.arenaRadius;
+  const stoneMat = regDungeonMat({ color: 0x1b1e2d, roughness: 0.78, metalness: 0.16 }, { color: 0x252a3d });
+  const obeliskMat = regDungeonMat({ color: 0x12131f, roughness: 0.85, metalness: 0.12 }, { color: 0x1b1d2e });
+
+  const floor = addDungeonMesh(dungeonGroup, new THREE.CylinderGeometry(r, r + 0.5, 0.9, 40), stoneMat, true);
+  floor.position.y = -0.45;
+
+  // Vòng trăng khuyết & ấn ký bạc-đỏ trên nền đỉnh tháp
+  const silverSealMat = new THREE.MeshBasicMaterial({
+    color: DEMON_MOON.palette.silver,
+    transparent: true,
+    opacity: 0.48,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const crimsonSealMat = new THREE.MeshBasicMaterial({
+    color: DEMON_MOON.palette.crimson,
+    transparent: true,
+    opacity: 0.72,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  dungeonDisposables.materials.push(silverSealMat, crimsonSealMat);
+
+  const rimRing = new THREE.Mesh(trackDungeonGeo(new THREE.RingGeometry(r - 0.8, r - 0.48, 48)), crimsonSealMat);
+  rimRing.rotation.x = -Math.PI / 2;
+  rimRing.position.y = 0.03;
+  dungeonGroup.add(rimRing);
+
+  const centerRing = new THREE.Mesh(trackDungeonGeo(new THREE.RingGeometry(6.2, 6.55, 48)), silverSealMat);
+  centerRing.rotation.x = -Math.PI / 2;
+  centerRing.position.y = 0.03;
+  dungeonGroup.add(centerRing);
+
+  // Vầng Nguyệt Ảnh khổng lồ tỏa sáng phía Bắc sân đấu mở
+  const moonMat = new THREE.MeshBasicMaterial({
+    color: 0xffd2de,
+    fog: false,
+    toneMapped: false,
+  });
+  const moonHaloMat = new THREE.MeshBasicMaterial({
+    color: DEMON_MOON.palette.crimson,
+    transparent: true,
+    opacity: 0.42,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    fog: false,
+  });
+  dungeonDisposables.materials.push(moonMat, moonHaloMat);
+
+  const moonDisc = new THREE.Mesh(trackDungeonGeo(new THREE.CircleGeometry(13.5, 40)), moonMat);
+  moonDisc.position.set(0, 18.5, -58);
+  dungeonGroup.add(moonDisc);
+
+  const moonHalo = new THREE.Mesh(trackDungeonGeo(new THREE.RingGeometry(13.2, 18.5, 40)), moonHaloMat);
+  moonHalo.position.set(0, 18.5, -58.2);
+  dungeonGroup.add(moonHalo);
+
+  // Các trụ đá vỡ viền ngoài đỉnh tháp
+  const pillarGeo = new THREE.BoxGeometry(1.1, 4.4, 1.1);
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * Math.PI * 2;
+    const hScale = 0.65 + (i % 3) * 0.35;
+    const p = addDungeonMesh(dungeonGroup, pillarGeo, obeliskMat, false);
+    p.position.set(Math.cos(a) * (r + 0.65), 2.2 * hScale, Math.sin(a) * (r + 0.65));
+    p.scale.y = hScale;
+    p.rotation.y = -a;
+  }
+}
+
+function applyDungeonLighting(floorNum) {
+  setIslandWorldVisible(false);
+  const preset = GRAPHICS[currentQuality];
+  const isPeak = floorNum === 3;
+  scene.background.setHex(isPeak ? 0x070916 : 0x0a0814);
+  if (preset.fogEnabled) {
+    fog.color.setHex(isPeak ? 0x0b0e20 : 0x0d0b1a);
+    fog.density = isPeak ? 0.014 : 0.022;
+    scene.fog = fog;
+  } else {
+    scene.fog = null;
+  }
+  hemiLight.color.setHex(isPeak ? 0x9ab8ff : 0x798cc4);
+  hemiLight.groundColor.setHex(0x1e131d);
+  hemiLight.intensity = preset.useStandardMaterial ? (isPeak ? 0.88 : 0.72) : 1.08;
+
+  keyLight.color.setHex(isPeak ? 0xe6efff : 0xcbd8ff);
+  keyLight.intensity = preset.useStandardMaterial ? (isPeak ? 1.24 : 0.96) : 1.18;
+  keyLight.position.set(6, 28, -14);
+
+  rimLight.color.setHex(0xff4c66);
+  rimLight.intensity = 0.62;
+  renderer.toneMappingExposure = 1.04;
+}
+
+function enterDungeonFloor(floorNum) {
+  sound.unlock();
+  disposeDungeonFloor();
+  inDungeon = true;
+  dungeonFloor = floorNum;
+  dungeonPostWinPending = false;
+  pendingOutcome = null;
+  endBeatTimer = 0;
+  lastOutcome = null;
+  lockOn = false;
+  syncLockOnUI();
+  lockReticleEl.hidden = true;
+  clearAllInputs();
+  clearFloatingNumbers();
+  particles.reset();
+  debris.reset();
+  vfx.reset();
+  combat.reset();
+  bossBarTrackEl.classList.remove('is-phase2');
+  document.body.dataset.bossPhase = '1';
+
+  applyDungeonLighting(floorNum);
+  player.setStageContext(STAGES[stageIndex].id, progress.activeBlessing, false);
+  player.setEquippedFruit(progress.equippedFruit);
+  player.setEquippedSword(progress.equippedSword);
+  player.setDemonMoonStyle(progress.hasDemonMoonStyle);
+  player.reset();
+  if (floorNum === 1) {
+    player.x = 0;
+    player.z = 4.5;
+    player.group.position.set(0, 0, 4.5);
+    player.camPos.set(CAMERA.shoulderOffset, CAMERA.heightOffset + 0.6, 4.5 + CAMERA.distance);
+    player.camLook.set(CAMERA.shoulderOffset, CAMERA.lookHeight, -4.5);
+    player.setBoundsHandlers(floor1ClampBounds, floor1CameraPull);
+    buildDungeonFloor1();
+    dungeonSubState = 'corridor';
+    dungeonHoundsDefeated = 0;
+    showCallout('TẦNG 1 · HÀNH LANG HUYỀN BÍ', false, 1.45);
+  } else if (floorNum === 2) {
+    player.x = 0;
+    player.z = 12.0;
+    player.group.position.set(0, 0, 12.0);
+    player.camPos.set(CAMERA.shoulderOffset, CAMERA.heightOffset + 0.6, 12.0 + CAMERA.distance);
+    player.camLook.set(CAMERA.shoulderOffset, CAMERA.lookHeight, 3.0);
+    player.setBoundsHandlers(null, null);
+    buildDungeonFloor2();
+    dungeonSubState = 'wave1';
+    dungeonHoundsDefeated = 0;
+    const h1 = new DungeonHoundEnemy(scene, -4.5, -5.5, 0);
+    const h2 = new DungeonHoundEnemy(scene, 4.5, -5.5, 0);
+    dungeonEnemies.push(h1, h2);
+    bossHpLag = DUNGEON.floor2.hound.maxHp * 2;
+    showCallout('TẦNG 2 · ĐỢT 1: QUỶ KHUYỂN', true, 1.35);
+  } else {
+    player.x = 0;
+    player.z = 11.5;
+    player.group.position.set(0, 0, 11.5);
+    player.camPos.set(CAMERA.shoulderOffset, CAMERA.heightOffset + 0.6, 11.5 + CAMERA.distance);
+    player.camLook.set(CAMERA.shoulderOffset, CAMERA.lookHeight, 2.5);
+    player.setBoundsHandlers(null, null);
+    buildDungeonFloor3();
+    dungeonSubState = 'boss';
+    const master = new DemonMoonMasterBoss(scene, 0, -5.5);
+    dungeonEnemies.push(master);
+    bossHpLag = master.maxHp;
+    sound.playBossSpawnRoar(9);
+    showCallout('TẦNG 3 · VÕ SƯ QUỶ NGUYỆT', true, 1.5);
+  }
+
+  playerHpLag = player.maxHp;
+  applyGraphicsQuality(currentQuality);
+  syncFruitAndWeaponHUD();
+
+  gameState = 'playing';
+  document.body.dataset.state = 'playing';
+  screenEnd.hidden = true;
+  if (npcDialogueModal) npcDialogueModal.hidden = true;
+  if (demonUnlockModal) demonUnlockModal.hidden = true;
+  syncSoundAmbience();
+  updateHud(0.016);
+}
+
+function exitDungeonToStage10() {
+  disposeDungeonFloor();
+  inDungeon = false;
+  dungeonFloor = 0;
+  dungeonSubState = 'none';
+  dungeonPostWinPending = false;
+  restoreIslandLightingAndSky();
+  startStage(9, true, false);
+}
+
+function updateDungeonPlaying(simDt, rawDt) {
+  const tNow = performance.now() * 0.001;
+  for (let i = 0; i < dungeonBanners.length; i++) {
+    const b = dungeonBanners[i];
+    b.mesh.rotation.z = Math.sin(tNow * 2.2 + b.phase) * 0.08;
+  }
+  for (let i = 0; i < dungeonTorchFlames.length; i++) {
+    const f = dungeonTorchFlames[i];
+    const s = 0.86 + Math.sin(tNow * 14.0 + f.phase) * 0.16;
+    f.mesh.scale.set(1, s, 1);
+  }
+  if (dungeonPortalObj && dungeonPortalObj.active) {
+    dungeonPortalObj.arch.rotation.z += rawDt * 1.4;
+    dungeonPortalObj.pad.rotation.z -= rawDt * 0.9;
+  }
+
+  const targets = dungeonEnemies;
+  for (let i = 0; i < targets.length; i++) {
+    targets[i].updateVisualShake?.(rawDt);
+  }
+
+  player.update(
+    simDt,
+    rawDt,
+    moveInput,
+    targets,
+    sound,
+    () => (dungeonFloor >= 2 && dungeonSubState !== 'master_kneeling' && dungeonSubState !== 'floor_clear' ? combat.tryTriggerPerfectDodge(player, targets) : false),
+    joystickState.sprinting ||
+      keysHeld.has('ControlLeft') ||
+      keysHeld.has('ControlRight') ||
+      keysHeld.has('ShiftLeft') ||
+      keysHeld.has('ShiftRight'),
+    null,
+    lockOn,
+  );
+
+  if (dungeonFloor === 1) {
+    if (dungeonPortalObj && Math.hypot(player.x - dungeonPortalObj.x, player.z - dungeonPortalObj.z) <= dungeonPortalObj.radius) {
+      sound.playDungeonGate();
+      enterDungeonFloor(2);
+      return;
+    }
+  } else if (dungeonFloor === 2) {
+    if (dungeonSubState === 'wave1' || dungeonSubState === 'wave2') {
+      let aliveCount = 0;
+      let allDissolved = true;
+      for (let i = 0; i < targets.length; i++) {
+        const e = targets[i];
+        e.update(simDt, rawDt, player, sound, particles, (s) => combat.addShake(s), null, spawnDamageNumber);
+        if (e.state === 'DEAD') {
+          if (!e.dissolving) {
+            const reward = e.rewardCoins || 1;
+            progress.coins += reward;
+            saveProgress(progress);
+            syncCoinUI();
+            spawnDamageNumber(e.x, e.chestHeight + 0.5, e.z, `+${reward} xu`, 'coin');
+            sound.playCoin();
+            e.startDissolve(particles, sound);
+            dungeonHoundsDefeated++;
+          }
+          if (!e.updateDissolve(rawDt)) {
+            allDissolved = false;
+          }
+        } else {
+          aliveCount++;
+          allDissolved = false;
+        }
+      }
+      combat.updateFruitEffects(simDt, player, targets, null);
+      combat.resolveCombat(player, targets, null);
+
+      if (aliveCount === 0 && allDissolved) {
+        for (let i = 0; i < targets.length; i++) targets[i].dispose();
+        targets.length = 0;
+        if (dungeonSubState === 'wave1') {
+          dungeonSubState = 'wave2';
+          const spawns = [[-6.5, -7.0], [0, -10.0], [6.5, -7.0]];
+          for (const [hx, hz] of spawns) {
+            dungeonEnemies.push(new DungeonHoundEnemy(scene, hx, hz, 0));
+          }
+          applyGraphicsQuality(currentQuality);
+          bossHpLag = DUNGEON.floor2.hound.maxHp * 3;
+          showCallout('ĐỢT 2 · BẦY QUỶ KHUYỂN!', true, 1.25);
+        } else {
+          dungeonSubState = 'boss_summoning';
+          dungeonTimer = 1.45;
+          const healed = player.healRatio(0.3, true);
+          playerHpLag = Math.max(playerHpLag, player.hp);
+          sound.playPortal(true);
+          showCallout(`+${healed} HP · TAM ĐẦU KHUYỂN!`, true, 1.45);
+        }
+      }
+    } else if (dungeonSubState === 'boss_summoning') {
+      dungeonTimer -= rawDt;
+      if (dungeonTimer <= 0) {
+        const houndBoss = new ThreeHeadedHoundBoss(scene, 0, -6.5);
+        dungeonEnemies.push(houndBoss);
+        applyGraphicsQuality(currentQuality);
+        bossHpLag = houndBoss.maxHp;
+        dungeonSubState = 'boss';
+        sound.playBossSpawnRoar(9);
+        syncSoundAmbience();
+      }
+    } else if (dungeonSubState === 'boss') {
+      const b = targets[0];
+      if (b) {
+        b.update(simDt, rawDt, player, sound, particles, (s) => combat.addShake(s), null, spawnDamageNumber);
+        combat.updateFruitEffects(simDt, player, targets, null);
+        combat.resolveCombat(player, targets, null);
+        if (b.state === 'DEAD') {
+          if (!b.dissolving) {
+            const reward = b.rewardCoins || 15;
+            progress.coins += reward;
+            saveProgress(progress);
+            syncCoinUI();
+            spawnDamageNumber(b.x, b.chestHeight + 0.55, b.z, `+${reward} xu`, 'coin');
+            sound.playCoin();
+            sound.playBossDefeatRoar();
+            b.startDissolve(particles, sound);
+          }
+          if (b.updateDissolve(rawDt)) {
+            b.dispose();
+            dungeonEnemies.length = 0;
+            dungeonSubState = 'floor_clear';
+            dungeonPortalObj = buildDungeonPortalMesh(0, -13.2, 2.0);
+            sound.playDungeonGate();
+            showCallout('CỔNG TẦNG 3 ĐÃ MỞ!', false, 1.5);
+            syncSoundAmbience();
+          }
+        }
+      }
+    } else if (dungeonSubState === 'floor_clear' && dungeonPortalObj) {
+      if (Math.hypot(player.x - dungeonPortalObj.x, player.z - dungeonPortalObj.z) <= dungeonPortalObj.radius) {
+        sound.playDungeonGate();
+        enterDungeonFloor(3);
+        return;
+      }
+    }
+  } else if (dungeonFloor === 3) {
+    const master = targets[0];
+    if (master) {
+      master.update(simDt, rawDt, player, sound, particles, (s) => combat.addShake(s), null, spawnDamageNumber);
+      if (dungeonSubState === 'boss') {
+        combat.updateFruitEffects(simDt, player, targets, null);
+        combat.resolveCombat(player, targets, null);
+        if (master.state === 'KNEELING') {
+          dungeonSubState = 'master_kneeling';
+          dungeonPostWinPending = true;
+          dungeonTimer = 1.45;
+          lockOn = false;
+          syncLockOnUI();
+          sound.playStageClear();
+          syncSoundAmbience();
+          showCallout('VÕ SƯ QUỶ NGUYỆT KHUẤT PHỤC!', false, 1.55);
+        }
+      } else if (dungeonSubState === 'master_kneeling' && dungeonPostWinPending) {
+        dungeonTimer -= rawDt;
+        if (dungeonTimer <= 0) {
+          dungeonPostWinPending = false;
+          openNpcDialogue(true);
+        }
+      }
+    }
+  }
+
+  if (!pendingOutcome && player.state === 'dead' && dungeonSubState !== 'master_kneeling') {
+    pendingOutcome = 'defeat';
+    endBeatTimer = JUICE.endBeatDuration;
+    lockOn = false;
+    syncLockOnUI();
+    sound.playDefeat();
+  }
+}
+
+function canInteractWithNpc() {
+  if (inDungeon || gameState !== 'playing' || stageIndex !== 9 || progress.hasDemonMoonStyle || !sanctuaryNpc) {
+    return false;
+  }
+  return Math.hypot(player.x - sanctuaryNpc.x, player.z - sanctuaryNpc.z) <= 3.9;
+}
+
+let npcPostVictoryMode = false;
+
+function openNpcDialogue(isPostVictory = false) {
+  npcPostVictoryMode = Boolean(isPostVictory);
+  if (npcDialogueKicker) {
+    npcDialogueKicker.textContent = npcPostVictoryMode
+      ? 'TẦNG 3 · ĐỈNH NGUYỆT ẢNH'
+      : 'BÍ CẢNH MÀN 10 · CẦU ĐÁ PHƯƠNG ĐÔNG';
+  }
+  if (npcDialogueText) {
+    const rawDialogue = npcPostVictoryMode ? DUNGEON.npcVictoryDialogue : DUNGEON.npcGreeting;
+    const lines = Array.isArray(rawDialogue) ? rawDialogue : [rawDialogue];
+    npcDialogueText.innerHTML = '';
+    for (const line of lines) {
+      const p = document.createElement('p');
+      p.textContent = line;
+      npcDialogueText.appendChild(p);
+    }
+  }
+  if (npcBtnLater) npcBtnLater.hidden = npcPostVictoryMode;
+  if (npcBtnEnterDungeon) npcBtnEnterDungeon.hidden = npcPostVictoryMode;
+  if (npcBtnClaimUnlock) npcBtnClaimUnlock.hidden = !npcPostVictoryMode;
+  openModal('npc');
+}
+
+function openDemonUnlockModal() {
+  if (demonUnlockSkills) {
+    const curStageId = STAGES[stageIndex].id;
+    const c1 = computeDemonMoonComboDamage(0, curStageId);
+    const c2 = computeDemonMoonComboDamage(1, curStageId);
+    const c3 = computeDemonMoonComboDamage(2, curStageId);
+    const zDmg = computeDemonMoonSkillDamage('z', curStageId);
+    const xDmg = computeDemonMoonSkillDamage('x', curStageId);
+    demonUnlockSkills.innerHTML = `
+      <div class="demon-skill-item">
+        <div class="demon-skill-item-head"><span class="demon-skill-badge">Ô 1</span><span>Quyền Pháp 3 Nhịp · Quỷ Nguyệt</span></div>
+        <div>Sát thương ${c1} / ${c2} / ${c3} · Chém trăng khuyết đỏ-bạc &amp; dứt điểm nổ khí.</div>
+      </div>
+      <div class="demon-skill-item">
+        <div class="demon-skill-item-head"><span class="demon-skill-badge">Z</span><span>${DEMON_MOON.z.name}</span></div>
+        <div>${zDmg} ST · CD ${DEMON_MOON.z.cooldown}s — ${DEMON_MOON.z.desc}</div>
+      </div>
+      <div class="demon-skill-item">
+        <div class="demon-skill-item-head"><span class="demon-skill-badge">X</span><span>${DEMON_MOON.x.name}</span></div>
+        <div>${xDmg} ST · CD ${DEMON_MOON.x.cooldown}s — ${DEMON_MOON.x.desc}</div>
+      </div>
+    `;
+  }
+  openModal('demon_unlock');
+}
+
+function completeDemonMoonUnlock() {
+  progress.hasDemonMoonStyle = true;
+  saveProgress(progress);
+  player.setDemonMoonStyle(true);
+  player.setEquippedSlot('brawler');
+  if (demonUnlockModal) demonUnlockModal.hidden = true;
+  if (npcDialogueModal) npcDialogueModal.hidden = true;
+  activeModal = null;
+  pausedFromState = null;
+  exitDungeonToStage10();
+  syncFruitAndWeaponHUD();
+  sound.playFruitPurchase();
+  showCallout('ĐÃ MỞ QUỶ NGUYỆT QUYỀN!', true, 1.6);
+}
+
 function syncSoundAmbience() {
   const inActivePlay = gameState === 'playing' || (gameState === 'paused' && pausedFromState === 'playing');
-  const bossAlive = Boolean(waveIndex >= 4 && boss && boss.state !== 'DEAD' && !boss.dissolving && inActivePlay);
+  let bossAlive = false;
+  if (inActivePlay) {
+    if (inDungeon) {
+      bossAlive = Boolean(
+        (dungeonFloor === 3 && dungeonSubState === 'boss') ||
+          (dungeonFloor === 2 && dungeonSubState === 'boss' && dungeonEnemies[0]?.state !== 'DEAD'),
+      );
+    } else {
+      bossAlive = Boolean(waveIndex >= 4 && boss && boss.state !== 'DEAD' && !boss.dissolving);
+    }
+  }
   sound.setAmbienceState({
     active: inActivePlay,
     bossActive: bossAlive,
@@ -3634,14 +4897,19 @@ function openModal(kind) {
   }
   activeModal = kind;
   clearAllInputs();
-  statsModal.hidden = kind !== 'stats';
+  if (blessingSelectModal) blessingSelectModal.hidden = kind !== 'blessing_select';
+  if (blessingDetailModal) blessingDetailModal.hidden = kind !== 'blessing_detail';
   skillShopModal.hidden = kind !== 'skills';
   stageSelectModal.hidden = kind !== 'stages';
   pauseModal.hidden = kind !== 'pause';
   if (devModal) devModal.hidden = kind !== 'dev';
+  if (npcDialogueModal) npcDialogueModal.hidden = kind !== 'npc';
+  if (demonUnlockModal) demonUnlockModal.hidden = kind !== 'demon_unlock';
 
-  if (kind === 'stats') {
-    renderStatsModal();
+  if (kind === 'blessing_select') {
+    renderBlessingSelectModal();
+  } else if (kind === 'blessing_detail') {
+    renderBlessingDetailModal();
   } else if (kind === 'skills') {
     renderSkillShopModal();
   } else if (kind === 'stages') {
@@ -3657,16 +4925,36 @@ function openModal(kind) {
 
 function closeActiveModal() {
   if (gameState === 'paused') {
-    statsModal.hidden = true;
+    if (activeModal === 'demon_unlock') {
+      completeDemonMoonUnlock();
+      return;
+    }
+    if (activeModal === 'npc' && npcPostVictoryMode) {
+      openDemonUnlockModal();
+      return;
+    }
+    const wasBlessingSelect = activeModal === 'blessing_select';
+    if (blessingSelectModal) blessingSelectModal.hidden = true;
+    if (blessingDetailModal) blessingDetailModal.hidden = true;
     skillShopModal.hidden = true;
     stageSelectModal.hidden = true;
     pauseModal.hidden = true;
     if (devModal) devModal.hidden = true;
+    if (npcDialogueModal) npcDialogueModal.hidden = true;
+    if (demonUnlockModal) demonUnlockModal.hidden = true;
     activeModal = null;
     const target = pausedFromState || 'playing';
     pausedFromState = null;
     gameState = target;
     document.body.dataset.state = target;
+    if (wasBlessingSelect) {
+      if (blessingReturnTo === 'stage_clear') {
+        if (stageClearModal) stageClearModal.hidden = false;
+      } else if (blessingReturnTo === 'victory') {
+        if (screenEnd) screenEnd.hidden = false;
+      }
+      blessingReturnTo = 'none';
+    }
     syncSoundAmbience();
     updateHud(0.016);
     return;
@@ -3678,12 +4966,16 @@ function closeActiveModal() {
   }
   if (gameState === 'gameover') {
     screenEnd.hidden = true;
+    if (inDungeon) {
+      exitDungeonToStage10();
+      return;
+    }
     if (lastOutcome === 'victory') {
       gameState = 'title';
       document.body.dataset.state = 'title';
       screenTitle.hidden = false;
       applyStageTheme(0);
-      boss.spawnWave(0, 4, 0, -5.5, 0);
+      boss.spawnWave(0, 4, 0, -5.5, 0, { progress, playerMaxHp: player.maxHp });
       player.reset();
       syncFruitAndWeaponHUD();
       syncSoundAmbience();
@@ -3702,6 +4994,13 @@ function clearIntroTimers() {
 
 function startStage(idx, fromGesture = true, resetRunTotals = false) {
   if (fromGesture) sound.unlock();
+  if (inDungeon) {
+    disposeDungeonFloor();
+    inDungeon = false;
+    dungeonFloor = 0;
+    dungeonSubState = 'none';
+    restoreIslandLightingAndSky();
+  }
   clearAllInputs();
   clearFloatingNumbers();
   clearIntroTimers();
@@ -3725,14 +5024,20 @@ function startStage(idx, fromGesture = true, resetRunTotals = false) {
     player.setEquippedSlot('sword');
   }
 
+  const st = STAGES[stageIndex];
+  const blessingExpired = checkBlessingExpiry(st.id);
+
   applyStageTheme(stageIndex);
-  player.applyStatLevels(progress.stats, false);
+  player.setStageContext(st.id, progress.activeBlessing, false);
   player.setEquippedFruit(progress.equippedFruit);
   player.setEquippedSword(progress.equippedSword);
+  player.setDemonMoonStyle(progress.hasDemonMoonStyle);
   player.reset();
+  syncStage10BoundsHandler();
   syncFruitAndWeaponHUD();
+  syncBlessingHud();
   boss.hidePortal();
-  boss.spawnWave(stageIndex, 0, 0, -9.0, 0);
+  boss.spawnWave(stageIndex, 0, 0, -9.0, 0, { progress, playerMaxHp: player.maxHp });
   particles.reset();
   debris.reset();
   vfx.reset();
@@ -3762,13 +5067,21 @@ function startStage(idx, fromGesture = true, resetRunTotals = false) {
   screenTitle.hidden = true;
   screenEnd.hidden = true;
   stageClearModal.hidden = true;
-  statsModal.hidden = true;
+  if (blessingSelectModal) blessingSelectModal.hidden = true;
+  if (blessingDetailModal) blessingDetailModal.hidden = true;
   skillShopModal.hidden = true;
   stageSelectModal.hidden = true;
   pauseModal.hidden = true;
+  if (npcDialogueModal) npcDialogueModal.hidden = true;
+  if (demonUnlockModal) demonUnlockModal.hidden = true;
 
-  const st = STAGES[stageIndex];
-  showCallout(`MÀN ${st.id} · ${st.name.toUpperCase()}`, false, 1.2);
+  if (blessingExpired) {
+    showCallout('Chúc Phúc cũ đã hết hạn — hạ Boss để chọn Chúc Phúc mới!', false, 2.2);
+  } else if (stageIndex === 9 && !progress.hasDemonMoonStyle) {
+    showCallout('TÔNG SƯ QUỶ NGUYỆT ĐÃ XUẤT HIỆN BÊN RÌA ĐẢO!', false, 1.85);
+  } else {
+    showCallout(`MÀN ${st.id} · ${st.name.toUpperCase()}`, false, 1.2);
+  }
 
   if (document.activeElement && document.activeElement.blur) {
     document.activeElement.blur();
@@ -3799,14 +5112,15 @@ function startGameWithIntro(fromGesture = true) {
 
   // Chuẩn bị sẵn đấu trường nắng trưa phía sau lớp intro
   applyStageTheme(0);
-  player.applyStatLevels(progress.stats, false);
+  player.setStageContext(1, progress.activeBlessing, false);
   player.setEquippedFruit(progress.equippedFruit);
   player.setEquippedSword(progress.equippedSword);
   player.setEquippedSlot('sword');
   player.reset();
   syncFruitAndWeaponHUD();
+  syncBlessingHud();
   boss.hidePortal();
-  boss.spawnWave(0, 0, 0, -9.0, 0);
+  boss.spawnWave(0, 0, 0, -9.0, 0, { progress, playerMaxHp: player.maxHp });
   resetPillars();
 
   screenTitle.classList.add('is-fading-out');
@@ -3848,11 +5162,19 @@ function showStageClearModal() {
   document.body.dataset.state = 'stage_clear';
   clearAllInputs();
   const st = STAGES[stageIndex];
+  const isBlessingStage = BLESSING_STAGES.includes(st.id);
   clearStageSub.textContent = `MÀN ${st.id} · ${st.name.toUpperCase()}`;
   clearTitle.textContent = `HOÀN THÀNH MÀN ${st.id}`;
   clearRewardText.textContent = `+${getBossRewardCoins(stageIndex)} xu`;
   btnNextStage.textContent = `Sang Màn ${st.id + 1}`;
-  stageClearModal.hidden = false;
+  if (btnClearBlessing) btnClearBlessing.hidden = !isBlessingStage;
+  if (isBlessingStage) {
+    blessingPickedForStage = -1;
+    stageClearModal.hidden = true;
+    openBlessingSelectModal(st.id, 'stage_clear');
+  } else {
+    stageClearModal.hidden = false;
+  }
   syncSoundAmbience();
   sound.playStageClear();
 }
@@ -3864,9 +5186,14 @@ function showEndScreen(outcome) {
   clearAllInputs();
 
   const isWin = outcome === 'victory';
+  const isDungeonDefeat = inDungeon && !isWin;
   const st = STAGES[stageIndex];
   endCard.classList.toggle('end-card--grand', isWin);
   endStatsGrid.classList.toggle('end-stats--grand', isWin);
+
+  if (btnRetry) btnRetry.hidden = isDungeonDefeat;
+  if (btnDungeonRetryFloor) btnDungeonRetryFloor.hidden = !isDungeonDefeat;
+  if (btnDungeonExit) btnDungeonExit.hidden = !isDungeonDefeat;
 
   if (isWin) {
     endSub.textContent = `CHINH PHỤC ${STAGES.length}/${STAGES.length} MÀN · THÁI DƯƠNG THẦN ĐIỆN`;
@@ -3883,7 +5210,9 @@ function showEndScreen(outcome) {
     endTribute.hidden = false;
     btnRetry.textContent = 'Chơi lại';
   } else {
-    endSub.textContent = `MÀN ${st.id} · ${st.name.toUpperCase()}`;
+    endSub.textContent = isDungeonDefeat
+      ? `HẦM NGỤC QUỶ NGUYỆT · TẦNG ${dungeonFloor}/3`
+      : `MÀN ${st.id} · ${st.name.toUpperCase()}`;
     endTitle.textContent = 'GỤC NGÃ';
     endTitle.classList.add('is-defeat');
     statTimeLabel.textContent = 'Thời gian trụ được';
@@ -3908,6 +5237,7 @@ btnRetry.addEventListener('click', () => {
 });
 
 syncCoinUI();
+syncBlessingHud();
 syncFruitAndWeaponHUD();
 syncDevUI();
 applyStageTheme(0);
@@ -3924,26 +5254,100 @@ function updateComboPips(pips, state, comboResetTimer, activeIdx) {
 
 function updateHud(rawDt) {
   const st = STAGES[stageIndex];
-  const isBossWave = waveIndex >= 4;
-  if (isBossWave) {
-    stageProgressPillEl.textContent = `Màn ${st.id}/${STAGES.length} · BOSS · ${st.name}`;
+  let barHp = boss.hp;
+  let barMaxHp = boss.maxHp;
+  let isBossWave = waveIndex >= 4;
+  let isSummoning = wavePhase === 'summoning';
+
+  bossHudEl.classList.toggle('is-dungeon', inDungeon);
+  if (inDungeon) {
+    if (dungeonFloor === 1) {
+      isBossWave = true;
+      isSummoning = false;
+      stageProgressPillEl.textContent = 'HẦM NGỤC QUỶ NGUYỆT · TẦNG 1/3';
+      bossNameEl.textContent = 'HÀNH LANG HUYỀN BÍ';
+      barHp = 1;
+      barMaxHp = 1;
+      bossHpNumEl.textContent = 'Tìm Cổng Tầng 2';
+    } else if (dungeonFloor === 2) {
+      if (dungeonSubState === 'wave1' || dungeonSubState === 'wave2') {
+        isBossWave = false;
+        isSummoning = false;
+        let hpSum = 0;
+        let maxSum = 0;
+        let aliveCnt = 0;
+        for (let i = 0; i < dungeonEnemies.length; i++) {
+          const e = dungeonEnemies[i];
+          if (!e) continue;
+          maxSum += e.maxHp;
+          hpSum += Math.max(0, e.hp);
+          if (e.state !== 'DEAD') aliveCnt++;
+        }
+        barHp = hpSum;
+        barMaxHp = Math.max(1, maxSum);
+        stageProgressPillEl.textContent = `HẦM NGỤC · TẦNG 2/3 · ĐÃ HẠ ${dungeonHoundsDefeated}/5`;
+        bossNameEl.textContent = `QUỶ KHUYỂN (Còn ${aliveCnt})`;
+        bossHpNumEl.textContent = `${Math.ceil(barHp)} / ${barMaxHp}`;
+      } else if (dungeonSubState === 'boss_summoning') {
+        isBossWave = true;
+        isSummoning = true;
+        stageProgressPillEl.textContent = 'HẦM NGỤC · TẦNG 2/3 · BOSS';
+        bossNameEl.textContent = 'Đang triệu hồi...';
+        bossHpNumEl.textContent = '—';
+      } else if (dungeonSubState === 'floor_clear') {
+        isBossWave = true;
+        isSummoning = false;
+        stageProgressPillEl.textContent = 'HẦM NGỤC · TẦNG 2/3 · HOÀN TẤT';
+        bossNameEl.textContent = 'CỔNG TẦNG 3 ĐÃ MỞ';
+        barHp = 1;
+        barMaxHp = 1;
+        bossHpNumEl.textContent = 'Bước vào cổng';
+      } else {
+        const b = dungeonEnemies[0];
+        isBossWave = true;
+        isSummoning = false;
+        barHp = b ? b.hp : 0;
+        barMaxHp = b ? b.maxHp : 1;
+        stageProgressPillEl.textContent = 'HẦM NGỤC · TẦNG 2/3 · BOSS';
+        bossNameEl.textContent = DUNGEON.floor2.boss.name;
+        bossHpNumEl.textContent = `${Math.ceil(barHp)} / ${barMaxHp}`;
+      }
+    } else {
+      const m = dungeonEnemies[0];
+      isBossWave = true;
+      isSummoning = false;
+      barHp = m ? m.hp : 0;
+      barMaxHp = m ? m.maxHp : 1;
+      stageProgressPillEl.textContent = 'HẦM NGỤC · TẦNG 3/3 · ĐỈNH NGUYỆT ẢNH';
+      bossNameEl.textContent = DUNGEON.floor3.boss.name;
+      bossHpNumEl.textContent = m?.state === 'KNEELING' ? 'Khuất phục' : `${Math.ceil(barHp)} / ${barMaxHp}`;
+    }
   } else {
-    stageProgressPillEl.textContent = `Màn ${st.id}/${STAGES.length} · Quái ${Math.min(4, waveIndex + 1)}/4 · ${st.name}`;
+    if (isBossWave) {
+      stageProgressPillEl.textContent = `Màn ${st.id}/${STAGES.length} · BOSS · ${st.name}`;
+    } else {
+      stageProgressPillEl.textContent = `Màn ${st.id}/${STAGES.length} · Quái ${Math.min(4, waveIndex + 1)}/4 · ${st.name}`;
+    }
+    bossNameEl.textContent = isSummoning ? 'Đang triệu hồi...' : (boss.name || st.bossName);
+    bossHpNumEl.textContent = isSummoning ? '—' : `${Math.ceil(barHp)} / ${barMaxHp}`;
   }
+
   bossHudEl.classList.toggle('is-minion', !isBossWave);
-  bossHudEl.classList.toggle('is-summoning', wavePhase === 'summoning');
-  bossNameEl.textContent = wavePhase === 'summoning' ? 'Đang triệu hồi...' : (boss.name || st.bossName);
+  bossHudEl.classList.toggle('is-summoning', isSummoning);
+
+  if (npcInteractBtn) {
+    npcInteractBtn.hidden = !canInteractWithNpc();
+  }
 
   const lagK = 1 - Math.exp(-3.2 * rawDt);
-  bossHpLag += (boss.hp - bossHpLag) * lagK;
+  bossHpLag += (barHp - bossHpLag) * lagK;
   playerHpLag += (player.hp - playerHpLag) * lagK;
 
-  const bossRatio = boss.maxHp > 0 ? Math.max(0, Math.min(1, boss.hp / boss.maxHp)) : 0;
-  const bossLagRatio = boss.maxHp > 0 ? Math.max(bossRatio, Math.min(1, bossHpLag / boss.maxHp)) : 0;
+  const bossRatio = barMaxHp > 0 ? Math.max(0, Math.min(1, barHp / barMaxHp)) : 0;
+  const bossLagRatio = barMaxHp > 0 ? Math.max(bossRatio, Math.min(1, bossHpLag / barMaxHp)) : 0;
   bossHpFillEl.style.transform = `scaleX(${bossRatio.toFixed(4)})`;
   bossHpLagEl.style.transform = `scaleX(${bossLagRatio.toFixed(4)})`;
-  bossHpNumEl.textContent = wavePhase === 'summoning' ? '—' : `${Math.ceil(boss.hp)} / ${boss.maxHp}`;
-  document.body.dataset.bossPhase = String(isBossWave ? boss.phase : 1);
+  document.body.dataset.bossPhase = String(!inDungeon && isBossWave ? boss.phase : 1);
 
   const playerRatio = Math.max(0, Math.min(1, player.hp / player.maxHp));
   const playerLagRatio = Math.max(playerRatio, Math.min(1, playerHpLag / player.maxHp));
@@ -3981,24 +5385,27 @@ function updateHud(rawDt) {
   btnDash.classList.toggle('is-cooldown', dashFrac > 0.01);
   btnDash.classList.toggle('is-ready-flash', player.dashReadyFlash > 0);
 
-  // Hồi chiêu Z & X Trái năng lực
-  const zMax = Math.max(0.1, player.fruitCooldownZMax || 3.5);
-  const zFrac = Math.max(0, Math.min(1, player.fruitCooldownZ / zMax));
+  // Hồi chiêu Z & X (Quỷ Nguyệt Quyền hoặc Trái năng lực tùy ô đang cầm)
+  const useDemonCd = progress.hasDemonMoonStyle && player.equippedSlot === 'brawler';
+  const zCur = useDemonCd ? player.demonCooldownZ : player.fruitCooldownZ;
+  const zMax = Math.max(0.1, (useDemonCd ? player.demonCooldownZMax : player.fruitCooldownZMax) || 3.5);
+  const zFrac = Math.max(0, Math.min(1, zCur / zMax));
   deskSkillZCdBg.style.transform = `scaleY(${zFrac.toFixed(3)})`;
   deskSlotSkillZ.classList.toggle('is-cooldown', zFrac > 0.01);
-  deskSkillZTimer.textContent = zFrac > 0.01 ? `${player.fruitCooldownZ.toFixed(1)}s` : '';
+  deskSkillZTimer.textContent = zFrac > 0.01 ? `${zCur.toFixed(1)}s` : '';
   skillZRingFg.style.strokeDashoffset = String((RING_CIRCUMFERENCE * (1 - zFrac)).toFixed(2));
   btnSkillZ.classList.toggle('is-cooldown', zFrac > 0.01);
-  touchSkillZTimer.textContent = zFrac > 0.01 ? String(Math.ceil(player.fruitCooldownZ)) : '';
+  touchSkillZTimer.textContent = zFrac > 0.01 ? String(Math.ceil(zCur)) : '';
 
-  const xMax = Math.max(0.1, player.fruitCooldownXMax || 5.0);
-  const xFrac = Math.max(0, Math.min(1, player.fruitCooldownX / xMax));
+  const xCur = useDemonCd ? player.demonCooldownX : player.fruitCooldownX;
+  const xMax = Math.max(0.1, (useDemonCd ? player.demonCooldownXMax : player.fruitCooldownXMax) || 5.0);
+  const xFrac = Math.max(0, Math.min(1, xCur / xMax));
   deskSkillXCdBg.style.transform = `scaleY(${xFrac.toFixed(3)})`;
   deskSlotSkillX.classList.toggle('is-cooldown', xFrac > 0.01);
-  deskSkillXTimer.textContent = xFrac > 0.01 ? `${player.fruitCooldownX.toFixed(1)}s` : '';
+  deskSkillXTimer.textContent = xFrac > 0.01 ? `${xCur.toFixed(1)}s` : '';
   skillXRingFg.style.strokeDashoffset = String((RING_CIRCUMFERENCE * (1 - xFrac)).toFixed(2));
   btnSkillX.classList.toggle('is-cooldown', xFrac > 0.01);
-  touchSkillXTimer.textContent = xFrac > 0.01 ? String(Math.ceil(player.fruitCooldownX)) : '';
+  touchSkillXTimer.textContent = xFrac > 0.01 ? String(Math.ceil(xCur)) : '';
 
   updateComboPips(deskComboPips, player.state, player.comboResetTimer, player.attackIndex);
   updateComboPips(touchComboPips, player.state, player.comboResetTimer, player.attackIndex);
@@ -4056,50 +5463,56 @@ function tick(now) {
   lastTime = now;
 
   const tSec = now * 0.0005;
-  for (let i = 0; i < floatingRocks.length; i++) {
-    const r = floatingRocks[i];
-    r.mesh.position.y = r.baseY + Math.sin(tSec + r.phase) * 0.14;
-  }
-  updateOceanAndWind(rawDt, now * 0.001);
-
-  if (skyUniforms) {
-    skyUniforms.uTime.value = now * 0.001;
-    const stormTarget = boss.phase === 2 ? 1 : 0;
-    skyStormBlend += (stormTarget - skyStormBlend) * (1 - Math.exp(-1.4 * rawDt));
-    skyUniforms.uStorm.value = skyStormBlend;
-    skyUniforms.topColor.value.copy(SKY_P1.top).lerp(SKY_P2.top, skyStormBlend);
-    skyUniforms.midColor.value.copy(SKY_P1.mid).lerp(SKY_P2.mid, skyStormBlend);
-    skyUniforms.horizonColor.value.copy(SKY_P1.horizon).lerp(SKY_P2.horizon, skyStormBlend);
-    skyUniforms.bottomColor.value.copy(SKY_P1.bottom).lerp(SKY_P2.bottom, skyStormBlend);
-    skyUniforms.cloudColor.value.copy(SKY_P1.cloud).lerp(SKY_P2.cloud, skyStormBlend);
-    _tmpColor.copy(SKY_P1.fog).lerp(SKY_P2.fog, skyStormBlend);
-    fog.color.copy(_tmpColor);
-    scene.background.copy(SKY_P1.bg).lerp(SKY_P2.bg, skyStormBlend);
-
-    const highKey = currentQuality === 'HIGH';
-    const baseKey = highKey ? 1.62 : 1.65;
-    keyLight.intensity = baseKey - skyStormBlend * (highKey ? 0.36 : 0.25);
-  }
-
-  if (currentQuality === 'HIGH') {
-    for (let i = 0; i < sunbeams.length; i++) {
-      const b = sunbeams[i];
-      b.material.opacity = b.userData.baseOpacity * (0.85 + 0.15 * Math.sin(tSec * 1.4 + b.userData.phase)) * (1 - skyStormBlend * 0.52);
+  if (!inDungeon) {
+    for (let i = 0; i < floatingRocks.length; i++) {
+      const r = floatingRocks[i];
+      r.mesh.position.y = r.baseY + Math.sin(tSec + r.phase) * 0.14;
     }
-    if (dustPoints && dustPoints.visible) {
-      const posArr = dustPoints.geometry.attributes.position.array;
-      const limit = ARENA.radius - 1.5;
-      for (let i = 0; i < dustVelocities.length; i += 3) {
-        posArr[i] += dustVelocities[i] * rawDt;
-        posArr[i + 1] += dustVelocities[i + 1] * rawDt;
-        posArr[i + 2] += dustVelocities[i + 2] * rawDt;
-        if (posArr[i + 1] > 9.2) posArr[i + 1] = 0.6;
-        if (posArr[i] * posArr[i] + posArr[i + 2] * posArr[i + 2] > limit * limit) {
-          posArr[i] *= -0.9;
-          posArr[i + 2] *= -0.9;
-        }
+    if (sanctuaryNpc) {
+      sanctuaryNpc.group.position.y = Math.sin(tSec * 2.2) * 0.04;
+      sanctuaryNpc.sealMesh.rotation.z += rawDt * 0.45;
+    }
+    updateOceanAndWind(rawDt, now * 0.001);
+
+    if (skyUniforms) {
+      skyUniforms.uTime.value = now * 0.001;
+      const stormTarget = boss.phase === 2 ? 1 : 0;
+      skyStormBlend += (stormTarget - skyStormBlend) * (1 - Math.exp(-1.4 * rawDt));
+      skyUniforms.uStorm.value = skyStormBlend;
+      skyUniforms.topColor.value.copy(SKY_P1.top).lerp(SKY_P2.top, skyStormBlend);
+      skyUniforms.midColor.value.copy(SKY_P1.mid).lerp(SKY_P2.mid, skyStormBlend);
+      skyUniforms.horizonColor.value.copy(SKY_P1.horizon).lerp(SKY_P2.horizon, skyStormBlend);
+      skyUniforms.bottomColor.value.copy(SKY_P1.bottom).lerp(SKY_P2.bottom, skyStormBlend);
+      skyUniforms.cloudColor.value.copy(SKY_P1.cloud).lerp(SKY_P2.cloud, skyStormBlend);
+      _tmpColor.copy(SKY_P1.fog).lerp(SKY_P2.fog, skyStormBlend);
+      fog.color.copy(_tmpColor);
+      scene.background.copy(SKY_P1.bg).lerp(SKY_P2.bg, skyStormBlend);
+
+      const highKey = currentQuality === 'HIGH';
+      const baseKey = highKey ? 1.62 : 1.65;
+      keyLight.intensity = baseKey - skyStormBlend * (highKey ? 0.36 : 0.25);
+    }
+
+    if (currentQuality === 'HIGH') {
+      for (let i = 0; i < sunbeams.length; i++) {
+        const b = sunbeams[i];
+        b.material.opacity = b.userData.baseOpacity * (0.85 + 0.15 * Math.sin(tSec * 1.4 + b.userData.phase)) * (1 - skyStormBlend * 0.52);
       }
-      dustPoints.geometry.attributes.position.needsUpdate = true;
+      if (dustPoints && dustPoints.visible) {
+        const posArr = dustPoints.geometry.attributes.position.array;
+        const limit = ARENA.radius - 1.5;
+        for (let i = 0; i < dustVelocities.length; i += 3) {
+          posArr[i] += dustVelocities[i] * rawDt;
+          posArr[i + 1] += dustVelocities[i + 1] * rawDt;
+          posArr[i + 2] += dustVelocities[i + 2] * rawDt;
+          if (posArr[i + 1] > 9.2) posArr[i + 1] = 0.6;
+          if (posArr[i] * posArr[i] + posArr[i + 2] * posArr[i + 2] > limit * limit) {
+            posArr[i] *= -0.9;
+            posArr[i + 2] *= -0.9;
+          }
+        }
+        dustPoints.geometry.attributes.position.needsUpdate = true;
+      }
     }
   }
 
@@ -4116,145 +5529,177 @@ function tick(now) {
       keysHeld.has('ShiftLeft') ||
       keysHeld.has('ShiftRight');
     const simDt = combat.updateTiming(rawDt);
-    boss.updateVisualShake(rawDt);
 
-    if (simDt > 0) {
-      player.update(
-        simDt,
-        rawDt,
-        moveInput,
-        boss,
-        sound,
-        () => (wavePhase === 'fighting' ? combat.tryTriggerPerfectDodge(player, boss) : false),
-        isSprintRequested,
-        pillars,
-        lockOn,
-      );
+    if (inDungeon) {
+      if (simDt > 0) {
+        updateDungeonPlaying(simDt, rawDt);
+        particles.update(simDt);
+        debris.update(simDt);
+        vfx.update(simDt, camera, particles);
+      }
+      if (pendingOutcome) {
+        endBeatTimer -= rawDt;
+        if (endBeatTimer <= 0) {
+          showEndScreen(pendingOutcome);
+        }
+      }
+      const primaryTarget = getActivePrimaryTarget();
+      player.updateCamera(camera, rawDt, primaryTarget, null, combat.shakeOffset, combat.shakeRoll, false, lockOn);
+      updateLockReticle();
+      updateFloatingNumbers(rawDt);
+      updateHud(rawDt);
+    } else {
+      boss.updateVisualShake(rawDt);
 
-      if (wavePhase === 'fighting') {
-        boss.update(
+      if (simDt > 0) {
+        const npcSafePause = stageIndex === 9 && !progress.hasDemonMoonStyle && player.x > 16.0;
+        player.update(
           simDt,
           rawDt,
-          player,
+          moveInput,
+          boss,
           sound,
-          particles,
-          (shake) => combat.addShake(shake),
+          () => (wavePhase === 'fighting' && !npcSafePause ? combat.tryTriggerPerfectDodge(player, boss) : false),
+          isSprintRequested,
           pillars,
-          spawnDamageNumber,
-          () => {
-            showCallout('PHA 2', true, 1.35);
-            bossBarTrackEl.classList.add('is-phase2');
-            triggerBloomPulse(0.34, 0.16);
-          },
+          lockOn,
         );
-        combat.updateFruitEffects(simDt, player, boss, pillars);
-        combat.resolveCombat(player, boss, pillars);
 
-        if (!pendingOutcome) {
-          if (player.state === 'dead') {
-            pendingOutcome = 'defeat';
-            endBeatTimer = JUICE.endBeatDuration;
-            lockOn = false;
-            syncLockOnUI();
-            sound.playDefeat();
-          } else if (boss.state === 'DEAD') {
-            const reward = boss.rewardCoins || (boss.isBoss ? getBossRewardCoins(stageIndex) : 1);
-            progress.coins += reward;
-            if (boss.isBoss) {
-              progress.unlockedStage = Math.max(progress.unlockedStage || 1, Math.min(STAGES.length, stageIndex + 2));
+        if (wavePhase === 'fighting') {
+          if (!npcSafePause) {
+            boss.update(
+              simDt,
+              rawDt,
+              player,
+              sound,
+              particles,
+              (shake) => combat.addShake(shake),
+              pillars,
+              spawnDamageNumber,
+              () => {
+                showCallout('PHA 2', true, 1.35);
+                bossBarTrackEl.classList.add('is-phase2');
+                triggerBloomPulse(0.34, 0.16);
+              },
+            );
+            if (stageIndex === 9 && boss.x > 15.8) {
+              boss.x = 15.8;
+              boss.group.position.x = 15.8;
             }
-            saveProgress(progress);
-            syncCoinUI();
-            spawnDamageNumber(boss.x, boss.chestHeight + 0.55, boss.z, `+${reward} xu`, 'coin');
-            sound.playCoin();
-            if (boss.isBoss) {
-              sound.playBossDefeatRoar();
-            }
+            combat.updateFruitEffects(simDt, player, boss, pillars);
+            combat.resolveCombat(player, boss, pillars);
+          }
 
-            boss.startDissolve(particles, sound);
-            wavePhase = 'dissolving';
+          if (!pendingOutcome) {
+            if (player.state === 'dead') {
+              pendingOutcome = 'defeat';
+              endBeatTimer = JUICE.endBeatDuration;
+              lockOn = false;
+              syncLockOnUI();
+              sound.playDefeat();
+            } else if (boss.state === 'DEAD') {
+              const reward = boss.rewardCoins || (boss.isBoss ? getBossRewardCoins(stageIndex) : 1);
+              progress.coins += reward;
+              if (boss.isBoss) {
+                progress.unlockedStage = Math.max(progress.unlockedStage || 1, Math.min(STAGES.length, stageIndex + 2));
+              }
+              saveProgress(progress);
+              syncCoinUI();
+              spawnDamageNumber(boss.x, boss.chestHeight + 0.55, boss.z, `+${reward} xu`, 'coin');
+              sound.playCoin();
+              if (boss.isBoss) {
+                sound.playBossDefeatRoar();
+              }
+
+              boss.startDissolve(particles, sound);
+              wavePhase = 'dissolving';
+              syncSoundAmbience();
+            }
+          }
+        } else if (wavePhase === 'dissolving') {
+          const dissolveDone = boss.updateDissolve(rawDt, particles);
+          if (dissolveDone) {
+            if (boss.isBoss) {
+              runTotalTime += combat.elapsedTime;
+              runTotalDamage += combat.totalDamageDealt;
+              runTotalDodges += combat.perfectDodges;
+              if (stageIndex < STAGES.length - 1) {
+                showStageClearModal();
+              } else {
+                sound.playVictory();
+                showEndScreen('victory');
+                if (BLESSING_STAGES.includes(STAGES[stageIndex].id)) {
+                  blessingPickedForStage = -1;
+                  openBlessingSelectModal(STAGES[stageIndex].id, 'victory');
+                }
+              }
+            } else {
+              waveIndex += 1;
+              wavePhase = 'summoning';
+              portalTimer = 0;
+              const st = STAGES[stageIndex];
+              if (waveIndex >= 4) {
+                const healed = player.healRatio(ENCOUNTER_FX.preBossHealRatio, true);
+                playerHpLag = Math.max(playerHpLag, player.hp);
+                showCallout(`+${healed} HP · BOSS XUẤT HIỆN!`, true, 1.35);
+                portalTarget = { x: 0, z: -2.6, isBoss: true };
+              } else {
+                const oppAng = Math.atan2(player.x, player.z) + Math.PI + (Math.random() - 0.5) * 0.55;
+                portalTarget = {
+                  x: Math.sin(oppAng) * 12.6,
+                  z: Math.cos(oppAng) * 12.6,
+                  isBoss: false,
+                };
+              }
+              boss.showPortal(portalTarget.x, portalTarget.z, st.portalHex, portalTarget.isBoss);
+              sound.playPortal(portalTarget.isBoss);
+            }
+          }
+        } else if (wavePhase === 'summoning') {
+          portalTimer += rawDt;
+          const p = Math.min(1, portalTimer / ENCOUNTER_FX.portalDuration);
+          boss.updatePortal(rawDt, p);
+          if (portalTimer >= ENCOUNTER_FX.portalDuration) {
+            boss.hidePortal();
+            const facePlayerYaw = Math.atan2(player.x - portalTarget.x, player.z - portalTarget.z);
+            boss.spawnWave(stageIndex, waveIndex, portalTarget.x, portalTarget.z, facePlayerYaw, { progress, playerMaxHp: player.maxHp });
+            if (boss.isBoss) {
+              sound.playBossSpawnRoar(stageIndex);
+            }
             syncSoundAmbience();
+            bossHpLag = boss.maxHp;
+            bossBarTrackEl.classList.remove('is-phase2');
+            wavePhase = 'fighting';
+            showCallout(
+              boss.isBoss ? STAGES[stageIndex].bossName : boss.name.toUpperCase(),
+              boss.isBoss,
+              boss.isBoss ? 1.25 : 0.85,
+            );
+            updateHud(0.016);
           }
         }
-      } else if (wavePhase === 'dissolving') {
-        const dissolveDone = boss.updateDissolve(rawDt, particles);
-        if (dissolveDone) {
-          if (boss.isBoss) {
-            runTotalTime += combat.elapsedTime;
-            runTotalDamage += combat.totalDamageDealt;
-            runTotalDodges += combat.perfectDodges;
-            if (stageIndex < STAGES.length - 1) {
-              showStageClearModal();
-            } else {
-              sound.playVictory();
-              showEndScreen('victory');
-            }
-          } else {
-            waveIndex += 1;
-            wavePhase = 'summoning';
-            portalTimer = 0;
-            const st = STAGES[stageIndex];
-            if (waveIndex >= 4) {
-              const healed = player.healRatio(ENCOUNTER_FX.preBossHealRatio, true);
-              playerHpLag = Math.max(playerHpLag, player.hp);
-              showCallout(`+${healed} HP · BOSS XUẤT HIỆN!`, true, 1.35);
-              portalTarget = { x: 0, z: -2.6, isBoss: true };
-            } else {
-              const oppAng = Math.atan2(player.x, player.z) + Math.PI + (Math.random() - 0.5) * 0.55;
-              portalTarget = {
-                x: Math.sin(oppAng) * 12.6,
-                z: Math.cos(oppAng) * 12.6,
-                isBoss: false,
-              };
-            }
-            boss.showPortal(portalTarget.x, portalTarget.z, st.portalHex, portalTarget.isBoss);
-            sound.playPortal(portalTarget.isBoss);
-          }
-        }
-      } else if (wavePhase === 'summoning') {
-        portalTimer += rawDt;
-        const p = Math.min(1, portalTimer / ENCOUNTER_FX.portalDuration);
-        boss.updatePortal(rawDt, p);
-        if (portalTimer >= ENCOUNTER_FX.portalDuration) {
-          boss.hidePortal();
-          const facePlayerYaw = Math.atan2(player.x - portalTarget.x, player.z - portalTarget.z);
-          boss.spawnWave(stageIndex, waveIndex, portalTarget.x, portalTarget.z, facePlayerYaw);
-          if (boss.isBoss) {
-            sound.playBossSpawnRoar(stageIndex);
-          }
-          syncSoundAmbience();
-          bossHpLag = boss.maxHp;
-          bossBarTrackEl.classList.remove('is-phase2');
-          wavePhase = 'fighting';
-          showCallout(
-            boss.isBoss ? STAGES[stageIndex].bossName : boss.name.toUpperCase(),
-            boss.isBoss,
-            boss.isBoss ? 1.25 : 0.85,
-          );
-          updateHud(0.016);
+
+        particles.update(simDt);
+        debris.update(simDt);
+        vfx.update(simDt, camera, particles);
+
+        const pDist = Math.hypot(player.x, player.z);
+        const edgeT = THREE.MathUtils.clamp((pDist - ARENA.edgeGlowStart) / (ARENA.playerMaxRadius - ARENA.edgeGlowStart), 0, 1);
+        if (rimGlowMat) rimGlowMat.opacity = 0.28 + edgeT * 0.42;
+      }
+
+      if (pendingOutcome) {
+        endBeatTimer -= rawDt;
+        if (endBeatTimer <= 0) {
+          showEndScreen(pendingOutcome);
         }
       }
 
-      particles.update(simDt);
-      debris.update(simDt);
-      vfx.update(simDt, camera, particles);
-
-      const pDist = Math.hypot(player.x, player.z);
-      const edgeT = THREE.MathUtils.clamp((pDist - ARENA.edgeGlowStart) / (ARENA.playerMaxRadius - ARENA.edgeGlowStart), 0, 1);
-      if (rimGlowMat) rimGlowMat.opacity = 0.28 + edgeT * 0.42;
+      player.updateCamera(camera, rawDt, boss, pillars, combat.shakeOffset, combat.shakeRoll, false, lockOn);
+      updateLockReticle();
+      updateFloatingNumbers(rawDt);
+      updateHud(rawDt);
     }
-
-    if (pendingOutcome) {
-      endBeatTimer -= rawDt;
-      if (endBeatTimer <= 0) {
-        showEndScreen(pendingOutcome);
-      }
-    }
-
-    player.updateCamera(camera, rawDt, boss, pillars, combat.shakeOffset, combat.shakeRoll, false, lockOn);
-    updateLockReticle();
-    updateFloatingNumbers(rawDt);
-    updateHud(rawDt);
   } else if (gameState === 'paused' || gameState === 'stage_clear') {
     lockReticleEl.hidden = true;
     updateFloatingNumbers(rawDt * 0.25);
@@ -4262,7 +5707,8 @@ function tick(now) {
     particles.update(rawDt * 0.6);
     debris.update(rawDt * 0.6);
     vfx.update(rawDt * 0.6, camera, particles);
-    player.updateCamera(camera, rawDt, boss, pillars, { x: 0, y: 0, z: 0 }, 0, false, false);
+    const activeTarget = getActivePrimaryTarget();
+    player.updateCamera(camera, rawDt, activeTarget, inDungeon ? null : pillars, { x: 0, y: 0, z: 0 }, 0, false, false);
     lockReticleEl.hidden = true;
     updateFloatingNumbers(rawDt);
   }
