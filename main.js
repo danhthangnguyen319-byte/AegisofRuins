@@ -3256,7 +3256,7 @@ function selectHotbarSlot(slotId, silent = false) {
 }
 
 function triggerFruitSkill(key) {
-  if (gameState !== 'playing') return;
+  if (gameState !== 'playing' || !isCombatMode()) return;
   if (player.equippedSlot === 'brawler' && progress.hasDemonMoonStyle) {
     player.requestAction(key === 'x' ? 'fruit_x' : 'fruit_z');
     return;
@@ -4104,7 +4104,7 @@ function clearAllInputs() {
 }
 
 function toggleLockOn() {
-  if (gameState !== 'playing') return;
+  if (gameState !== 'playing' || !isCombatMode()) return;
   lockOn = !lockOn;
   syncLockOnUI();
   updateLockReticle();
@@ -4498,7 +4498,7 @@ function bindActionButton(btn, onTrigger) {
     } catch {
       // ignore
     }
-    if (gameState === 'playing' && appMode === 'game') {
+    if (gameState === 'playing' && isCombatMode()) {
       onTrigger();
       triggerHaptic(12);
     }
@@ -4510,6 +4510,7 @@ function bindActionButton(btn, onTrigger) {
   };
   btn.addEventListener('pointerup', clear);
   btn.addEventListener('pointercancel', clear);
+  btn.addEventListener('lostpointercapture', clear);
 }
 
 bindActionButton(btnAttack, () => player.requestAction('attack'));
@@ -4530,7 +4531,9 @@ btnLock.addEventListener('pointerdown', (e) => {
   } catch {
     // ignore
   }
-  toggleLockOn();
+  if (gameState === 'playing' && isCombatMode()) {
+    toggleLockOn();
+  }
 });
 const clearLockBtn = (e) => {
   if (e.pointerId !== lockHeldPointerId) return;
@@ -4539,9 +4542,13 @@ const clearLockBtn = (e) => {
 };
 btnLock.addEventListener('pointerup', clearLockBtn);
 btnLock.addEventListener('pointercancel', clearLockBtn);
+btnLock.addEventListener('lostpointercapture', clearLockBtn);
 
 // ===== Trạng thái trò chơi, 25 Màn chơi, Xu, Chỉ số & Cửa hàng Skill =====
 let appMode = 'title'; // 'title' | 'hub' | 'game' | 'admin_boss'
+function isCombatMode() {
+  return appMode === 'game' || appMode === 'admin_boss';
+}
 let hubPreviewSkinId = null;
 let hubWorld = null;
 let hubElapsed = 0;
@@ -7982,10 +7989,23 @@ function showAdminDialogue(text, duration = 3.2) {
 }
 
 function hideAdminOverlays() {
-  if (sharinganIntroEl) sharinganIntroEl.hidden = true;
-  if (adminDialogueBoxEl) adminDialogueBoxEl.hidden = true;
-  if (adminPcHudEl) adminPcHudEl.hidden = true;
-  if (adminErrorOverlayEl) adminErrorOverlayEl.hidden = true;
+  if (sharinganIntroEl) {
+    sharinganIntroEl.hidden = true;
+    sharinganIntroEl.style.display = 'none';
+    sharinganIntroEl.style.pointerEvents = 'none';
+  }
+  if (adminDialogueBoxEl) {
+    adminDialogueBoxEl.hidden = true;
+    adminDialogueBoxEl.style.pointerEvents = 'none';
+  }
+  if (adminPcHudEl) {
+    adminPcHudEl.hidden = true;
+    adminPcHudEl.style.pointerEvents = 'none';
+  }
+  if (adminErrorOverlayEl) {
+    adminErrorOverlayEl.hidden = true;
+    adminErrorOverlayEl.style.pointerEvents = 'none';
+  }
   if (adminResultModalEl) adminResultModalEl.hidden = true;
   if (hubAdminTitleEl) hubAdminTitleEl.hidden = true;
   adminDialogueTimer = 0;
@@ -8100,6 +8120,8 @@ function startAdminBossIntro() {
   sound.unlock();
   playSharinganIntroSfx();
   if (sharinganIntroEl) {
+    sharinganIntroEl.style.display = 'flex';
+    sharinganIntroEl.style.pointerEvents = 'all';
     sharinganIntroEl.hidden = false;
     // Trigger fresh animation replay
     const eyeWrap = sharinganIntroEl.querySelector('.sharingan-eye-wrap');
@@ -8112,7 +8134,11 @@ function startAdminBossIntro() {
   adminTimers.push(
     window.setTimeout(() => {
       enterAdminBossMode();
-      if (sharinganIntroEl) sharinganIntroEl.hidden = true;
+      if (sharinganIntroEl) {
+        sharinganIntroEl.hidden = true;
+        sharinganIntroEl.style.display = 'none';
+        sharinganIntroEl.style.pointerEvents = 'none';
+      }
       adminIntroRunning = false;
       hubTransitioning = false;
     }, 2350),

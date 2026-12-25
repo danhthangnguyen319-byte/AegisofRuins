@@ -787,6 +787,7 @@ body[data-app-mode="hub"] .bottom-dock-wrap {
   border-radius: 5px;
   color: var(--text-bone);
   cursor: pointer;
+  touch-action: manipulation;
   overflow: hidden;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.48);
   transition: border-color 120ms ease, transform 100ms ease, background-color 120ms ease, box-shadow 120ms ease;
@@ -4498,6 +4499,35 @@ body[data-app-mode="admin_boss"] .boss-hud {
   min-width: min(92vw, 340px);
 }
 
+body.is-touch[data-app-mode="admin_boss"][data-state="playing"] .touch-layer {
+  display: block !important;
+  z-index: 20;
+  pointer-events: none;
+}
+
+body.is-touch[data-app-mode="admin_boss"][data-state="playing"] .touch-buttons {
+  display: block !important;
+  z-index: 22;
+  pointer-events: none;
+}
+
+body.is-touch[data-app-mode="admin_boss"][data-state="playing"] .touch-btn {
+  pointer-events: auto !important;
+  touch-action: none;
+}
+
+body[data-app-mode="admin_boss"][data-state="playing"] .bottom-dock-wrap {
+  opacity: 1 !important;
+  z-index: 24;
+  pointer-events: none;
+}
+
+body[data-app-mode="admin_boss"][data-state="playing"] .hotbar-dock,
+body[data-app-mode="admin_boss"][data-state="playing"] .hotbar-slot {
+  pointer-events: auto !important;
+  touch-action: manipulation;
+}
+
 body[data-app-mode="admin_boss"] .boss-header {
   gap: 10px;
 }
@@ -4573,6 +4603,7 @@ body.is-rotated[data-app-mode="admin_boss"] .boss-hp-num {
 
 .sharingan-intro[hidden] {
   display: none !important;
+  pointer-events: none !important;
 }
 
 .sharingan-vignette {
@@ -4584,11 +4615,13 @@ body.is-rotated[data-app-mode="admin_boss"] .boss-hp-num {
 
 .sharingan-eye-wrap {
   will-change: transform, opacity;
+  pointer-events: none;
   animation: sharinganZoomSpin 2.35s cubic-bezier(0.22, 0.9, 0.25, 1) forwards;
 }
 
 .sharingan-svg {
   display: block;
+  pointer-events: none;
   filter: drop-shadow(0 0 28px rgba(214, 17, 28, 0.85));
 }
 
@@ -4598,6 +4631,7 @@ body.is-rotated[data-app-mode="admin_boss"] .boss-hp-num {
   font-weight: 900;
   letter-spacing: 0.28em;
   color: #fff;
+  pointer-events: none;
   text-shadow: 0 0 14px #d6111c, 2px 0 0 #ff2a3c, -2px 0 0 #000;
   animation: sharinganLabelPulse 0.45s ease-in-out infinite alternate;
 }
@@ -4643,11 +4677,12 @@ body.is-rotated[data-app-mode="admin_boss"] .boss-hp-num {
   font-weight: 700;
   line-height: 1.35;
   text-align: center;
-  pointer-events: none;
+  pointer-events: none !important;
 }
 
 .admin-dialogue-box[hidden] {
   display: none !important;
+  pointer-events: none !important;
 }
 
 .admin-dialogue-name {
@@ -4668,12 +4703,13 @@ body.is-rotated[data-app-mode="admin_boss"] .boss-hp-num {
   background: rgba(12, 6, 12, 0.9);
   border: 1.5px solid #ff2a3c;
   box-shadow: 0 0 18px rgba(255, 42, 60, 0.45);
-  pointer-events: none;
+  pointer-events: none !important;
   text-align: center;
 }
 
 .admin-pc-hud[hidden] {
   display: none !important;
+  pointer-events: none !important;
 }
 
 .admin-pc-title {
@@ -4713,11 +4749,12 @@ body.is-rotated[data-app-mode="admin_boss"] .boss-hp-num {
   display: flex;
   align-items: center;
   justify-content: center;
-  pointer-events: none;
+  pointer-events: none !important;
 }
 
 .admin-error-overlay[hidden] {
   display: none !important;
+  pointer-events: none !important;
 }
 
 .admin-error-text {
