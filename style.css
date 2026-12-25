@@ -4799,3 +4799,722 @@ body.is-rotated .admin-pc-hud {
   top: calc(114px + var(--sat));
   width: min(68vw, 260px);
 }
+
+/* ===== Chế độ Thị Trấn Đêm Vĩnh Hằng (Cổng 1 — Khám phá, KHÔNG chiến đấu) ===== */
+.hub-decoder-title {
+  position: fixed;
+  z-index: 14;
+  transform: translate(-50%, -100%);
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: rgba(11, 22, 38, 0.8);
+  border: 1px solid rgba(245, 194, 92, 0.82);
+  color: #fde68a;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95);
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+body[data-app-mode="mystery_town"] .boss-hud,
+body[data-app-mode="mystery_town"] .bottom-dock-wrap,
+body[data-app-mode="mystery_town"] .hotbar-dock,
+body[data-app-mode="mystery_town"] .desktop-actions,
+body[data-app-mode="mystery_town"] .touch-buttons,
+body[data-app-mode="mystery_town"] #coin-pill,
+body[data-app-mode="mystery_town"] #btn-skills,
+body[data-app-mode="mystery_town"] #btn-stages,
+body[data-app-mode="mystery_town"] #btn-blessing-hud,
+body[data-app-mode="mystery_town"] #npc-interact-btn,
+body[data-app-mode="mystery_town"] #arise-hud-wrap,
+body[data-app-mode="mystery_town"] #lock-reticle,
+body[data-app-mode="mystery_town"] #low-hp-vignette,
+body[data-app-mode="mystery_town"] #dodge-vignette,
+body[data-app-mode="mystery_town"] #hub-zone-pill,
+body[data-app-mode="mystery_town"] #hub-interact-btn,
+body[data-app-mode="mystery_town"] #hub-skin-toast,
+body[data-app-mode="mystery_town"] #hub-admin-title,
+body[data-app-mode="mystery_town"] #hub-decoder-title,
+body[data-app-mode="mystery_town"] .dev-corner-btn {
+  display: none !important;
+}
+
+body[data-app-mode="mystery_town"] .utility-bar {
+  display: flex !important;
+}
+
+body.is-touch[data-app-mode="mystery_town"][data-state="playing"] .touch-layer {
+  display: block !important;
+  pointer-events: none;
+  z-index: 16;
+}
+
+body.is-touch[data-app-mode="mystery_town"][data-state="playing"] .joystick-zone,
+body.is-touch[data-app-mode="mystery_town"][data-state="playing"] .camera-swipe-zone {
+  pointer-events: auto;
+}
+
+.town-quest-bar {
+  position: fixed;
+  top: calc(12px + var(--sat));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 22;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(560px, calc(var(--game-w) - 180px));
+  padding: 7px 14px;
+  border-radius: 8px;
+  background: rgba(10, 18, 32, 0.86);
+  border: 1px solid rgba(245, 194, 92, 0.56);
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.48);
+  color: #f4ecdf;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.3;
+  text-align: center;
+  pointer-events: none;
+}
+
+.town-quest-dot {
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #fbbf24;
+  box-shadow: 0 0 8px #fbbf24;
+}
+
+.town-journal-btn {
+  position: fixed;
+  top: calc(12px + var(--sat));
+  left: calc(12px + var(--sal));
+  z-index: 26;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 11px;
+  background: rgba(10, 18, 32, 0.86);
+  border: 1px solid rgba(125, 211, 252, 0.55);
+  border-radius: 6px;
+  color: #e0f2fe;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.town-journal-count {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: rgba(245, 194, 92, 0.24);
+  border: 1px solid rgba(245, 194, 92, 0.65);
+  color: #fde68a;
+  font-size: 10.5px;
+  font-weight: 800;
+  line-height: 16px;
+  text-align: center;
+}
+
+.town-dir-arrow {
+  position: fixed;
+  top: calc(58px + var(--sat));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 21;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(9, 17, 30, 0.72);
+  border: 1px solid rgba(251, 191, 36, 0.52);
+  color: #fde68a;
+  font-size: 11px;
+  font-weight: 800;
+  pointer-events: none;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
+}
+
+.town-dir-arrow svg {
+  width: 16px;
+  height: 16px;
+  transform-origin: center center;
+  transition: transform 80ms linear;
+}
+
+.town-interact-btn {
+  position: fixed;
+  right: calc(22px + var(--sar));
+  bottom: calc(34px + var(--sab));
+  z-index: 28;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 58px;
+  padding: 12px 22px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, rgba(16, 30, 52, 0.94), rgba(28, 44, 72, 0.92));
+  border: 2px solid #fbbf24;
+  color: #fef3c7;
+  font-family: var(--font-ui);
+  font-size: 14px;
+  font-weight: 800;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55), 0 0 18px rgba(251, 191, 36, 0.34);
+  pointer-events: auto;
+  touch-action: manipulation;
+  cursor: pointer;
+}
+
+.town-interact-btn:active {
+  transform: scale(0.95);
+}
+
+.town-interact-key {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  background: #fbbf24;
+  color: #0b1524;
+  font-size: 13px;
+  font-weight: 900;
+}
+
+.town-dialogue-card,
+.town-journal-card,
+.town-ending-card {
+  width: min(560px, calc(var(--game-w) - 24px));
+  background: linear-gradient(180deg, rgba(12, 20, 34, 0.97), rgba(7, 13, 24, 0.98));
+  border: 1.5px solid rgba(245, 194, 92, 0.55);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 224, 150, 0.16);
+}
+
+.town-kicker {
+  color: #7dd3fc;
+}
+
+.town-speaker,
+.town-ending-title {
+  color: #fde68a;
+  font-size: 19px;
+}
+
+.town-dialogue-text {
+  min-height: 76px;
+  max-height: 36vh;
+  overflow-y: auto;
+  margin-top: 10px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: rgba(5, 10, 20, 0.65);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  color: #f1f5f9;
+  font-size: 13.5px;
+  line-height: 1.6;
+  white-space: pre-line;
+  cursor: pointer;
+}
+
+.town-dialogue-hint {
+  margin-top: 8px;
+  padding: 8px 12px;
+  border-radius: 7px;
+  background: rgba(120, 53, 15, 0.35);
+  border: 1px solid rgba(251, 191, 36, 0.5);
+  color: #fde68a;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.45;
+}
+
+.town-dialogue-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.town-choice-btn {
+  width: 100%;
+  min-height: 40px;
+  padding: 9px 14px;
+  border-radius: 8px;
+  background: rgba(20, 34, 56, 0.9);
+  border: 1px solid rgba(148, 197, 255, 0.42);
+  color: #f8fafc;
+  font-family: var(--font-ui);
+  font-size: 13px;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease, transform 90ms ease;
+}
+
+.town-choice-btn:hover {
+  background: rgba(34, 56, 88, 0.95);
+  border-color: #fbbf24;
+}
+
+.town-choice-btn:active {
+  transform: scale(0.985);
+}
+
+.town-choice-btn.is-primary {
+  background: linear-gradient(90deg, rgba(180, 114, 24, 0.92), rgba(217, 154, 42, 0.92));
+  border-color: #fef08a;
+  color: #0b1120;
+  text-align: center;
+}
+
+.town-choice-btn.is-danger {
+  background: linear-gradient(90deg, rgba(127, 29, 29, 0.92), rgba(185, 28, 28, 0.92));
+  border-color: #fca5a5;
+  color: #fff;
+  text-align: center;
+}
+
+.town-seal-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.town-seal-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 68px;
+  padding: 8px;
+  border-radius: 10px;
+  background: rgba(15, 27, 46, 0.92);
+  border: 1.5px solid rgba(125, 211, 252, 0.45);
+  color: #e0f2fe;
+  font-family: var(--font-ui);
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.town-seal-btn.is-picked {
+  border-color: #fbbf24;
+  background: rgba(120, 82, 22, 0.55);
+  color: #fef3c7;
+}
+
+.town-seal-icon {
+  font-size: 20px;
+  line-height: 1;
+}
+
+.town-endings-pill {
+  border-color: rgba(251, 191, 36, 0.65);
+  color: #fde68a;
+}
+
+.town-journal-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 52vh;
+  overflow-y: auto;
+  margin-top: 10px;
+  padding-right: 4px;
+}
+
+.town-clue-item {
+  display: flex;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(8, 15, 28, 0.78);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+}
+
+.town-clue-icon {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  background: rgba(251, 191, 36, 0.16);
+  border: 1px solid rgba(251, 191, 36, 0.4);
+  font-size: 14px;
+  color: #fde68a;
+}
+
+.town-clue-title {
+  font-size: 13px;
+  font-weight: 800;
+  color: #fde68a;
+  margin-bottom: 3px;
+}
+
+.town-clue-body {
+  font-size: 12px;
+  line-height: 1.48;
+  color: #e2e8f0;
+}
+
+.town-clue-empty {
+  padding: 20px 12px;
+  text-align: center;
+  color: #94a3b8;
+  font-size: 13px;
+}
+
+.town-ending-text {
+  margin-top: 10px;
+  font-size: 13.5px;
+  line-height: 1.62;
+  color: #e2e8f0;
+  text-align: center;
+  white-space: pre-line;
+}
+
+.town-ending-badge-note {
+  margin-top: 10px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: rgba(245, 194, 92, 0.16);
+  border: 1px solid rgba(245, 194, 92, 0.58);
+  color: #fde68a;
+  font-size: 12.5px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.town-ending-progress {
+  margin-top: 8px;
+  text-align: center;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #7dd3fc;
+}
+
+.town-ending-actions {
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.town-crimson-cta {
+  background: linear-gradient(180deg, #dc2626 0%, #991b1b 100%) !important;
+  border-color: #fca5a5 !important;
+}
+
+.town-glitch-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 135;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle, rgba(255, 42, 68, 0.55) 0%, rgba(12, 6, 12, 0.92) 78%);
+  pointer-events: none !important;
+}
+
+.town-glitch-overlay[hidden] {
+  display: none !important;
+  pointer-events: none !important;
+}
+
+.town-glitch-text {
+  font-family: monospace;
+  font-size: clamp(64px, 14vw, 132px);
+  font-weight: 900;
+  color: #fff;
+  text-shadow: 6px 0 0 #ff2a48, -6px 0 0 #38bdf8;
+  letter-spacing: 0.12em;
+  animation: townGlitchShake 0.12s steps(2) infinite;
+}
+
+@keyframes townGlitchShake {
+  0% { transform: translate(-3px, 2px); }
+  50% { transform: translate(3px, -2px); }
+  100% { transform: translate(0, 0); }
+}
+
+@media (max-width: 720px) {
+  .town-quest-bar {
+    top: calc(54px + var(--sat));
+    max-width: calc(var(--game-w) - 20px);
+    font-size: 11px;
+    padding: 6px 10px;
+  }
+  .town-dir-arrow {
+    top: calc(96px + var(--sat));
+  }
+  .town-interact-btn {
+    right: calc(14px + var(--sar));
+    bottom: calc(24px + var(--sab));
+    min-height: 52px;
+    padding: 10px 16px;
+    font-size: 12.5px;
+  }
+}
+
+body.is-rotated .town-quest-bar {
+  top: calc(8px + var(--sat));
+  font-size: 10.5px;
+  padding: 4px 10px;
+  max-width: min(420px, calc(var(--game-w) - 180px));
+}
+
+body.is-rotated .town-dir-arrow {
+  top: calc(44px + var(--sat));
+}
+
+body.is-rotated .town-interact-btn {
+  right: calc(16px + var(--sar));
+  bottom: calc(20px + var(--sab));
+  min-height: 48px;
+  padding: 8px 15px;
+  font-size: 12px;
+}
+
+body.is-rotated .town-dialogue-text {
+  max-height: 28vh;
+  font-size: 12px;
+}
+
+.town-fade-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 115;
+  background: #04070d;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.34s ease;
+}
+
+.town-fade-overlay.is-visible {
+  opacity: 1;
+}
+
+.town-bad-whisper-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 132;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: radial-gradient(circle, rgba(36, 6, 12, 0.88) 0%, rgba(4, 2, 4, 0.96) 85%);
+  pointer-events: none !important;
+}
+
+.town-bad-whisper-overlay[hidden] {
+  display: none !important;
+  pointer-events: none !important;
+}
+
+.town-bad-whisper-text {
+  max-width: min(540px, 88vw);
+  text-align: center;
+  color: #fecdd3;
+  font-size: clamp(16px, 3vw, 24px);
+  font-weight: 700;
+  line-height: 1.6;
+  letter-spacing: 0.02em;
+  text-shadow: 0 0 18px rgba(225, 29, 72, 0.65), 0 2px 6px rgba(0, 0, 0, 0.95);
+}
+
+.town-ending-card.is-bad-ending {
+  background: linear-gradient(180deg, rgba(32, 6, 12, 0.98), rgba(8, 2, 5, 0.99));
+  border-color: rgba(244, 63, 94, 0.72);
+  box-shadow: 0 18px 60px rgba(0, 0, 0, 0.85), 0 0 28px rgba(190, 18, 60, 0.28);
+}
+
+.town-ending-card.is-bad-ending .town-ending-title {
+  color: #fda4af;
+}
+
+.town-ending-card.is-bad-ending .town-kicker {
+  color: #fb7185;
+}
+
+/* Hộp thoại Góp Ý NPC Admin Thăng tại Sảnh Chung */
+.admin-fb-card {
+  width: min(500px, calc(100vw - 24px));
+  background: linear-gradient(180deg, rgba(16, 18, 28, 0.98), rgba(10, 11, 18, 0.99));
+  border-color: rgba(248, 250, 252, 0.28);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.8), 0 0 24px rgba(255, 42, 72, 0.16);
+}
+
+.admin-fb-kicker {
+  color: #fca5a5;
+}
+
+.admin-fb-title {
+  color: #f8fafc;
+}
+
+.admin-fb-step {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.admin-fb-greeting {
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.26);
+  color: #f8fafc;
+  font-size: 15px;
+  line-height: 1.55;
+  text-align: center;
+}
+
+.admin-fb-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.admin-fb-choice-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: 100%;
+  padding: 11px 14px;
+  border-radius: 9px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(30, 41, 59, 0.78);
+  color: #f1f5f9;
+  font-family: var(--font-ui);
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 120ms ease, border-color 140ms ease, background 140ms ease;
+}
+
+.admin-fb-choice-btn:hover {
+  border-color: rgba(248, 250, 252, 0.7);
+  background: rgba(51, 65, 85, 0.88);
+}
+
+.admin-fb-choice-btn.is-primary {
+  border-color: rgba(255, 77, 102, 0.72);
+  background: linear-gradient(180deg, rgba(190, 24, 54, 0.35), rgba(127, 29, 29, 0.42));
+}
+
+.admin-fb-choice-btn.is-primary:hover {
+  border-color: #fda4af;
+  background: linear-gradient(180deg, rgba(225, 29, 72, 0.45), rgba(153, 27, 27, 0.52));
+}
+
+.admin-fb-choice-main {
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.admin-fb-choice-sub {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #fecdd3;
+  opacity: 0.9;
+}
+
+.admin-fb-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: #e2e8f0;
+}
+
+.admin-fb-textarea {
+  width: 100%;
+  min-height: 98px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.38);
+  background: rgba(7, 10, 18, 0.94);
+  color: #f8fafc;
+  font-family: var(--font-ui);
+  font-size: 14px;
+  line-height: 1.5;
+  resize: vertical;
+  outline: none;
+  user-select: text;
+  -webkit-user-select: text;
+  touch-action: manipulation;
+}
+
+.admin-fb-textarea:focus {
+  border-color: #fb7185;
+  box-shadow: 0 0 0 2px rgba(244, 63, 94, 0.22);
+}
+
+.admin-fb-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  color: #94a3b8;
+}
+
+.admin-fb-counter {
+  font-weight: 700;
+  color: #cbd5e1;
+}
+
+.admin-fb-status {
+  padding: 8px 10px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.45;
+  text-align: center;
+}
+
+.admin-fb-status.is-success {
+  background: rgba(20, 83, 45, 0.45);
+  border: 1px solid rgba(74, 222, 128, 0.45);
+  color: #86efac;
+}
+
+.admin-fb-status.is-warn {
+  background: rgba(120, 53, 15, 0.45);
+  border: 1px solid rgba(251, 191, 36, 0.48);
+  color: #fde68a;
+}
+
+.admin-fb-status.is-error {
+  background: rgba(127, 29, 29, 0.45);
+  border: 1px solid rgba(248, 113, 113, 0.48);
+  color: #fca5a5;
+}
+
+.admin-fb-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.admin-fb-fallback-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+}
+
+body.is-rotated .admin-fb-textarea {
+  min-height: 70px;
+  font-size: 13px;
+}
+
+
+

@@ -301,6 +301,7 @@ export class Player {
     this.equippedSlot = 'sword'; // 'sword' | 'brawler' | 'fruit' | 'dev_sword'
     this.lastWeaponSlot = 'sword'; // 'sword' | 'brawler' | 'dev_sword'
     this.lastRealWeaponSlot = 'sword'; // 'sword' | 'brawler'
+    this.weaponHidden = false;
     this.devMode = false;
     this.equippedSwordId = 'rune';
     this.equippedFruitId = null;
@@ -327,6 +328,8 @@ export class Player {
     this.swordTsubas = {};
     this.boundsClampFn = null;
     this.boundsCameraPullFn = null;
+    this.firstPerson = false;
+    this.firstPersonClampFn = null;
     this.staminaRegenTimer = 0;
     this.staminaFlashTimer = 0;
     this.isSprinting = false;
@@ -1267,6 +1270,24 @@ export class Player {
     this.boundsCameraPullFn = cameraPullFn || null;
   }
 
+  setFirstPersonMode(enabled, clampFn = null) {
+    const next = Boolean(enabled);
+    this.firstPersonClampFn = next ? (clampFn || null) : null;
+    if (this.firstPerson === next) return;
+    this.firstPerson = next;
+    this.group.visible = !next;
+    if (next) {
+      this.camYaw = this.camTargetYaw;
+      this.camTargetPitch = THREE.MathUtils.clamp(this.camTargetPitch, -0.72, 0.68);
+      this.camPitch = this.camTargetPitch;
+      const clamped = this.firstPersonClampFn ? this.firstPersonClampFn(this.x, this.z) : { x: this.x, z: this.z };
+      this.camPos.set(clamped.x, CAMERA.firstPersonEyeHeight, clamped.z);
+      this.currentFov = CAMERA.fovFirstPerson;
+    } else {
+      this.currentFov = CAMERA.fovNormal;
+    }
+  }
+
   _clampPos(x, z) {
     if (this.boundsClampFn) {
       return this.boundsClampFn(x, z);
@@ -2043,7 +2064,24 @@ export class Player {
     this._syncWeaponHandsVisual();
   }
 
+  setWeaponHidden(hidden) {
+    this.weaponHidden = Boolean(hidden);
+    this._syncWeaponHandsVisual();
+  }
+
   _syncWeaponHandsVisual() {
+    if (this.weaponHidden) {
+      if (this.parts.sword) this.parts.sword.visible = false;
+      if (this.bladeAuraGroup) this.bladeAuraGroup.visible = false;
+      if (this.parts.scabbard) this.parts.scabbard.visible = false;
+      for (const g of this.brawlerGlows) {
+        g.visible = false;
+      }
+      for (const da of this.demonWristAuras) {
+        da.grp.visible = false;
+      }
+      return;
+    }
     const weapon = this._activeWeaponKind();
     const isBrawler = weapon === 'brawler';
     const isDemon = isBrawler && this.hasDemonMoonStyle;
@@ -2227,6 +2265,7 @@ export class Player {
     this.camPos.set(CAMERA.shoulderOffset, CAMERA.heightOffset + 0.6, 9.5 + CAMERA.distance);
     this.camLook.set(CAMERA.shoulderOffset, CAMERA.lookHeight, 0.5);
     this.currentFov = CAMERA.fovNormal;
+    this.setFirstPersonMode(false, null);
 
     this.group.position.set(this.x, 0, this.z);
     this.group.rotation.y = this.yaw;
@@ -3968,6 +4007,10 @@ export class Player {
   updateCamera(camera, rawDt, bossOrTargets, pillars, shakeOffset, shakeRoll, isTitle, lockOn = false) {
     const bossPos = this._resolveTarget(bossOrTargets);
     if (isTitle) {
+      if (Math.abs(camera.near - CAMERA.defaultNear) > 0.005) {
+        camera.near = CAMERA.defaultNear;
+        camera.updateProjectionMatrix();
+      }
       const t = performance.now() * 0.00014;
       const orbitAngle = Math.sin(t) * 0.42 + 0.38;
       const distTitle = 17.5;
@@ -3978,6 +4021,54 @@ export class Player {
       this.camLook.lerp(_camLookTarget, k);
       camera.position.copy(this.camPos);
       camera.lookAt(this.camLook);
+      return;
+    }
+
+    if (this.firstPerson) {
+      this.camTargetPitch = THREE.MathUtils.clamp(this.camTargetPitch, -0.72, 0.68);
+      this.camYaw = dampAngle(this.camYaw, this.camTargetYaw, CAMERA.dampRot * 1.25, rawDt);
+      const kr = 1 - Math.exp(-CAMERA.dampRot * 1.25 * rawDt);
+      this.camPitch += (this.camTargetPitch - this.camPitch) * kr;
+
+      const baseEye = this.firstPersonClampFn ? this.firstPersonClampFn(this.x, this.z) : { x: this.x, z: this.z };
+      const eyeY = CAMERA.firstPersonEyeHeight + (this.group.position.y || 0);
+      _camTargetPos.set(baseEye.x, eyeY, baseEye.z);
+      const kp = 1 - Math.exp(-26 * rawDt);
+      this.camPos.lerp(_camTargetPos, kp);
+      if (this.firstPersonClampFn) {
+        const reClamped = this.firstPersonClampFn(this.camPos.x, this.camPos.z);
+        this.camPos.x = reClamped.x;
+        this.camPos.z = reClamped.z;
+      }
+
+      const cp = Math.cos(this.camPitch);
+      const sp = Math.sin(this.camPitch);
+      const fx = -Math.sin(this.camYaw) * cp;
+      const fy = -sp;
+      const fz = -Math.cos(this.camYaw) * cp;
+
+      camera.position.set(
+        this.camPos.x + shakeOffset.x,
+        this.camPos.y + shakeOffset.y,
+        this.camPos.z + shakeOffset.z,
+      );
+      this.camLook.set(this.camPos.x + fx * 8.0, this.camPos.y + fy * 8.0, this.camPos.z + fz * 8.0);
+      camera.lookAt(this.camLook);
+      if (Math.abs(shakeRoll) > 0.0001) {
+        camera.rotation.z += shakeRoll;
+      }
+
+      let projDirty = false;
+      if (Math.abs(camera.near - CAMERA.firstPersonNear) > 0.005) {
+        camera.near = CAMERA.firstPersonNear;
+        projDirty = true;
+      }
+      if (Math.abs(this.currentFov - CAMERA.fovFirstPerson) > 0.05 || Math.abs(camera.fov - CAMERA.fovFirstPerson) > 0.05) {
+        this.currentFov = CAMERA.fovFirstPerson;
+        camera.fov = CAMERA.fovFirstPerson;
+        projDirty = true;
+      }
+      if (projDirty) camera.updateProjectionMatrix();
       return;
     }
 
@@ -4067,10 +4158,18 @@ export class Player {
       camera.rotation.z += shakeRoll;
     }
 
+    let projDirty = false;
+    if (Math.abs(camera.near - CAMERA.defaultNear) > 0.005) {
+      camera.near = CAMERA.defaultNear;
+      projDirty = true;
+    }
     const targetFov = isDashing ? CAMERA.fovDash : this.isSprinting ? CAMERA.fovSprint : CAMERA.fovNormal;
-    if (Math.abs(this.currentFov - targetFov) > 0.05) {
+    if (Math.abs(this.currentFov - targetFov) > 0.05 || Math.abs(camera.fov - targetFov) > 0.1) {
       this.currentFov += (targetFov - this.currentFov) * (1 - Math.exp(-10 * rawDt));
       camera.fov = this.currentFov;
+      projDirty = true;
+    }
+    if (projDirty) {
       camera.updateProjectionMatrix();
     }
   }

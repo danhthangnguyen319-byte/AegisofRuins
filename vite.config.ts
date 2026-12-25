@@ -11,6 +11,7 @@ const STATIC_GAME_FILES = new Map<string, string>([
   ['/combat.js', 'application/javascript; charset=utf-8'],
   ['/hub.js', 'application/javascript; charset=utf-8'],
   ['/adminBoss.js', 'application/javascript; charset=utf-8'],
+  ['/mysteryTown.js', 'application/javascript; charset=utf-8'],
   ['/main.js', 'application/javascript; charset=utf-8'],
   ['/manifest.json', 'application/manifest+json; charset=utf-8'],
   ['/manifest.webmanifest', 'application/manifest+json; charset=utf-8'],

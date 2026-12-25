@@ -32,7 +32,7 @@
       href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@600;700;800&family=Cinzel+Decorative:wght@700;900&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="./style.css?v=16" />
+    <link rel="stylesheet" href="./style.css?v=18" />
     <script type="importmap">
       {
         "imports": {
@@ -172,6 +172,45 @@
         </button>
         <div id="hub-skin-toast" class="hub-skin-toast" role="status" aria-live="polite" hidden></div>
         <div id="hub-admin-title" class="hub-admin-title" hidden aria-hidden="true">[Kẻ Hạ Admin]</div>
+        <div id="hub-decoder-title" class="hub-decoder-title" hidden aria-hidden="true">[Người Giải Mã]</div>
+
+        <!-- HUD tối giản riêng cho Thị Trấn Đêm Vĩnh Hằng (appMode = 'mystery_town', KHÔNG chiến đấu) -->
+        <div id="town-quest-bar" class="town-quest-bar" hidden aria-live="polite">
+          <span class="town-quest-dot" aria-hidden="true"></span>
+          <span id="town-quest-text">Bước 1/6: Vào Quán Trọ Đèn Lồng gặp Lão Chủ Quán</span>
+        </div>
+        <div id="town-dir-arrow" class="town-dir-arrow" hidden aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor">
+            <path d="M12 2l7.5 17-7.5-4.2L4.5 19 12 2z"></path>
+          </svg>
+          <span id="town-dir-dist" class="town-dir-dist tabular">0m</span>
+        </div>
+        <button
+          id="town-journal-btn"
+          class="util-btn town-journal-btn"
+          type="button"
+          tabindex="-1"
+          aria-label="Mở Sổ Manh Mối (phím J)"
+          hidden
+        >
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
+            <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path>
+          </svg>
+          <span>Sổ Manh Mối</span>
+          <span id="town-journal-count" class="town-journal-count tabular">0</span>
+        </button>
+        <button
+          id="town-interact-btn"
+          class="town-interact-btn"
+          type="button"
+          tabindex="-1"
+          aria-label="Tương tác trong Thị Trấn (phím E)"
+          hidden
+        >
+          <span class="town-interact-key">E</span>
+          <span id="town-interact-label">Tương tác</span>
+        </button>
 
         <!-- Hộp thoại ngắn của Boss Admin Thăng (không che giữa màn hình) -->
         <div id="admin-dialogue-box" class="admin-dialogue-box" role="status" aria-live="polite" hidden>
@@ -589,20 +628,21 @@
               tabindex="-1"
               aria-expanded="false"
               aria-controls="browser-tip-popover"
+              hidden
             >
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
                 <polyline points="15 3 21 3 21 9"></polyline>
                 <line x1="10" y1="14" x2="21" y2="3"></line>
               </svg>
-              <span>Mở trình duyệt</span>
+              <span id="btn-open-browser-label">Mở trình duyệt</span>
             </button>
           </div>
           <div id="browser-tip-popover" class="browser-tip-popover" role="status" hidden>
             <button id="btn-close-browser-tip" class="browser-tip-close" type="button" aria-label="Đóng gợi ý">×</button>
-            <p class="browser-tip-title">Mở ngoài Zalo để chơi mượt hơn</p>
-            <p class="browser-tip-desc">
-              Bấm dấu <strong>⋮</strong> ở góc trên phải → chọn <strong>Mở bằng trình duyệt</strong> (Chrome / Safari). Bạn vẫn có thể bấm <em>CHƠI</em> ngay tại đây.
+            <p id="browser-tip-title" class="browser-tip-title">Mở ngoài trình duyệt để chơi mượt hơn</p>
+            <p id="browser-tip-desc" class="browser-tip-desc">
+              Bấm dấu <strong>⋮</strong> hoặc <strong>⋯</strong> → chọn <strong>Mở bằng trình duyệt</strong> (Chrome / Safari). Bạn vẫn có thể bấm <em>CHƠI</em> ngay tại đây.
             </p>
             <div class="browser-tip-actions">
               <button id="btn-copy-link" class="browser-tip-copy" type="button">Sao chép link</button>
@@ -983,7 +1023,7 @@
             <button id="btn-pause-restart" class="secondary-cta" type="button">Chơi lại màn</button>
             <button id="btn-pause-resume" class="primary-cta primary-cta--sm" type="button">Tiếp tục</button>
           </div>
-          <div class="dev-code-row" id="dev-code-row">
+          <div class="dev-code-row" id="dev-code-row" hidden>
             <input
               id="dev-code-input"
               class="dev-code-input"
@@ -1084,7 +1124,7 @@
             </div>
           </div>
           <p id="end-tribute" class="end-tribute" hidden>
-            Chúc mừng chiến binh đã vượt qua toàn bộ 25 màn Tàn Tích Hộ Thần! Trân trọng cảm ơn bạn đã đồng hành — và lời tri ân đặc biệt gửi tới nhà phát triển <strong>Thắng</strong> đã kiến tạo nên đấu trường này.
+            Chúc mừng chiến binh đã vượt qua toàn bộ 25 màn Tàn Tích Hộ Thần! Trân trọng cảm ơn bạn đã đồng hành — và lời tri ân đặc biệt gửi tới nhà phát triển <strong>Thăng</strong> đã kiến tạo nên đấu trường này.
           </p>
           <div class="end-actions">
             <button id="btn-end-skills" class="secondary-cta" type="button">Skill</button>
@@ -1233,8 +1273,154 @@
           </div>
         </div>
       </section>
+      <!-- Chuyển cảnh fade đen mượt khi vào/ra Quán Trọ Đèn Lồng & Tiệm Rèn Cũ -->
+      <div id="town-fade-overlay" class="town-fade-overlay" aria-hidden="true"></div>
+
+      <!-- Chớp đỏ–trắng ?? khi chạm vết nứt ẩn trong Phòng Lưu Trữ Bí Mật -->
+      <div id="town-glitch-overlay" class="town-glitch-overlay" hidden aria-hidden="true">
+        <div class="town-glitch-text">??</div>
+      </div>
+
+      <!-- Câu thoại lạnh người cuối cảnh BAD ENDING: BỊ THAY THẾ -->
+      <div id="town-bad-whisper-overlay" class="town-bad-whisper-overlay" hidden aria-hidden="true">
+        <p id="town-bad-whisper-text" class="town-bad-whisper-text"></p>
+      </div>
+
+      <!-- Hộp thoại cốt truyện Thị Trấn Đêm Vĩnh Hằng (chữ chạy mượt + câu hỏi + giải đố) -->
+      <section
+        id="town-dialogue-modal"
+        class="overlay-screen overlay-screen--modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="town-dialogue-speaker"
+        hidden
+      >
+        <div class="modal-card town-dialogue-card">
+          <button type="button" class="modal-close-btn" data-close-modal="true" aria-label="Đóng hội thoại">×</button>
+          <div id="town-dialogue-kicker" class="end-sub town-kicker">THỊ TRẤN ĐÊM VĨNH HẰNG</div>
+          <h2 id="town-dialogue-speaker" class="modal-title town-speaker">Lão Chủ Quán</h2>
+          <div id="town-dialogue-text" class="town-dialogue-text" aria-live="polite"></div>
+          <div id="town-dialogue-hint" class="town-dialogue-hint" role="status" hidden></div>
+          <div id="town-dialogue-choices" class="town-dialogue-choices"></div>
+        </div>
+      </section>
+
+      <!-- Sổ Manh Mối Thị Trấn Đêm Vĩnh Hằng -->
+      <section
+        id="town-journal-modal"
+        class="overlay-screen overlay-screen--modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="town-journal-title"
+        hidden
+      >
+        <div class="modal-card town-journal-card">
+          <button type="button" class="modal-close-btn" data-close-modal="true" aria-label="Đóng Sổ Manh Mối">×</button>
+          <div class="modal-header modal-header--with-close">
+            <div>
+              <h2 id="town-journal-title" class="modal-title town-speaker">SỔ MANH MỐI</h2>
+              <p class="modal-subtitle">Ghi chép bí ẩn Thị Trấn Đêm Vĩnh Hằng · Không thưởng xu hay chỉ số</p>
+            </div>
+            <div id="town-endings-pill" class="stage-unlock-pill town-endings-pill tabular">Kết thúc: 0/4</div>
+          </div>
+          <div id="town-journal-list" class="town-journal-list"></div>
+          <div class="modal-actions">
+            <button id="btn-town-journal-close" class="primary-cta primary-cta--sm" type="button">Đóng</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Màn kết thúc câu chuyện Thị Trấn Đêm Vĩnh Hằng (4 kết thúc) -->
+      <section
+        id="town-ending-modal"
+        class="overlay-screen overlay-screen--modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="town-ending-title"
+        hidden
+      >
+        <div class="modal-card town-ending-card">
+          <button type="button" class="modal-close-btn" data-close-modal="true" aria-label="Đóng kết thúc">×</button>
+          <div id="town-ending-sub" class="end-sub town-kicker">KẾT THÚC 1/4 · THỊ TRẤN ĐÊM VĨNH HẰNG</div>
+          <h2 id="town-ending-title" class="modal-title town-ending-title">Quên Đi Trong Sương</h2>
+          <p id="town-ending-text" class="town-ending-text"></p>
+          <div id="town-ending-badge-note" class="town-ending-badge-note" hidden></div>
+          <div class="town-ending-progress tabular" id="town-ending-progress">Đã mở: 1/4 kết thúc</div>
+          <div class="modal-actions town-ending-actions">
+            <button id="btn-town-end-continue" class="secondary-cta" type="button">Tiếp tục khám phá</button>
+            <button id="btn-town-end-restart" class="secondary-cta" type="button" hidden>Chơi lại từ đầu</button>
+            <button id="btn-town-end-hub" class="secondary-cta" type="button">Về Sảnh Chung</button>
+            <button id="btn-town-end-gate3" class="primary-cta primary-cta--sm town-crimson-cta" type="button" hidden>
+              Tới thẳng Cổng 3
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Hộp thoại NPC Admin Thăng tại Sảnh Chung (Góp ý thực tế qua Google Forms) -->
+      <section
+        id="admin-feedback-modal"
+        class="overlay-screen overlay-screen--modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="admin-fb-speaker"
+        hidden
+      >
+        <div class="modal-card admin-fb-card">
+          <button type="button" class="modal-close-btn" data-close-modal="true" aria-label="Đóng hộp thoại Admin Thăng">×</button>
+          <div class="end-sub admin-fb-kicker">SẢNH CHUNG · NHÀ PHÁT TRIỂN</div>
+          <h2 id="admin-fb-speaker" class="modal-title admin-fb-title">Admin Thăng</h2>
+
+          <div id="admin-fb-intro" class="admin-fb-step">
+            <p class="admin-fb-greeting">cảm ơn bạn đã chơi game của mình</p>
+            <div class="admin-fb-choices">
+              <button id="btn-fb-open-form" class="admin-fb-choice-btn is-primary" type="button">
+                <span class="admin-fb-choice-main">Góp ý có chú thích</span>
+                <span class="admin-fb-choice-sub">Gửi đến Nhà Phát Triển</span>
+              </button>
+              <button id="btn-fb-close-intro" class="admin-fb-choice-btn" type="button">
+                <span class="admin-fb-choice-main">Thoát</span>
+              </button>
+            </div>
+          </div>
+
+          <div id="admin-fb-form" class="admin-fb-step" hidden>
+            <label for="admin-fb-textarea" class="admin-fb-label">
+              Gửi góp ý, báo lỗi hoặc đề xuất trực tiếp cho Admin Thăng:
+            </label>
+            <textarea
+              id="admin-fb-textarea"
+              class="admin-fb-textarea"
+              maxlength="400"
+              rows="4"
+              placeholder="Nhập nội dung góp ý của bạn (tối đa 400 ký tự)..."
+            ></textarea>
+            <div class="admin-fb-meta-row">
+              <span class="admin-fb-hint">Tự động đính kèm phiên bản &amp; thiết bị</span>
+              <span id="admin-fb-counter" class="admin-fb-counter tabular">0/400</span>
+            </div>
+            <div id="admin-fb-status" class="admin-fb-status" role="status" aria-live="polite" hidden></div>
+            <div class="modal-actions admin-fb-actions">
+              <button id="btn-fb-cancel" class="secondary-cta" type="button">Thoát</button>
+              <a
+                id="btn-fb-fallback-link"
+                class="secondary-cta admin-fb-fallback-link"
+                href="https://docs.google.com/forms/d/e/1FAIpQLSdILCQIpFvk8TgseiGyTXgebUxjCvUVFqlKfPgw51vUXpLXPg/viewform?usp=pp_url"
+                target="_blank"
+                rel="noopener noreferrer"
+                hidden
+              >
+                Mở Form dự phòng
+              </a>
+              <button id="btn-fb-submit" class="primary-cta primary-cta--sm" type="button">
+                Gửi đến Nhà Phát Triển
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
     </div>
 
-    <script type="module" src="./main.js?v=17"></script>
+    <script type="module" src="./main.js?v=21"></script>
   </body>
 </html>

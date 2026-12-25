@@ -1,5 +1,18 @@
 // Trung tâm cấu hình duy nhất cho đấu trường, nhân vật, boss, trái năng lực, 25 màn chơi, camera và đồ họa
 
+export const FEEDBACK_FORM_CONFIG = {
+  FORM_ACTION_URL:
+    'https://docs.google.com/forms/d/e/1FAIpQLSdILCQIpFvk8TgseiGyTXgebUxjCvUVFqlKfPgw51vUXpLXPg/formResponse',
+  FORM_VIEW_URL:
+    'https://docs.google.com/forms/d/e/1FAIpQLSdILCQIpFvk8TgseiGyTXgebUxjCvUVFqlKfPgw51vUXpLXPg/viewform?usp=pp_url',
+  ENTRY_MESSAGE: 'entry.125340135',
+  ENTRY_META: '',
+  COOLDOWN_MS: 60000,
+  MAX_CHARS: 400,
+  COOLDOWN_STORAGE_KEY: 'aorFeedbackLastSentAt',
+  PENDING_STORAGE_KEY: 'aorFeedbackPendingDraft',
+};
+
 export const ARENA = {
   radius: 18.5,
   playerMaxRadius: 17.6,
@@ -1018,6 +1031,10 @@ export const CAMERA = {
   fovNormal: 64,
   fovSprint: 66,
   fovDash: 69,
+  fovFirstPerson: 60,
+  firstPersonEyeHeight: 1.65,
+  firstPersonNear: 0.1,
+  defaultNear: 0.25,
 };
 
 export const GRAPHICS = {
@@ -2048,4 +2065,69 @@ export function getBgmTrackForStage(stageId = 1, inDungeon = false) {
   const id = Math.floor(Number(stageId) || 1);
   return BGM_CONFIG.milestoneStages.includes(id) ? 'milestone' : 'normal';
 }
+
+export function detectRuntimeEnvironment() {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') {
+    return {
+      isInIframe: false,
+      isZalo: false,
+      isMessenger: false,
+      isFacebook: false,
+      isInAppBrowser: false,
+      isIOS: false,
+      isAndroid: false,
+      isSafari: false,
+      isChrome: false,
+      isMobile: false,
+      browserLabel: 'Web',
+      contextLabel: 'Direct',
+    };
+  }
+  let isInIframe = false;
+  try {
+    isInIframe = window.self !== window.top;
+  } catch {
+    isInIframe = true;
+  }
+  const ua = String(navigator.userAgent || '');
+  const isZalo = /zalo/i.test(ua);
+  const isMessenger = /Messenger|FB_IAB.*Orca/i.test(ua);
+  const isFacebook = !isMessenger && /FBAN|FBAV|Facebook/i.test(ua);
+  const isInAppBrowser = isZalo || isMessenger || isFacebook;
+  const isIOS = /iPhone|iPad|iPod/i.test(ua);
+  const isAndroid = /Android/i.test(ua);
+  const isChrome = /Chrome|CriOS|Edg/i.test(ua) && !isInAppBrowser;
+  const isSafari = /Safari/i.test(ua) && !isChrome && !isInAppBrowser;
+  const isMobile = isIOS || isAndroid || /Mobile/i.test(ua);
+
+  let browserLabel = 'Trình duyệt';
+  if (isZalo) browserLabel = 'Zalo';
+  else if (isMessenger) browserLabel = 'Messenger';
+  else if (isFacebook) browserLabel = 'Facebook';
+  else if (isChrome) browserLabel = 'Chrome';
+  else if (isSafari) browserLabel = 'Safari';
+
+  return {
+    isInIframe,
+    isZalo,
+    isMessenger,
+    isFacebook,
+    isInAppBrowser,
+    isIOS,
+    isAndroid,
+    isSafari,
+    isChrome,
+    isMobile,
+    browserLabel,
+    contextLabel: isInIframe ? 'itch.io/iframe' : 'Direct',
+  };
+}
+
+export function formatRuntimeMetaLabel(unlockedStage = 1) {
+  const env = detectRuntimeEnvironment();
+  const stageNum = Math.max(1, Math.min(STAGES.length, Math.floor(Number(unlockedStage) || 1)));
+  const deviceTag = env.isMobile ? 'Mobile' : 'PC';
+  return `Update 7.1 | Màn mở cao nhất: ${stageNum}/${STAGES.length} | ${deviceTag} · ${env.browserLabel} | ${env.contextLabel}`;
+}
+
 

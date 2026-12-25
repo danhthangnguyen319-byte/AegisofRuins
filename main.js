@@ -12,6 +12,7 @@ import {
   DEV_SWORD,
   DUNGEON,
   ENCOUNTER_FX,
+  FEEDBACK_FORM_CONFIG,
   FRUIT_BY_ID,
   FRUITS,
   GRAPHICS,
@@ -33,6 +34,8 @@ import {
   computeSwordComboDamage,
   deactivateDevMode,
   detectDefaultGraphicsQuality,
+  detectRuntimeEnvironment,
+  formatRuntimeMetaLabel,
   getBlessingCardView,
   getBossRewardCoins,
   isDevModeActive,
@@ -47,6 +50,19 @@ import { Boss, DemonMoonMasterBoss, DungeonHoundEnemy, IgrisBoss, IgrisShadowAll
 import { CombatSystem, DebrisPool, ParticlePool, SoundEngine, VfxPool, cameraPullInFraction } from './combat.js';
 import { createHubWorld, HUB_CONFIG } from './hub.js';
 import { ADMIN_BOSS_CONFIG, AdminThangBoss, buildAdminArena } from './adminBoss.js';
+import {
+  MYSTERY_TOWN_CONFIG,
+  TOWN_CLUE_ENTRIES,
+  buildMysteryTownWorld,
+  playAnvilStrikeSfx,
+  playTownBellSfx,
+  playTownDistortedBellSfx,
+  playTownGlitchSfx,
+  playTownWhisperSfx,
+  readTownProgress,
+  resetTownStoryKeepEndings,
+  saveTownProgress,
+} from './mysteryTown.js';
 
 // ===== DOM refs =====
 const canvas = document.getElementById('game-canvas');
@@ -70,7 +86,10 @@ const btnTitleSettings = document.getElementById('btn-title-settings');
 const btnRetry = document.getElementById('btn-retry');
 const btnEndSkills = document.getElementById('btn-end-skills');
 const btnOpenBrowser = document.getElementById('btn-open-browser');
+const btnOpenBrowserLabel = document.getElementById('btn-open-browser-label');
 const browserTipPopover = document.getElementById('browser-tip-popover');
+const browserTipTitle = document.getElementById('browser-tip-title');
+const browserTipDesc = document.getElementById('browser-tip-desc');
 const btnCloseBrowserTip = document.getElementById('btn-close-browser-tip');
 const btnCopyLink = document.getElementById('btn-copy-link');
 
@@ -122,6 +141,7 @@ const stageSelectGrid = document.getElementById('stage-select-grid');
 const btnStagesClose = document.getElementById('btn-stages-close');
 
 const pauseModal = document.getElementById('pause-modal');
+const pauseModalTitle = document.getElementById('pause-modal-title');
 const btnPauseGraphics = document.getElementById('btn-pause-graphics');
 const btnPauseAudio = document.getElementById('btn-pause-audio');
 const btnPauseSkills = document.getElementById('btn-pause-skills');
@@ -129,9 +149,22 @@ const btnPauseStages = document.getElementById('btn-pause-stages');
 const btnPauseHub = document.getElementById('btn-pause-hub');
 const btnPauseRestart = document.getElementById('btn-pause-restart');
 const btnPauseResume = document.getElementById('btn-pause-resume');
+const devCodeRow = document.getElementById('dev-code-row');
 const devCodeInput = document.getElementById('dev-code-input');
 const btnDevConfirm = document.getElementById('btn-dev-confirm');
 const devCodeFeedback = document.getElementById('dev-code-feedback');
+
+const adminFeedbackModalEl = document.getElementById('admin-feedback-modal');
+const adminFbIntroEl = document.getElementById('admin-fb-intro');
+const adminFbFormEl = document.getElementById('admin-fb-form');
+const btnFbOpenFormEl = document.getElementById('btn-fb-open-form');
+const btnFbCloseIntroEl = document.getElementById('btn-fb-close-intro');
+const adminFbTextareaEl = document.getElementById('admin-fb-textarea');
+const adminFbCounterEl = document.getElementById('admin-fb-counter');
+const adminFbStatusEl = document.getElementById('admin-fb-status');
+const btnFbCancelEl = document.getElementById('btn-fb-cancel');
+const btnFbFallbackLinkEl = document.getElementById('btn-fb-fallback-link');
+const btnFbSubmitEl = document.getElementById('btn-fb-submit');
 
 const btnDevMenu = document.getElementById('btn-dev-menu');
 const devModal = document.getElementById('dev-modal');
@@ -189,6 +222,42 @@ const adminStatBestEl = document.getElementById('admin-stat-best');
 const adminStatWinsEl = document.getElementById('admin-stat-wins');
 const btnAdminRetryEl = document.getElementById('btn-admin-retry');
 const btnAdminHubEl = document.getElementById('btn-admin-hub');
+
+const hubDecoderTitleEl = document.getElementById('hub-decoder-title');
+const townQuestBarEl = document.getElementById('town-quest-bar');
+const townQuestTextEl = document.getElementById('town-quest-text');
+const townDirArrowEl = document.getElementById('town-dir-arrow');
+const townDirSvgEl = townDirArrowEl ? townDirArrowEl.querySelector('svg') : null;
+const townDirDistEl = document.getElementById('town-dir-dist');
+const townJournalBtnEl = document.getElementById('town-journal-btn');
+const townJournalCountEl = document.getElementById('town-journal-count');
+const townInteractBtnEl = document.getElementById('town-interact-btn');
+const townInteractLabelEl = document.getElementById('town-interact-label');
+const townGlitchOverlayEl = document.getElementById('town-glitch-overlay');
+const townDialogueModalEl = document.getElementById('town-dialogue-modal');
+const townDialogueKickerEl = document.getElementById('town-dialogue-kicker');
+const townDialogueSpeakerEl = document.getElementById('town-dialogue-speaker');
+const townDialogueTextEl = document.getElementById('town-dialogue-text');
+const townDialogueHintEl = document.getElementById('town-dialogue-hint');
+const townDialogueChoicesEl = document.getElementById('town-dialogue-choices');
+const townJournalModalEl = document.getElementById('town-journal-modal');
+const townEndingsPillEl = document.getElementById('town-endings-pill');
+const townJournalListEl = document.getElementById('town-journal-list');
+const btnTownJournalCloseEl = document.getElementById('btn-town-journal-close');
+const townEndingModalEl = document.getElementById('town-ending-modal');
+const townEndingCardEl = townEndingModalEl ? townEndingModalEl.querySelector('.town-ending-card') : null;
+const townEndingSubEl = document.getElementById('town-ending-sub');
+const townEndingTitleEl = document.getElementById('town-ending-title');
+const townEndingTextEl = document.getElementById('town-ending-text');
+const townEndingBadgeNoteEl = document.getElementById('town-ending-badge-note');
+const townEndingProgressEl = document.getElementById('town-ending-progress');
+const btnTownEndContinueEl = document.getElementById('btn-town-end-continue');
+const btnTownEndRestartEl = document.getElementById('btn-town-end-restart');
+const btnTownEndHubEl = document.getElementById('btn-town-end-hub');
+const btnTownEndGate3El = document.getElementById('btn-town-end-gate3');
+const townFadeOverlayEl = document.getElementById('town-fade-overlay');
+const townBadWhisperOverlayEl = document.getElementById('town-bad-whisper-overlay');
+const townBadWhisperTextEl = document.getElementById('town-bad-whisper-text');
 
 const stageClearModal = document.getElementById('stage-clear-modal');
 const clearStageSub = document.getElementById('clear-stage-sub');
@@ -2955,6 +3024,36 @@ function applyGraphicsQuality(qualityId) {
     updateViewportSize();
     return;
   }
+  if (appMode === 'mystery_town' && townWorld) {
+    rebuildTownWorldForQuality();
+    player.setGraphicsQuality(preset);
+    particles.setGraphicsQuality(preset);
+    debris.setGraphicsQuality(preset);
+    combat.setGraphicsQuality(preset);
+    const townLabel = `Đồ họa: ${preset.label}`;
+    if (btnGraphics) btnGraphics.textContent = townLabel;
+    if (btnPauseGraphics) btnPauseGraphics.textContent = townLabel;
+    document.body.dataset.graphics = currentQuality;
+    if (preset.bloomEnabled) {
+      bloomInitFailed = false;
+      ensureHighComposer();
+      if (bloomPass) {
+        bloomPass.threshold = preset.bloomThreshold ?? 1.05;
+        bloomPass.strength = preset.bloomStrength ?? 0.22;
+        bloomPass.radius = preset.bloomRadius ?? 0.32;
+      }
+    } else {
+      bloomPulseTimer = 0;
+      bloomPulseExtra = 0;
+      try {
+        renderer.setRenderTarget(null);
+      } catch {
+        // ignore
+      }
+    }
+    updateViewportSize();
+    return;
+  }
 
   const isIgrisCastle = inDungeon && dungeonMode === 'igris';
   scene.environment = !isIgrisCastle && preset.useStandardMaterial ? getHighEnvMap() : null;
@@ -3396,6 +3495,10 @@ btnPauseRestart.addEventListener('click', () => {
     retryAdminBoss();
     return;
   }
+  if (appMode === 'mystery_town') {
+    enterMysteryTownMode(true);
+    return;
+  }
   if (inDungeon) {
     if (dungeonMode === 'igris') enterIgrisCorridor();
     else enterDungeonFloor(dungeonFloor);
@@ -3423,6 +3526,59 @@ if (hubInteractBtn) {
     e.preventDefault();
     sound.unlock();
     triggerHubInteract();
+  });
+}
+
+if (townInteractBtnEl) {
+  townInteractBtnEl.addEventListener('pointerdown', (e) => {
+    e.stopPropagation();
+    e.preventDefault();
+    if (townFading || townBadEndingActive) return;
+    sound.unlock();
+    triggerTownInteract();
+  });
+}
+if (townJournalBtnEl) {
+  townJournalBtnEl.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (townFading || townBadEndingActive) return;
+    sound.unlock();
+    openTownJournal();
+  });
+}
+if (btnTownJournalCloseEl) {
+  btnTownJournalCloseEl.addEventListener('click', () => {
+    sound.unlock();
+    closeActiveModal();
+  });
+}
+if (townDialogueTextEl) {
+  townDialogueTextEl.addEventListener('click', () => {
+    finishTownTypingNow();
+  });
+}
+if (btnTownEndContinueEl) {
+  btnTownEndContinueEl.addEventListener('click', () => {
+    sound.unlock();
+    closeActiveModal();
+  });
+}
+if (btnTownEndRestartEl) {
+  btnTownEndRestartEl.addEventListener('click', () => {
+    sound.unlock();
+    restartMysteryTownFromScratch();
+  });
+}
+if (btnTownEndHubEl) {
+  btnTownEndHubEl.addEventListener('click', () => {
+    sound.unlock();
+    exitTownToHub();
+  });
+}
+if (btnTownEndGate3El) {
+  btnTownEndGate3El.addEventListener('click', () => {
+    sound.unlock();
+    exitTownToAdminGate();
   });
 }
 
@@ -3598,7 +3754,7 @@ document.querySelectorAll('[data-close-modal="true"]').forEach((btn) => {
   });
 });
 
-for (const backdrop of [blessingSelectModal, blessingDetailModal, skillShopModal, stageSelectModal, pauseModal, devModal, stageClearModal, screenEnd, npcDialogueModal, demonUnlockModal, adminResultModalEl]) {
+for (const backdrop of [blessingSelectModal, blessingDetailModal, skillShopModal, stageSelectModal, pauseModal, devModal, stageClearModal, screenEnd, npcDialogueModal, demonUnlockModal, adminResultModalEl, townDialogueModalEl, townJournalModalEl, townEndingModalEl, adminFeedbackModalEl]) {
   if (!backdrop) continue;
   backdrop.addEventListener('click', (e) => {
     if (e.target === backdrop) {
@@ -3607,9 +3763,194 @@ for (const backdrop of [blessingSelectModal, blessingDetailModal, skillShopModal
         exitAdminBossToHub();
         return;
       }
+      if (backdrop === townEndingModalEl && townEndingCardEl?.classList.contains('is-bad-ending')) {
+        return;
+      }
       closeActiveModal();
     }
   });
+}
+
+// ===== Hộp thoại góp ý NPC Admin Thăng tại Sảnh Chung (Google Forms thực tế) =====
+let adminFbSubmitting = false;
+
+function buildAdminFeedbackFallbackUrl(fullText) {
+  const base = FEEDBACK_FORM_CONFIG.FORM_VIEW_URL || '';
+  const entry = FEEDBACK_FORM_CONFIG.ENTRY_MESSAGE || '';
+  if (!base || !entry) return base || '#';
+  const joiner = base.includes('?') ? '&' : '?';
+  return `${base}${joiner}${encodeURIComponent(entry)}=${encodeURIComponent(fullText || '')}`;
+}
+
+function setAdminFeedbackStatus(text, kind = '') {
+  if (!adminFbStatusEl) return;
+  if (!text) {
+    adminFbStatusEl.hidden = true;
+    adminFbStatusEl.textContent = '';
+    adminFbStatusEl.className = 'admin-fb-status';
+    return;
+  }
+  adminFbStatusEl.textContent = text;
+  adminFbStatusEl.className = `admin-fb-status${kind ? ` is-${kind}` : ''}`;
+  adminFbStatusEl.hidden = false;
+}
+
+function syncAdminFeedbackCounter() {
+  if (!adminFbTextareaEl || !adminFbCounterEl) return;
+  const len = adminFbTextareaEl.value.length;
+  adminFbCounterEl.textContent = `${len}/${FEEDBACK_FORM_CONFIG.MAX_CHARS}`;
+  if (btnFbFallbackLinkEl) {
+    const trimmed = adminFbTextareaEl.value.trim();
+    const meta = formatRuntimeMetaLabel(progress.unlockedStage);
+    const fullText = trimmed ? `${trimmed}\n---\n[${meta}]` : `[${meta}]`;
+    btnFbFallbackLinkEl.href = buildAdminFeedbackFallbackUrl(fullText);
+  }
+}
+
+function showAdminFeedbackStep(stepName) {
+  const isForm = stepName === 'form';
+  if (adminFbIntroEl) adminFbIntroEl.hidden = isForm;
+  if (adminFbFormEl) adminFbFormEl.hidden = !isForm;
+  setAdminFeedbackStatus('');
+  if (btnFbFallbackLinkEl) btnFbFallbackLinkEl.hidden = true;
+  if (isForm && adminFbTextareaEl) {
+    try {
+      const pending = window.localStorage?.getItem(FEEDBACK_FORM_CONFIG.PENDING_STORAGE_KEY);
+      if (pending && !adminFbTextareaEl.value.trim()) {
+        adminFbTextareaEl.value = pending.slice(0, FEEDBACK_FORM_CONFIG.MAX_CHARS);
+        setAdminFeedbackStatus('Đã khôi phục bản nháp chưa gửi trước đó.', 'warn');
+      }
+    } catch {
+      // ignore storage errors
+    }
+    syncAdminFeedbackCounter();
+    window.setTimeout(() => {
+      adminFbTextareaEl?.focus?.();
+    }, 60);
+  }
+}
+
+function openAdminFeedbackModal() {
+  showAdminFeedbackStep('intro');
+  openModal('admin_feedback');
+}
+
+async function submitAdminFeedbackForm() {
+  if (adminFbSubmitting) return;
+  const raw = adminFbTextareaEl ? adminFbTextareaEl.value : '';
+  const message = String(raw || '').trim();
+  if (!message) {
+    setAdminFeedbackStatus('Vui lòng nhập nội dung góp ý trước khi gửi.', 'error');
+    adminFbTextareaEl?.focus?.();
+    return;
+  }
+  if (message.length > FEEDBACK_FORM_CONFIG.MAX_CHARS) {
+    setAdminFeedbackStatus(`Nội dung vượt quá ${FEEDBACK_FORM_CONFIG.MAX_CHARS} ký tự.`, 'error');
+    return;
+  }
+
+  let lastSentAt = 0;
+  try {
+    lastSentAt = Number(window.localStorage?.getItem(FEEDBACK_FORM_CONFIG.COOLDOWN_STORAGE_KEY)) || 0;
+  } catch {
+    lastSentAt = 0;
+  }
+  const elapsedSinceLast = Date.now() - lastSentAt;
+  if (lastSentAt > 0 && elapsedSinceLast < FEEDBACK_FORM_CONFIG.COOLDOWN_MS) {
+    const waitSec = Math.max(1, Math.ceil((FEEDBACK_FORM_CONFIG.COOLDOWN_MS - elapsedSinceLast) / 1000));
+    setAdminFeedbackStatus(`Bạn vừa gửi góp ý xong. Vui lòng đợi thêm ${waitSec} giây rồi gửi tiếp.`, 'warn');
+    return;
+  }
+
+  const meta = formatRuntimeMetaLabel(progress.unlockedStage);
+  const fullText = `${message}\n---\n[${meta}]`;
+  if (btnFbFallbackLinkEl) {
+    btnFbFallbackLinkEl.href = buildAdminFeedbackFallbackUrl(fullText);
+  }
+
+  const actionUrl = FEEDBACK_FORM_CONFIG.FORM_ACTION_URL;
+  if (!actionUrl || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+    try {
+      window.localStorage?.setItem(FEEDBACK_FORM_CONFIG.PENDING_STORAGE_KEY, message);
+    } catch {
+      // ignore storage errors
+    }
+    if (btnFbFallbackLinkEl) btnFbFallbackLinkEl.hidden = false;
+    setAdminFeedbackStatus('Đã ghi nhận tạm trên máy, hãy thử gửi lại khi có mạng.', 'warn');
+    return;
+  }
+
+  adminFbSubmitting = true;
+  if (btnFbSubmitEl) btnFbSubmitEl.disabled = true;
+  setAdminFeedbackStatus('Đang gửi góp ý đến Nhà Phát Triển...', '');
+
+  try {
+    const formData = new FormData();
+    formData.append(FEEDBACK_FORM_CONFIG.ENTRY_MESSAGE, fullText);
+    if (FEEDBACK_FORM_CONFIG.ENTRY_META) {
+      formData.append(FEEDBACK_FORM_CONFIG.ENTRY_META, meta);
+    }
+    await fetch(actionUrl, {
+      method: 'POST',
+      mode: 'no-cors',
+      body: formData,
+    });
+    try {
+      window.localStorage?.setItem(FEEDBACK_FORM_CONFIG.COOLDOWN_STORAGE_KEY, String(Date.now()));
+      window.localStorage?.removeItem(FEEDBACK_FORM_CONFIG.PENDING_STORAGE_KEY);
+    } catch {
+      // ignore storage errors
+    }
+    if (adminFbTextareaEl) adminFbTextareaEl.value = '';
+    syncAdminFeedbackCounter();
+    if (btnFbFallbackLinkEl) btnFbFallbackLinkEl.hidden = false;
+    setAdminFeedbackStatus('Đã gửi góp ý đến Nhà Phát Triển Admin Thăng! Cảm ơn bạn.', 'success');
+    sound.playCoin?.();
+  } catch {
+    try {
+      window.localStorage?.setItem(FEEDBACK_FORM_CONFIG.PENDING_STORAGE_KEY, message);
+    } catch {
+      // ignore storage errors
+    }
+    if (btnFbFallbackLinkEl) btnFbFallbackLinkEl.hidden = false;
+    setAdminFeedbackStatus('Đã ghi nhận tạm trên máy, hãy thử gửi lại khi có mạng.', 'warn');
+  } finally {
+    adminFbSubmitting = false;
+    if (btnFbSubmitEl) btnFbSubmitEl.disabled = false;
+  }
+}
+
+if (btnFbOpenFormEl) {
+  btnFbOpenFormEl.addEventListener('click', (e) => {
+    e.stopPropagation();
+    sound.unlock();
+    sound.playUiClick();
+    showAdminFeedbackStep('form');
+  });
+}
+if (btnFbCloseIntroEl) {
+  btnFbCloseIntroEl.addEventListener('click', (e) => {
+    e.stopPropagation();
+    sound.unlock();
+    closeActiveModal();
+  });
+}
+if (btnFbCancelEl) {
+  btnFbCancelEl.addEventListener('click', (e) => {
+    e.stopPropagation();
+    sound.unlock();
+    closeActiveModal();
+  });
+}
+if (btnFbSubmitEl) {
+  btnFbSubmitEl.addEventListener('click', (e) => {
+    e.stopPropagation();
+    sound.unlock();
+    submitAdminFeedbackForm();
+  });
+}
+if (adminFbTextareaEl) {
+  adminFbTextareaEl.addEventListener('input', syncAdminFeedbackCounter);
 }
 
 // ===== Chế độ kiểm thử DEV (ẩn hoàn toàn với người chơi bình thường) =====
@@ -3653,11 +3994,46 @@ function playDevErrorSound() {
 const LOCK_SLOT_SVG = `<svg class="hotbar-icon hotbar-icon--lock svg-2tone" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect class="svg-fill-tone" x="5" y="11" width="14" height="9" rx="2"></rect><rect x="5" y="11" width="14" height="9" rx="2"></rect><path d="M8 11V8a4 4 0 0 1 8 0v3"></path></svg>`;
 const DEV_SWORD_SLOT_SVG = `<svg class="hotbar-icon svg-2tone" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#facc15" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 17.5L3 6V3h3l11.5 11.5" fill="rgba(220,38,38,0.48)"></path><path d="M7 15l12-12 2 2-12 12"></path><path d="M5 13l6 6"></path><path d="M4 20l3-3"></path></svg>`;
 
+let devCodeRowUnlocked = (() => {
+  try {
+    const params = new URLSearchParams(window.location.search || '');
+    return params.get('dev') === '1' || isDevModeActive();
+  } catch {
+    return isDevModeActive();
+  }
+})();
+
+function syncDevCodeRowVisibility() {
+  if (devCodeRow) {
+    devCodeRow.hidden = !(devCodeRowUnlocked || isDevModeActive());
+  }
+}
+
+let pauseTitleTapCount = 0;
+let pauseTitleTapTimer = null;
+if (pauseModalTitle) {
+  pauseModalTitle.addEventListener('click', () => {
+    pauseTitleTapCount += 1;
+    if (pauseTitleTapTimer) window.clearTimeout(pauseTitleTapTimer);
+    if (pauseTitleTapCount >= 5) {
+      pauseTitleTapCount = 0;
+      devCodeRowUnlocked = !devCodeRowUnlocked;
+      syncDevCodeRowVisibility();
+      if (devCodeRowUnlocked) devCodeInput?.focus?.();
+      return;
+    }
+    pauseTitleTapTimer = window.setTimeout(() => {
+      pauseTitleTapCount = 0;
+    }, 1800);
+  });
+}
+
 function syncDevUI() {
   const active = isDevModeActive();
   if (btnDevMenu) {
     btnDevMenu.hidden = !active;
   }
+  syncDevCodeRowVisibility();
   for (const btn of hotbarButtons) {
     const slotId = btn.dataset.slot;
     if (slotId !== 'locked_4' && slotId !== 'locked_plus') continue;
@@ -3872,53 +4248,77 @@ if (btnCloseIosInstall) {
   });
 }
 
-// ===== Hỗ trợ cài đặt PWA (Android / iOS) & đăng ký Service Worker ./sw.js =====
+// ===== Hỗ trợ môi trường (itch.io iframe / Zalo / Messenger / Facebook / Chrome / Safari PWA) =====
 (() => {
+  const env = detectRuntimeEnvironment();
   const isStandalone =
     (window.matchMedia &&
       (window.matchMedia('(display-mode: standalone)').matches ||
         window.matchMedia('(display-mode: fullscreen)').matches)) ||
     window.navigator.standalone === true;
 
-  const isIosSafari = /iphone|ipad|ipod/i.test(window.navigator.userAgent || '');
-  let deferredInstallPrompt = null;
-
-  if (btnInstallApp && !isStandalone) {
-    if (isIosSafari) {
-      btnInstallApp.hidden = false;
-    }
-    window.addEventListener('beforeinstallprompt', (e) => {
-      e.preventDefault();
-      deferredInstallPrompt = e;
-      btnInstallApp.hidden = false;
-    });
-    window.addEventListener('appinstalled', () => {
-      deferredInstallPrompt = null;
-      btnInstallApp.hidden = true;
-      setIosInstallOpen(false);
-    });
-    btnInstallApp.addEventListener('click', async (e) => {
-      e.stopPropagation();
-      sound.unlock();
-      if (deferredInstallPrompt) {
-        try {
-          await deferredInstallPrompt.prompt();
-          const choice = await deferredInstallPrompt.userChoice;
-          if (choice && choice.outcome === 'accepted') {
-            btnInstallApp.hidden = true;
-          }
-          deferredInstallPrompt = null;
-        } catch {
-          setIosInstallOpen(true);
-        }
-        return;
+  if (btnOpenBrowser) {
+    if (env.isInIframe || !env.isInAppBrowser) {
+      btnOpenBrowser.hidden = true;
+      if (browserTipPopover) browserTipPopover.hidden = true;
+    } else {
+      btnOpenBrowser.hidden = false;
+      const appName = env.isZalo ? 'Zalo' : env.isMessenger ? 'Messenger' : 'Facebook';
+      if (btnOpenBrowserLabel) btnOpenBrowserLabel.textContent = `Mở ngoài ${appName}`;
+      if (browserTipTitle) browserTipTitle.textContent = `Mở ngoài ${appName} để chơi mượt hơn`;
+      if (browserTipDesc) {
+        browserTipDesc.innerHTML = env.isZalo
+          ? 'Bấm dấu <strong>⋮</strong> ở góc trên phải → chọn <strong>Mở bằng trình duyệt</strong> (Chrome / Safari). Bạn vẫn có thể bấm <em>CHƠI</em> ngay tại đây.'
+          : 'Bấm dấu <strong>⋯</strong> hoặc <strong>⋮</strong> ở góc trên → chọn <strong>Mở trong trình duyệt</strong> (Chrome / Safari). Bạn vẫn có thể bấm <em>CHƠI</em> ngay tại đây.';
       }
-      setIosInstallOpen(iosInstallPopover ? iosInstallPopover.hidden : true);
-    });
+    }
   }
 
+  let deferredInstallPrompt = null;
+  if (btnInstallApp) {
+    if (env.isInIframe || env.isInAppBrowser || isStandalone) {
+      btnInstallApp.hidden = true;
+      if (iosInstallPopover) iosInstallPopover.hidden = true;
+    } else {
+      if (env.isIOS) {
+        btnInstallApp.hidden = false;
+      }
+      window.addEventListener('beforeinstallprompt', (e) => {
+        if (env.isInIframe || env.isInAppBrowser) return;
+        e.preventDefault();
+        deferredInstallPrompt = e;
+        btnInstallApp.hidden = false;
+      });
+      window.addEventListener('appinstalled', () => {
+        deferredInstallPrompt = null;
+        btnInstallApp.hidden = true;
+        setIosInstallOpen(false);
+      });
+      btnInstallApp.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        sound.unlock();
+        if (deferredInstallPrompt) {
+          try {
+            await deferredInstallPrompt.prompt();
+            const choice = await deferredInstallPrompt.userChoice;
+            if (choice && choice.outcome === 'accepted') {
+              btnInstallApp.hidden = true;
+            }
+            deferredInstallPrompt = null;
+          } catch {
+            setIosInstallOpen(true);
+          }
+          return;
+        }
+        setIosInstallOpen(iosInstallPopover ? iosInstallPopover.hidden : true);
+      });
+    }
+  }
+
+  // CHỈ đăng ký Service Worker khi mở trực tiếp (tránh xung đột cache bên trong iframe itch.io)
   try {
     if (
+      !env.isInIframe &&
       'serviceWorker' in navigator &&
       (window.location.protocol === 'https:' || window.location.hostname === 'localhost')
     ) {
@@ -4184,7 +4584,10 @@ function updateKeyboardMove() {
 
 window.addEventListener('keydown', (e) => {
   const activeTag = document.activeElement?.tagName;
-  const isTyping = activeTag === 'INPUT' || activeTag === 'TEXTAREA';
+  const isTyping =
+    activeTag === 'INPUT' ||
+    activeTag === 'TEXTAREA' ||
+    Boolean(document.activeElement?.isContentEditable);
   if (isTyping) {
     if (e.code === 'Enter' && document.activeElement === devCodeInput) {
       e.preventDefault();
@@ -4200,6 +4603,15 @@ window.addEventListener('keydown', (e) => {
     e.preventDefault();
   }
   sound.unlock();
+
+  if (!e.repeat && e.ctrlKey && e.altKey && e.shiftKey && e.code === 'KeyD') {
+    devCodeRowUnlocked = !devCodeRowUnlocked;
+    syncDevCodeRowVisibility();
+    if (activeModal !== 'pause' && devCodeRowUnlocked) {
+      openModal('pause');
+    }
+    return;
+  }
 
   if (!e.repeat && e.code === 'Escape') {
     if (gameState === 'paused' || gameState === 'stage_clear' || gameState === 'gameover') {
@@ -4258,6 +4670,15 @@ window.addEventListener('keydown', (e) => {
       }
       return;
     }
+    if (appMode === 'mystery_town') {
+      if (townFading || townBadEndingActive) return;
+      if (e.code === 'KeyE' || e.code === 'Space') {
+        triggerTownInteract();
+      } else if (e.code === 'KeyJ' || e.code === 'KeyM') {
+        openTownJournal();
+      }
+      return;
+    }
     if (e.code === 'KeyE') {
       if (inDungeon && dungeonMode === 'igris' && dungeonSubState === 'igris_kneeling' && ariseAttemptsDone < 3) {
         triggerAriseAttempt();
@@ -4292,11 +4713,17 @@ window.addEventListener('keyup', (e) => {
   keysHeld.delete(e.code);
 });
 
+canvas.tabIndex = -1;
 canvas.addEventListener('pointerdown', (e) => {
   if (touchMode && e.pointerType === 'touch') return;
   if (e.button === 1) e.preventDefault();
   sound.unlock();
   if (gameState !== 'playing') return;
+  try {
+    canvas.focus({ preventScroll: true });
+  } catch {
+    // ignore focus errors inside sandboxed frames
+  }
   if (mouseDragState.pointerId !== null) return;
   const pt = toAppCoords(e.clientX, e.clientY);
   mouseDragState.pointerId = e.pointerId;
@@ -4350,7 +4777,18 @@ function handleMouseUp(e) {
         const ndcX = (pt.x / Math.max(1, viewportW)) * 2 - 1;
         const ndcY = -(pt.y / Math.max(1, viewportH)) * 2 + 1;
         const hit = hubWorld.raycastDummy(ndcX, ndcY);
-        if (hit) applyHubSkinPreview(hit.skinId, hit.skinName);
+        if (hit) {
+          applyHubSkinPreview(hit.skinId, hit.skinName);
+        } else if (hubWorld.raycastAdminNpc?.(ndcX, ndcY)) {
+          openAdminFeedbackModal();
+        }
+      }
+      return;
+    }
+    if (appMode === 'mystery_town') {
+      if (townFading || townBadEndingActive) return;
+      if (btn === 0 && townActiveInteract) {
+        triggerTownInteract();
       }
       return;
     }
@@ -4478,7 +4916,11 @@ function releaseCamSwipe(e) {
     const ndcX = (pt.x / Math.max(1, viewportW)) * 2 - 1;
     const ndcY = -(pt.y / Math.max(1, viewportH)) * 2 + 1;
     const hit = hubWorld.raycastDummy(ndcX, ndcY);
-    if (hit) applyHubSkinPreview(hit.skinId, hit.skinName);
+    if (hit) {
+      applyHubSkinPreview(hit.skinId, hit.skinName);
+    } else if (hubWorld.raycastAdminNpc?.(ndcX, ndcY)) {
+      openAdminFeedbackModal();
+    }
   }
 }
 cameraSwipeZone.addEventListener('pointerup', releaseCamSwipe);
@@ -4566,6 +5008,29 @@ let adminDialogueTimer = 0;
 let adminTimers = [];
 let adminIntroRunning = false;
 let adminDefeatHandled = false;
+
+// ===== Trạng thái riêng cho Thị Trấn Đêm Vĩnh Hằng (Cổng 1 — KHÔNG chiến đấu) =====
+let townWorld = null;
+let townElapsed = 0;
+let townProgress = readTownProgress();
+let townActiveInteract = null;
+let townTypingTimer = null;
+let townTypingFullText = '';
+let townTypingDoneCb = null;
+let townGlitchTimer = null;
+let townPuzzleSeq = [];
+let townFading = false;
+let townFadeTimers = [];
+let townBadEndingActive = false;
+let townBadEndingTime = 0;
+let townBadBellPlayed = false;
+let townBadClockFlipped = false;
+let townWarnerWarnedOnce = false;
+let townWarnerInsideZone = false;
+let alleyWarningPassed = false;
+const townBadCamStart = { x: 0, y: 0, z: 0 };
+const _townColorFrom = new THREE.Color();
+const _townColorTo = new THREE.Color();
 
 let gameState = 'title'; // 'title' | 'intro' | 'playing' | 'paused' | 'stage_clear' | 'gameover'
 let pausedFromState = null;
@@ -7438,6 +7903,17 @@ function syncSoundAmbience() {
     sound.setBgmContext(25, true, active || adminIntroRunning);
     return;
   }
+  if (appMode === 'mystery_town') {
+    const active = gameState === 'playing' || (gameState === 'paused' && pausedFromState === 'playing');
+    sound.setAmbienceState({
+      active: false,
+      bossActive: false,
+      ducked: gameState !== 'playing',
+    });
+    // Stage id 2 (không nằm trong milestoneStages) => ./assets/thin-ocarina.mp3 (nhạc sáo đêm u buồn)
+    sound.setBgmContext(2, false, active);
+    return;
+  }
   if (appMode === 'hub') {
     sound.setAmbienceState({
       active: false,
@@ -7494,6 +7970,10 @@ function openModal(kind) {
   if (devModal) devModal.hidden = kind !== 'dev';
   if (npcDialogueModal) npcDialogueModal.hidden = kind !== 'npc';
   if (demonUnlockModal) demonUnlockModal.hidden = kind !== 'demon_unlock';
+  if (townDialogueModalEl) townDialogueModalEl.hidden = kind !== 'town_dialogue';
+  if (townJournalModalEl) townJournalModalEl.hidden = kind !== 'town_journal';
+  if (townEndingModalEl) townEndingModalEl.hidden = kind !== 'town_ending';
+  if (adminFeedbackModalEl) adminFeedbackModalEl.hidden = kind !== 'admin_feedback';
 
   if (kind === 'blessing_select') {
     renderBlessingSelectModal();
@@ -7509,11 +7989,12 @@ function openModal(kind) {
     btnPauseRestart.hidden = (appMode !== 'game' && appMode !== 'admin_boss') || pausedFromState === 'title';
     btnPauseRestart.textContent = appMode === 'admin_boss' ? 'Thử lại' : 'Chơi lại màn';
     if (btnPauseHub) {
-      btnPauseHub.hidden = appMode !== 'game' && appMode !== 'admin_boss';
-      btnPauseHub.textContent = appMode === 'admin_boss' ? 'Về Sảnh Chung' : 'Về Sảnh';
+      btnPauseHub.hidden = appMode !== 'game' && appMode !== 'admin_boss' && appMode !== 'mystery_town';
+      btnPauseHub.textContent = appMode === 'admin_boss' || appMode === 'mystery_town' ? 'Về Sảnh Chung' : 'Về Sảnh';
     }
     if (btnPauseSkills) btnPauseSkills.hidden = appMode !== 'game';
     if (btnPauseStages) btnPauseStages.hidden = appMode !== 'game';
+    syncDevCodeRowVisibility();
     setDevFeedback(isDevModeActive() ? 'Đã kích hoạt chế độ kiểm thử' : '', isDevModeActive() ? 'success' : '');
   }
   syncSoundAmbience();
@@ -7547,6 +8028,12 @@ function closeActiveModal() {
     if (npcDialogueModal) npcDialogueModal.hidden = true;
     if (demonUnlockModal) demonUnlockModal.hidden = true;
     if (adminResultModalEl) adminResultModalEl.hidden = true;
+    if (townDialogueModalEl) townDialogueModalEl.hidden = true;
+    if (townJournalModalEl) townJournalModalEl.hidden = true;
+    if (townEndingModalEl) townEndingModalEl.hidden = true;
+    if (adminFeedbackModalEl) adminFeedbackModalEl.hidden = true;
+    stopTownTyping();
+    if (townWorld) townWorld.setTalkingNpc(null);
     activeModal = null;
     const target = pausedFromState || 'playing';
     pausedFromState = null;
@@ -7601,6 +8088,7 @@ function clearIntroTimers() {
 
 function startStage(idx, fromGesture = true, resetRunTotals = false) {
   if (fromGesture) sound.unlock();
+  disposeMysteryTownWorld();
   if (inDungeon) {
     disposeDungeonFloor();
     inDungeon = false;
@@ -7642,6 +8130,7 @@ function startStage(idx, fromGesture = true, resetRunTotals = false) {
   player.setEquippedSword(progress.equippedSword);
   player.setDemonMoonStyle(progress.hasDemonMoonStyle);
   player.setEquippedSkin(progress.equippedSkin);
+  player.setWeaponHidden(false);
   player.reset();
   if (progress.hasIgrisShadow) {
     igrisAlly.spawnBehindPlayer(player);
@@ -7863,8 +8352,25 @@ function setAppMode(mode) {
   if (mode !== 'hub') {
     if (hubInteractBtn) hubInteractBtn.hidden = true;
     if (hubSkinToast) hubSkinToast.hidden = true;
+    if (hubAdminTitleEl) hubAdminTitleEl.hidden = true;
+    if (hubDecoderTitleEl) hubDecoderTitleEl.hidden = true;
+    if (adminFeedbackModalEl) adminFeedbackModalEl.hidden = true;
     hubSkinToastTimer = 0;
     hubActiveInteract = null;
+  }
+  if (mode !== 'mystery_town') {
+    player.setFirstPersonMode(false, null);
+    if (townQuestBarEl) townQuestBarEl.hidden = true;
+    if (townDirArrowEl) townDirArrowEl.hidden = true;
+    if (townJournalBtnEl) townJournalBtnEl.hidden = true;
+    if (townInteractBtnEl) townInteractBtnEl.hidden = true;
+    if (townGlitchOverlayEl) {
+      townGlitchOverlayEl.hidden = true;
+      townGlitchOverlayEl.style.pointerEvents = 'none';
+    }
+    if (townBadWhisperOverlayEl) townBadWhisperOverlayEl.hidden = true;
+    if (townFadeOverlayEl) townFadeOverlayEl.classList.remove('is-visible');
+    townActiveInteract = null;
   }
 }
 
@@ -8106,9 +8612,930 @@ function triggerHubInteract() {
     enterGameFromHubGate(true);
   } else if (hubActiveInteract.kind === 'admin_gate') {
     startAdminBossIntro();
+  } else if (hubActiveInteract.kind === 'town_gate') {
+    enterMysteryTownMode(true);
+  } else if (hubActiveInteract.kind === 'admin_npc') {
+    sound.playUiClick();
+    openAdminFeedbackModal();
   } else if (hubActiveInteract.kind === 'skin') {
     applyHubSkinPreview(hubActiveInteract.skinId, hubActiveInteract.skinName);
   }
+}
+
+// ===== Thị Trấn Đêm Vĩnh Hằng (Cổng 1 — Khám phá bí ẩn, KHÔNG chiến đấu) =====
+function stopTownTyping() {
+  if (townTypingTimer) {
+    window.clearInterval(townTypingTimer);
+    townTypingTimer = null;
+  }
+  townTypingDoneCb = null;
+}
+
+function finishTownTypingNow() {
+  if (!townTypingTimer) return;
+  window.clearInterval(townTypingTimer);
+  townTypingTimer = null;
+  if (townDialogueTextEl) townDialogueTextEl.textContent = townTypingFullText;
+  const cb = townTypingDoneCb;
+  townTypingDoneCb = null;
+  cb?.();
+}
+
+function setTownDialogueText(text, onDone = null) {
+  stopTownTyping();
+  townTypingFullText = String(text || '');
+  townTypingDoneCb = typeof onDone === 'function' ? onDone : null;
+  if (!townDialogueTextEl) {
+    onDone?.();
+    return;
+  }
+  if (townTypingFullText.length === 0) {
+    townDialogueTextEl.textContent = '';
+    onDone?.();
+    return;
+  }
+  let idx = 0;
+  townDialogueTextEl.textContent = '';
+  townTypingTimer = window.setInterval(() => {
+    idx += 2;
+    if (idx >= townTypingFullText.length) {
+      finishTownTypingNow();
+      return;
+    }
+    townDialogueTextEl.textContent = townTypingFullText.slice(0, idx);
+  }, 18);
+}
+
+function addTownClue(clueId) {
+  if (!clueId || !TOWN_CLUE_ENTRIES[clueId]) return;
+  if (!townProgress.clues.includes(clueId)) {
+    townProgress.clues.push(clueId);
+    saveTownProgress(townProgress);
+  }
+  syncTownJournalBadge();
+}
+
+function setTownStep(nextStep) {
+  const clamped = Math.max(1, Math.min(7, Math.floor(Number(nextStep) || 1)));
+  if (clamped > townProgress.step) {
+    townProgress.step = clamped;
+    saveTownProgress(townProgress);
+  }
+}
+
+function unlockTownEnding(endingId) {
+  const id = Math.floor(Number(endingId));
+  if (id < 1 || id > 4) return;
+  if (!townProgress.endings.includes(id)) {
+    townProgress.endings.push(id);
+    townProgress.endings.sort((a, b) => a - b);
+    saveTownProgress(townProgress);
+  }
+  syncTownJournalBadge();
+}
+
+function syncTownJournalBadge() {
+  if (townJournalCountEl) townJournalCountEl.textContent = String(townProgress.clues.length);
+  if (townEndingsPillEl) townEndingsPillEl.textContent = `Kết thúc: ${townProgress.endings.length}/4`;
+}
+
+function clearTownChoices() {
+  if (townDialogueChoicesEl) townDialogueChoicesEl.innerHTML = '';
+  if (townDialogueHintEl) {
+    townDialogueHintEl.hidden = true;
+    townDialogueHintEl.textContent = '';
+  }
+}
+
+function showTownHint(text) {
+  if (!townDialogueHintEl) return;
+  townDialogueHintEl.textContent = text;
+  townDialogueHintEl.hidden = false;
+}
+
+function addTownChoice(label, onClick, variant = '') {
+  if (!townDialogueChoicesEl) return;
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = `town-choice-btn${variant ? ` ${variant}` : ''}`;
+  btn.textContent = label;
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    sound.unlock();
+    sound.playUiClick();
+    onClick();
+  });
+  townDialogueChoicesEl.appendChild(btn);
+}
+
+function openTownDialogue(speaker, kicker, text, buildChoices, npcId = null) {
+  if (townDialogueSpeakerEl) townDialogueSpeakerEl.textContent = speaker;
+  if (townDialogueKickerEl) townDialogueKickerEl.textContent = kicker;
+  clearTownChoices();
+  if (townWorld) townWorld.setTalkingNpc(npcId);
+  openModal('town_dialogue');
+  setTownDialogueText(text, null);
+  buildChoices?.();
+}
+
+function openTownJournal() {
+  if (appMode !== 'mystery_town') return;
+  syncTownJournalBadge();
+  if (townJournalListEl) {
+    townJournalListEl.innerHTML = '';
+    if (townProgress.clues.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'town-clue-empty';
+      empty.textContent = 'Chưa có manh mối nào. Hãy trò chuyện với Lão Chủ Quán tại Quán Trọ Đèn Lồng.';
+      townJournalListEl.appendChild(empty);
+    } else {
+      for (const id of townProgress.clues) {
+        const entry = TOWN_CLUE_ENTRIES[id];
+        if (!entry) continue;
+        const row = document.createElement('div');
+        row.className = 'town-clue-item';
+        const icon = document.createElement('div');
+        icon.className = 'town-clue-icon';
+        icon.textContent = entry.icon;
+        const body = document.createElement('div');
+        const title = document.createElement('div');
+        title.className = 'town-clue-title';
+        title.textContent = entry.title;
+        const desc = document.createElement('div');
+        desc.className = 'town-clue-body';
+        desc.textContent = entry.text;
+        body.append(title, desc);
+        row.append(icon, body);
+        townJournalListEl.appendChild(row);
+      }
+    }
+  }
+  openModal('town_journal');
+}
+
+function showTownEnding(endingId) {
+  unlockTownEnding(endingId);
+  const meta = {
+    1: {
+      sub: 'KẾT THÚC 1/4 · THỊ TRẤN ĐÊM VĨNH HẰNG',
+      title: 'Quên Đi Trong Sương',
+      text: 'Ngươi khép lại Sổ Khởi Nguyên và bước trở ra giữa làn sương xanh lạnh. Đêm 00:00 vẫn lặng lẽ trôi quanh Giếng Đá Cổ.\nCó lẽ mọi câu trả lời chưa dừng lại ở đây — vết nứt đỏ–trắng phía sau căn phòng vẫn đang âm ỉ chờ ngươi.',
+      badge: '',
+      showGate3: false,
+      isBad: false,
+    },
+    2: {
+      sub: 'KẾT THÚC 2/4 · THỊ TRẤN ĐÊM VĨNH HẰNG',
+      title: 'Người Giải Mã',
+      text: 'Ngươi cầm bút ký tên mình xuống trang cuối Sổ Khởi Nguyên.\nQuỷ Nguyệt rơi xuống hầm sâu vì muốn phá vỡ vòng lặp. Igris quỳ trước Ngai Trống vì trọn vẹn lời thề. Và cả hai đều nằm trong nét chữ của Admin Thăng.\nThị trấn vẫn dừng ở 00:00, nhưng bí mật của nó đã không còn bị lãng quên.',
+      badge: 'Đã mở danh hiệu trang trí [Người Giải Mã] tại Sảnh Chung!',
+      showGate3: false,
+      isBad: false,
+    },
+    3: {
+      sub: 'KẾT THÚC ẨN 3/4 · LỜI MỜI CỦA KẺ VIẾT CODE',
+      title: 'Lời Mời Của Kẻ Viết Code',
+      text: 'Tia sáng đỏ–trắng ?? bùng lên rồi tan vào màn sương.\nGiọng thì thầm của Admin Thăng vang lên rất gần:\n“À… ngươi lần ra tới tận đây rồi sao? Ra Cổng 3 gặp ta.”',
+      badge: 'Đã mở danh hiệu trang trí [Người Giải Mã] tại Sảnh Chung!',
+      showGate3: true,
+      isBad: false,
+    },
+    4: {
+      sub: 'KẾT THÚC ẨN 4/4 · THỊ TRẤN ĐÊM VĨNH HẰNG',
+      title: 'BAD ENDING: BỊ THAY THẾ',
+      text: 'Đồng hồ Tháp Chuông đã lùi ngược về 23:59 giữa đêm đen đỏ thẫm.\nKẻ không tên đã bước ra quảng trường mang theo cái bóng của ngươi.\n\nChỉ tiến độ cốt truyện Cổng 1 (Thị Trấn Đêm Vĩnh Hằng) được đặt lại từ đầu. Danh sách Kết thúc đã mở cùng toàn bộ xu, skin, vũ khí, 25 màn, Quỷ Nguyệt Quyền, Igris, Boss Admin Thăng và cài đặt vẫn được giữ nguyên.',
+      badge: 'Đã ghi nhận kết thúc ẩn trong bộ sưu tập Cổng 1.',
+      showGate3: false,
+      isBad: true,
+    },
+  }[endingId];
+  if (!meta) return;
+  if (townEndingCardEl) townEndingCardEl.classList.toggle('is-bad-ending', Boolean(meta.isBad));
+  if (townEndingSubEl) townEndingSubEl.textContent = meta.sub;
+  if (townEndingTitleEl) townEndingTitleEl.textContent = meta.title;
+  if (townEndingTextEl) townEndingTextEl.textContent = meta.text;
+  if (townEndingBadgeNoteEl) {
+    townEndingBadgeNoteEl.textContent = meta.badge;
+    townEndingBadgeNoteEl.hidden = !meta.badge;
+  }
+  if (townEndingProgressEl) {
+    townEndingProgressEl.textContent = `Đã mở: ${townProgress.endings.length}/4 kết thúc`;
+  }
+  if (btnTownEndContinueEl) btnTownEndContinueEl.hidden = Boolean(meta.isBad);
+  if (btnTownEndRestartEl) btnTownEndRestartEl.hidden = !meta.isBad;
+  if (btnTownEndGate3El) btnTownEndGate3El.hidden = meta.isBad || !meta.showGate3;
+  openModal('town_ending');
+}
+
+function clearTownFadeTimers() {
+  for (const id of townFadeTimers) window.clearTimeout(id);
+  townFadeTimers = [];
+}
+
+function transitionTownZone(targetZone, destX, destZ, destYaw) {
+  if (!townWorld || townFading || townBadEndingActive) return;
+  townFading = true;
+  clearAllInputs();
+  clearTownFadeTimers();
+  if (townInteractBtnEl) townInteractBtnEl.hidden = true;
+  if (townDirArrowEl) townDirArrowEl.hidden = true;
+  if (townFadeOverlayEl) townFadeOverlayEl.classList.add('is-visible');
+
+  townFadeTimers.push(
+    window.setTimeout(() => {
+      if (appMode !== 'mystery_town' || !townWorld) {
+        townFading = false;
+        if (townFadeOverlayEl) townFadeOverlayEl.classList.remove('is-visible');
+        return;
+      }
+      townWorld.setZone(targetZone);
+      applyTownLighting();
+      player.x = destX;
+      player.z = destZ;
+      player.yaw = destYaw;
+      player.camYaw = destYaw - Math.PI;
+      player.camTargetYaw = player.camYaw;
+      player.group.position.set(destX, 0, destZ);
+      player.group.rotation.y = destYaw;
+      syncTownFirstPersonCamera();
+      townWarnerInsideZone = false;
+      townFadeTimers.push(
+        window.setTimeout(() => {
+          if (townFadeOverlayEl) townFadeOverlayEl.classList.remove('is-visible');
+          townFadeTimers.push(
+            window.setTimeout(() => {
+              townFading = false;
+            }, 260),
+          );
+        }, 120),
+      );
+    }, 340),
+  );
+}
+
+function openTownWarnerDialogue(isRepeat = false) {
+  if (!townWorld || alleyWarningPassed || townWorld.isWarnerAllowed() || townBadEndingActive) return;
+  const text = isRepeat
+    ? '“Ta đã nhắc rồi… con ngõ tối sau Tiệm Rèn Cũ không dành cho người muốn quay về. Ngươi chắc chắn vẫn muốn bước vào chứ?”'
+    : '“Khoan đã, người lạ! Đừng bước vào con ngõ tối phía sau Tiệm Rèn Cũ… Chiếc đèn ở đó đã tắt từ lâu lắm rồi. Có thứ gì đó vẫn ngồi im trong bóng tối, đợi người tới thế chỗ. Ngươi có chắc mình vẫn muốn vào?”';
+  openTownDialogue(
+    'Người Dân Cảnh Báo',
+    'LỐI VÀO NGÕ TỐI',
+    text,
+    () => {
+      addTownChoice('Quay lại ngay', () => {
+        player.x = 10.6;
+        player.z = 12.6;
+        player.group.position.set(player.x, 0, player.z);
+        townWarnerInsideZone = false;
+        closeActiveModal();
+      }, 'is-primary');
+      addTownChoice('Ta vẫn muốn vào', () => {
+        alleyWarningPassed = true;
+        if (townWorld) townWorld.setWarnerAllowed(true);
+        townWarnerInsideZone = false;
+        closeActiveModal();
+      }, 'is-danger');
+    },
+    'warner',
+  );
+}
+
+function startTownBadEndingSequence() {
+  if (!townWorld || townBadEndingActive) return;
+  closeActiveModal();
+  clearAllInputs();
+  townBadEndingActive = true;
+  townBadEndingTime = 0;
+  townBadBellPlayed = false;
+  townBadClockFlipped = false;
+  townBadCamStart.x = camera.position.x;
+  townBadCamStart.y = camera.position.y;
+  townBadCamStart.z = camera.position.z;
+  if (townInteractBtnEl) townInteractBtnEl.hidden = true;
+  if (townDirArrowEl) townDirArrowEl.hidden = true;
+  if (townQuestBarEl) townQuestBarEl.hidden = true;
+  if (townJournalBtnEl) townJournalBtnEl.hidden = true;
+  if (townBadWhisperOverlayEl) townBadWhisperOverlayEl.hidden = true;
+}
+
+function restartMysteryTownFromScratch() {
+  clearTownFadeTimers();
+  townBadEndingActive = false;
+  townFading = false;
+  if (townEndingModalEl) townEndingModalEl.hidden = true;
+  if (townBadWhisperOverlayEl) townBadWhisperOverlayEl.hidden = true;
+  if (townFadeOverlayEl) townFadeOverlayEl.classList.remove('is-visible');
+  activeModal = null;
+  pausedFromState = null;
+  enterMysteryTownMode(true);
+}
+
+function triggerTownGlitchAndEnding3() {
+  addTownClue('rift_whisper');
+  playTownGlitchSfx(sound);
+  if (townGlitchOverlayEl) {
+    townGlitchOverlayEl.hidden = false;
+    townGlitchOverlayEl.style.pointerEvents = 'none';
+  }
+  if (townGlitchTimer) window.clearTimeout(townGlitchTimer);
+  townGlitchTimer = window.setTimeout(() => {
+    townGlitchTimer = null;
+    if (townGlitchOverlayEl) {
+      townGlitchOverlayEl.hidden = true;
+      townGlitchOverlayEl.style.pointerEvents = 'none';
+    }
+    showTownEnding(3);
+  }, 680);
+}
+
+function openBlacksmithPuzzleDialogue() {
+  townPuzzleSeq = [];
+  const symbols = [
+    { key: 'moon', label: 'Trăng', icon: '☾' },
+    { key: 'sword', label: 'Kiếm', icon: '⚔' },
+    { key: 'throne', label: 'Ngai', icon: '♛' },
+  ];
+  openTownDialogue(
+    'Thợ Rèn Câm',
+    'BƯỚC 3/6 · TIỆM RÈN CŨ',
+    'Thợ Rèn Câm nhận lấy Mảnh Gương Bạc, ánh mắt khẽ run. Ông chỉ tay sang bia đá bên cạnh có khắc ba ấn ký: Trăng · Kiếm · Ngai.\n“Tỉnh thức trong đêm → Chặt đứt xiềng xích → Giữ trọn lời thề cuối cùng.”\nHãy chạm 3 ấn ký theo đúng thứ tự!',
+    () => {
+      const row = document.createElement('div');
+      row.className = 'town-seal-row';
+      const syncPicked = () => {
+        row.querySelectorAll('.town-seal-btn').forEach((b) => {
+          const idx = townPuzzleSeq.indexOf(b.dataset.sealKey);
+          b.classList.toggle('is-picked', idx !== -1);
+          const sub = b.querySelector('.town-seal-order');
+          if (sub) sub.textContent = idx !== -1 ? `(#${idx + 1})` : '';
+        });
+      };
+      for (const s of symbols) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'town-seal-btn';
+        b.dataset.sealKey = s.key;
+        b.innerHTML = `<span class="town-seal-icon">${s.icon}</span><span>${s.label}</span><span class="town-seal-order" style="font-size:10px;opacity:0.8"></span>`;
+        b.addEventListener('click', (e) => {
+          e.stopPropagation();
+          sound.unlock();
+          playAnvilStrikeSfx(sound);
+          if (townPuzzleSeq.includes(s.key)) return;
+          townPuzzleSeq.push(s.key);
+          syncPicked();
+          if (townPuzzleSeq.length === 3) {
+            const ok = townPuzzleSeq[0] === 'moon' && townPuzzleSeq[1] === 'sword' && townPuzzleSeq[2] === 'throne';
+            if (ok) {
+              addTownClue('rune_puzzle_done');
+              addTownClue('igris_letter');
+              addTownClue('key_half_a');
+              setTownStep(4);
+              playTownBellSfx(sound);
+              openTownDialogue(
+                'Thợ Rèn Câm',
+                'BƯỚC 3/6 HOÀN THÀNH',
+                'Ba ấn ký phát sáng ấm áp! Ngăn bí mật dưới đe rèn bật mở.\nThợ Rèn Câm trao cho ngươi Lá Thư Của Igris (nét chữ viết: “Ta tự nguyện quỳ trước Ngai Trống...”) và Nửa Chìa Khóa Gãy.\nCuối lá thư có một nét gạch chéo màu đỏ rất lạ. Hãy mang về hỏi Lão Chủ Quán!',
+                () => addTownChoice('Đóng & quay lại Quán Trọ Đèn Lồng', () => closeActiveModal(), 'is-primary'),
+                'blacksmith',
+              );
+            } else {
+              townPuzzleSeq = [];
+              syncPicked();
+              showTownHint('Chưa đúng thứ tự! Gợi ý từ bia đá: Trăng (tỉnh thức) → Kiếm (chặt đứt) → Ngai (giữ lời thề).');
+            }
+          }
+        });
+        row.appendChild(b);
+      }
+      townDialogueChoicesEl?.appendChild(row);
+      addTownChoice('Để sau', () => closeActiveModal());
+    },
+    'blacksmith',
+  );
+}
+
+function openKeeperUnsealStep2() {
+  openTownDialogue(
+    'Kẻ Giữ Sương',
+    'BƯỚC 5/6 · CÂU HỎI 2/2',
+    '“Tốt lắm. Câu hỏi thứ hai: Vì sao hiệp sĩ Igris vẫn ở lại trước Ngai Trống?”',
+    () => {
+      addTownChoice('Vì ông bị một lời nguyền trói chặt không thể rời đi', () => {
+        showTownHint('Gợi ý: Đọc lại Lá Thư Của Igris trong Sổ Manh Mối — “Ta không bị xiềng xích…”');
+      });
+      addTownChoice('Vì ông tự nguyện quỳ giữ trọn lời thề cuối cùng', () => {
+        addTownClue('keeper_truth');
+        setTownStep(7);
+        if (townWorld) townWorld.setTowerOpened(true, false);
+        playTownBellSfx(sound);
+        openTownDialogue(
+          'Kẻ Giữ Sương',
+          'PHONG ẤN ĐÃ TAN',
+          'Kẻ Giữ Sương giơ cao quyền trượng. Một tiếng chuông 00:00 trầm hùng vang vọng khắp quảng trường.\nLàn sương trước cổng Tháp Chuông tan dần, để lộ Phòng Lưu Trữ Bí Mật bên trong.\n“Hãy bước vào đọc Sổ Khởi Nguyên… và đừng bỏ qua vết nứt đỏ–trắng trên bức tường hậu.”',
+          () => addTownChoice('Tiến vào Tháp Chuông!', () => closeActiveModal(), 'is-primary'),
+          'keeper',
+        );
+      }, 'is-primary');
+      addTownChoice('Vì ông muốn cướp Chìa Khóa Tháp Chuông', () => {
+        showTownHint('Gợi ý: Igris canh Ngai Trống không phải vì tham lam hay chìa khóa.');
+      });
+    },
+    'keeper',
+  );
+}
+
+function triggerTownInteract() {
+  if (appMode !== 'mystery_town' || gameState !== 'playing' || !townActiveInteract || !townWorld || townFading || townBadEndingActive) return;
+  const id = townActiveInteract.id;
+  const step = townProgress.step;
+
+  if (id === 'enter_inn') {
+    transitionTownZone('inn', MYSTERY_TOWN_CONFIG.innInterior.spawnX, MYSTERY_TOWN_CONFIG.innInterior.spawnZ, Math.PI);
+    return;
+  }
+  if (id === 'exit_inn') {
+    transitionTownZone('outdoor', MYSTERY_TOWN_CONFIG.innDoorPos.x + 1.4, MYSTERY_TOWN_CONFIG.innDoorPos.z, -Math.PI / 2);
+    return;
+  }
+  if (id === 'enter_forge') {
+    transitionTownZone('forge', MYSTERY_TOWN_CONFIG.forgeInterior.spawnX, MYSTERY_TOWN_CONFIG.forgeInterior.spawnZ, Math.PI);
+    return;
+  }
+  if (id === 'exit_forge') {
+    transitionTownZone('outdoor', MYSTERY_TOWN_CONFIG.forgeDoorPos.x - 1.4, MYSTERY_TOWN_CONFIG.forgeDoorPos.z, Math.PI / 2);
+    return;
+  }
+  if (id === 'village_gate') {
+    openTownDialogue(
+      'Cổng Làng',
+      'RANH GIỚI THỊ TRẤN',
+      'Hai cánh cửa gỗ đóng kín, then sắt lạnh ngắt dưới ánh đèn hổ phách.\nNgươi có muốn rời khỏi Thị Trấn Đêm Vĩnh Hằng để quay về Sảnh Chung không?',
+      () => {
+        addTownChoice('Rời thị trấn (Về Sảnh Chung)', () => exitTownToHub(), 'is-primary');
+        addTownChoice('Ở lại', () => closeActiveModal());
+      },
+    );
+    return;
+  }
+  if (id === 'warner') {
+    townWarnerWarnedOnce = true;
+    openTownWarnerDialogue(false);
+    return;
+  }
+  if (id === 'alley_stranger') {
+    const count = Number(townProgress.flags?.strangerTalkCount) || 0;
+    if (count === 0) {
+      townProgress.flags = { ...(townProgress.flags || {}), strangerTalkCount: 1 };
+      saveTownProgress(townProgress);
+      playTownWhisperSfx(sound);
+      openTownDialogue(
+        'Kẻ Ngồi Cuối Ngõ',
+        '???',
+        '“…Ngươi cũng nghe thấy đồng hồ đứng yên à? Đừng tin những kẻ biết rõ đường đi.”',
+        () => addTownChoice('Im lặng lùi lại', () => closeActiveModal()),
+        'stranger',
+      );
+    } else if (count === 1) {
+      townProgress.flags = { ...(townProgress.flags || {}), strangerTalkCount: 2 };
+      saveTownProgress(townProgress);
+      playTownWhisperSfx(sound);
+      openTownDialogue(
+        'Kẻ Ngồi Cuối Ngõ',
+        '???',
+        '“Thị trấn này… không phải để ngươi giải cứu. Nó là chỗ cất những thứ bị Admin Thăng xóa nhầm. Ta từng giống ngươi đấy.”',
+        () => addTownChoice('Ghi nhớ lời thì thầm lạnh lẽo', () => closeActiveModal()),
+        'stranger',
+      );
+    } else {
+      playTownWhisperSfx(sound);
+      openTownDialogue(
+        'Kẻ Ngồi Cuối Ngõ',
+        '???',
+        '“Ngươi mệt vì chạy đi chạy lại giữa những căn nhà chưa? Đưa ta cái bóng của ngươi, ta chỉ cho ngươi thứ nằm sau cả 00:00…”',
+        () => {
+          addTownChoice('Rời đi', () => closeActiveModal());
+          addTownChoice('Đưa cái bóng', () => startTownBadEndingSequence(), 'is-danger');
+        },
+        'stranger',
+      );
+    }
+    return;
+  }
+
+  if (id === 'innkeeper') {
+    if (step === 1) {
+      addTownClue('frozen_midnight');
+      setTownStep(2);
+      openTownDialogue(
+        'Lão Chủ Quán',
+        'BƯỚC 1/6 · QUÁN TRỌ ĐÈN LỒNG',
+        '“Khách lạ ơi… nhìn lên Tháp Chuông mà xem. Kim sắt đã dừng chết ở đúng 00:00 suốt bao mùa sương rồi.\nTừ đêm ấy, bình minh không còn trở lại. Gần đây ta thấy có vệt sáng lạ dưới đáy Giếng Đá Cổ. Ngươi hãy ra gặp Kẻ Giữ Sương hỏi thử xem sao.”',
+        () => addTownChoice('Ta sẽ ra Giếng Đá Cổ ngay', () => closeActiveModal(), 'is-primary'),
+        'innkeeper',
+      );
+    } else if (step === 4) {
+      addTownClue('red_slash_mark');
+      addTownClue('key_half_b');
+      setTownStep(5);
+      openTownDialogue(
+        'Lão Chủ Quán',
+        'BƯỚC 4/6 · DẤU GẠCH ĐỎ',
+        'Lão Chủ Quán thoáng biến sắc khi nhìn nét gạch đỏ cuối Lá Thư Của Igris:\n“Nét vẽ này… đúng đêm 00:00 ta từng thấy một kẻ bịt mắt trắng có vệt đỏ đi ngang quầy rượu!\nĐây là Nửa Chìa Khóa Còn Lại khắc số 00:00 ta giấu bao năm nay. Hãy mang cả hai mảnh sang Tiệm Rèn Cũ để hàn lại!”',
+        () => addTownChoice('Mang hai mảnh sang Tiệm Rèn Cũ', () => closeActiveModal(), 'is-primary'),
+        'innkeeper',
+      );
+    } else {
+      openTownDialogue(
+        'Lão Chủ Quán',
+        'QUÁN TRỌ ĐÈN LỒNG',
+        step < 4
+          ? '“Đừng quên chi tiết quan trọng nhất: đồng hồ Tháp Chuông đã dừng chết ở 00:00. Kẻ Giữ Sương ở Giếng Đá Cổ sẽ kiểm tra trí nhớ của ngươi đấy.”'
+          : '“Thợ Rèn Câm là người duy nhất đủ sức hàn liền hai mảnh chìa khóa ấy. Chúc ngươi bình an giữa màn sương.”',
+        () => addTownChoice('Cảm ơn lão', () => closeActiveModal()),
+        'innkeeper',
+      );
+    }
+    return;
+  }
+
+  if (id === 'keeper') {
+    if (step === 2) {
+      openTownDialogue(
+        'Kẻ Giữ Sương',
+        'BƯỚC 2/6 · GIẾNG ĐÁ CỔ',
+        '“Lão Chủ Quán bảo ngươi tới à? Trước khi ta trao thứ vớt được từ đáy giếng, hãy trả lời: chiếc đồng hồ trên Tháp Chuông đã dừng ở giờ nào?”',
+        () => {
+          addTownChoice('00:00 (nửa đêm)', () => {
+            addTownClue('silver_mirror');
+            setTownStep(3);
+            playTownBellSfx(sound);
+            openTownDialogue(
+              'Kẻ Giữ Sương',
+              'BƯỚC 2/6 HOÀN THÀNH',
+              '“Chính xác.” Kẻ Giữ Sương trao cho ngươi Mảnh Gương Bạc.\nMặt gương lạnh lẽo phản chiếu bóng một võ sư bỏ xuống hầm sâu luyện tà quyền để tự chém đứt vòng lặp — Tông Sư Quỷ Nguyệt (Cổng 2, Màn 10).\n“Mang mảnh gương này sang Tiệm Rèn Cũ cho Thợ Rèn Câm nhé.”',
+              () => addTownChoice('Tới Tiệm Rèn Cũ', () => closeActiveModal(), 'is-primary'),
+              'keeper',
+            );
+          }, 'is-primary');
+          addTownChoice('03:00 (gần sáng)', () => {
+            showTownHint('Chưa đúng rồi! Gợi ý: Lão Chủ Quán nhắc khoảnh khắc giữa hai ngày — nhìn lên mặt đồng hồ Tháp Chuông.');
+          });
+          addTownChoice('12:00 (chính ngọ)', () => {
+            showTownHint('Chưa đúng! Gợi ý: Thị trấn chìm trong đêm vĩnh hằng, tức là nửa đêm 00:00.');
+          });
+        },
+        'keeper',
+      );
+    } else if (step === 6) {
+      openTownDialogue(
+        'Kẻ Giữ Sương',
+        'BƯỚC 5/6 · CÂU HỎI 1/2',
+        '“Chìa Khóa Tháp Chuông đã nóng ấm trở lại. Trước khi ta đánh chuông giải phong ấn, hãy chứng minh ngươi hiểu câu chuyện này.\nCâu 1: Vì sao Tông Sư Quỷ Nguyệt lại rời bỏ ánh sáng, rơi xuống hầm sâu?”',
+        () => {
+          addTownChoice('Vì ông muốn phá vỡ vòng lặp đóng băng này', () => openKeeperUnsealStep2(), 'is-primary');
+          addTownChoice('Vì ông sợ ánh nắng mặt trời ban trưa', () => {
+            showTownHint('Gợi ý: Hãy nhớ lại hình ảnh trong Mảnh Gương Bạc (Sổ Manh Mối): ông xuống hầm sâu để tự chém đứt vòng lặp.');
+          });
+          addTownChoice('Vì ông muốn mở quán trọ mới dưới đất', () => {
+            showTownHint('Gợi ý: Mục đích của võ sư là chiến đấu phá vòng lặp, không phải buôn bán.');
+          });
+        },
+        'keeper',
+      );
+    } else {
+      openTownDialogue(
+        'Kẻ Giữ Sương',
+        'GIẾNG ĐÁ CỔ',
+        step < 2
+          ? '“Khoan đã, khách lạ. Hãy ghé Quán Trọ Đèn Lồng bên Tây gặp Lão Chủ Quán trước.”'
+          : step < 6
+            ? '“Gương bạc và chìa khóa vẫn còn nằm ở phía Tiệm Rèn Cũ. Khi nào hàn xong hãy mang quay lại đây.”'
+            : '“Cổng Tháp Chuông đã mở. Sự thật nằm trong Sổ Khởi Nguyên và vết nứt đỏ–trắng kia.”',
+        () => addTownChoice('Rời đi', () => closeActiveModal()),
+        'keeper',
+      );
+    }
+    return;
+  }
+
+  if (id === 'blacksmith') {
+    if (step === 3) {
+      openBlacksmithPuzzleDialogue();
+    } else if (step === 5) {
+      addTownClue('tower_key');
+      setTownStep(6);
+      townWorld.triggerForgeAnim();
+      playAnvilStrikeSfx(sound);
+      window.setTimeout(() => playAnvilStrikeSfx(sound), 260);
+      openTownDialogue(
+        'Thợ Rèn Câm',
+        'BƯỚC 5/6 · HÀN CHÌA KHÓA',
+        'Keng! Keng! Tia lửa cam văng rực sáng trong đêm xanh.\nThợ Rèn Câm đã hàn liền hai mảnh chìa khóa thành Chìa Khóa Tháp Chuông tỏa ánh hổ phách ấm.\nÔng gật đầu mạnh mẽ, chỉ tay về phía Giếng Đá Cổ nơi Kẻ Giữ Sương đang chờ.',
+        () => addTownChoice('Mang Chìa Khóa ra Giếng Đá Cổ', () => closeActiveModal(), 'is-primary'),
+        'blacksmith',
+      );
+    } else {
+      openTownDialogue(
+        'Thợ Rèn Câm',
+        'TIỆM RÈN CŨ',
+        step < 3
+          ? 'Ông lặng lẽ gõ búa. Chưa có Mảnh Gương Bạc từ Giếng Đá Cổ, ông chưa thể bắt đầu.'
+          : 'Ông đặt tay lên ngực mỉm cười nhẹ. Chiếc chìa khóa đã được giao cho ngươi.',
+        () => addTownChoice('Gật đầu chào', () => closeActiveModal()),
+        'blacksmith',
+      );
+    }
+    return;
+  }
+
+  if (id === 'stele') {
+    openTownDialogue(
+      'Bia Đá 3 Ấn Ký',
+      'GỢI Ý GIẢI ĐỐ',
+      'Trên phiến đá cổ khắc ba biểu tượng phát sáng yếu ớt:\n1. ☾ Trăng — Tỉnh thức giữa đêm vĩnh hằng\n2. ⚔ Kiếm — Chặt đứt xiềng xích vòng lặp\n3. ♛ Ngai — Giữ trọn lời thề cuối cùng',
+      () => addTownChoice('Ghi nhớ', () => closeActiveModal()),
+    );
+    return;
+  }
+
+  if (id === 'notice_board') {
+    addTownClue('lore_notice');
+    openTownDialogue(
+      'Bảng Tin Thị Trấn',
+      'MANH MỐI PHỤ',
+      'Thông báo cũ rách nát:\n“Đêm thứ 12 không có tiếng gà gáy. Ai nhìn thấy người đàn ông bịt mắt trắng có vệt đỏ đi qua quảng trường, xin lập tức đóng chặt cửa.”',
+      () => addTownChoice('Đã ghi vào Sổ Manh Mối', () => closeActiveModal()),
+    );
+    return;
+  }
+
+  if (id === 'bench_note') {
+    addTownClue('lore_bench');
+    openTownDialogue(
+      'Chén Trà Nguội',
+      'MANH MỐI PHỤ',
+      'Một mẩu giấy kẹp dưới đĩa gốm bên ghế đá:\n“Tôi vẫn đợi đồng hồ điểm 00:01 để về nhà ăn tối. Đã bảy trăm đêm rồi trà vẫn chỉ nguội đến thế thôi.”',
+      () => addTownChoice('Đã ghi vào Sổ Manh Mối', () => closeActiveModal()),
+    );
+    return;
+  }
+
+  if (id === 'lantern_note') {
+    addTownClue('lore_lantern');
+    openTownDialogue(
+      'Lời Nhắn Người Tuần Đêm',
+      'MANH MỐI PHỤ',
+      'Phía sau cột đèn trước Tháp Chuông có khắc nhỏ:\n“Cửa chỉ mở cho kẻ nhớ rõ nỗi đau của cả võ sư lẫn hiệp sĩ.”',
+      () => addTownChoice('Đã ghi vào Sổ Manh Mối', () => closeActiveModal()),
+    );
+    return;
+  }
+
+  if (id === 'tower_seal') {
+    openTownDialogue(
+      'Cửa Tháp Chuông',
+      'PHONG ẤN SƯƠNG MÙ',
+      'Một bức tường sương xanh lạnh chắn kín lối vào Phòng Lưu Trữ Bí Mật.\nNgươi cần tìm Chìa Khóa Tháp Chuông và nhờ Kẻ Giữ Sương đánh chuông 00:00 để phá vỡ phong ấn này.',
+      () => addTownChoice('Quay lại tiếp tục điều tra', () => closeActiveModal()),
+    );
+    return;
+  }
+
+  if (id === 'memory_shade') {
+    openTownDialogue(
+      'Bóng Ký Ức',
+      'PHÒNG LƯU TRỮ BÍ MẬT',
+      'Giọng nói trong suốt vang vọng giữa ánh nến:\n“Có những người sinh ra để chiến đấu qua 25 màn. Có người sinh ra chỉ để nhớ. Còn ngươi… ngươi lại chọn lần tới tận trang cuối cùng.”',
+      () => addTownChoice('Lặng nghe', () => closeActiveModal()),
+    );
+    return;
+  }
+
+  if (id === 'origin_book') {
+    addTownClue('origin_book');
+    openTownDialogue(
+      'Sổ Khởi Nguyên',
+      'BƯỚC 6/6 · SỰ THẬT',
+      'Dưới ánh nến ấm, những dòng chữ hiện lên rõ mồn một:\nThị Trấn Đêm Vĩnh Hằng, 25 màn lặp lại, Quỷ Nguyệt và Igris… tất cả đều là những mảnh ký ức bị đóng băng trong thế giới viết ra bởi một kẻ đứng ngoài: Admin Thăng.\n\nNgươi muốn làm gì với cuốn sổ này?',
+      () => {
+        addTownChoice('Khép sổ & rời đi lặng lẽ (Kết thúc 1: Quên Đi Trong Sương)', () => showTownEnding(1));
+        addTownChoice('Ký tên mình vào trang cuối (Kết thúc 2: Người Giải Mã)', () => showTownEnding(2), 'is-primary');
+        addTownChoice('Quay sang chạm vết nứt đỏ–trắng ?? (Kết thúc ẩn 3)', () => triggerTownGlitchAndEnding3(), 'is-danger');
+      },
+    );
+    return;
+  }
+
+  if (id === 'rift_crack') {
+    triggerTownGlitchAndEnding3();
+  }
+}
+
+function disposeMysteryTownWorld() {
+  stopTownTyping();
+  clearTownFadeTimers();
+  townFading = false;
+  townBadEndingActive = false;
+  townBadEndingTime = 0;
+  townBadBellPlayed = false;
+  townBadClockFlipped = false;
+  townWarnerInsideZone = false;
+  alleyWarningPassed = false;
+  if (townGlitchTimer) {
+    window.clearTimeout(townGlitchTimer);
+    townGlitchTimer = null;
+  }
+  if (townGlitchOverlayEl) {
+    townGlitchOverlayEl.hidden = true;
+    townGlitchOverlayEl.style.pointerEvents = 'none';
+  }
+  if (townBadWhisperOverlayEl) townBadWhisperOverlayEl.hidden = true;
+  if (townFadeOverlayEl) townFadeOverlayEl.classList.remove('is-visible');
+  if (townDialogueModalEl) townDialogueModalEl.hidden = true;
+  if (townJournalModalEl) townJournalModalEl.hidden = true;
+  if (townEndingModalEl) townEndingModalEl.hidden = true;
+  player.setFirstPersonMode(false, null);
+  if (townWorld) {
+    townWorld.dispose();
+    townWorld = null;
+  }
+  townActiveInteract = null;
+  townPuzzleSeq = [];
+  if (appMode !== 'admin_boss' && camera.far !== 220) {
+    camera.far = 220;
+    camera.updateProjectionMatrix();
+  }
+}
+
+function syncTownFirstPersonCamera() {
+  if (appMode !== 'mystery_town' || !townWorld) {
+    player.setFirstPersonMode(false, null);
+    return;
+  }
+  const zone = townWorld.getZone();
+  const inIndoorRoom =
+    zone === 'inn' ||
+    zone === 'forge' ||
+    townWorld.isInArchiveRoom(player.x, player.z);
+  player.setFirstPersonMode(inIndoorRoom, inIndoorRoom ? townWorld.clampFirstPersonCamera : null);
+}
+
+function applyTownLighting() {
+  const isHigh = currentQuality === 'HIGH';
+  const zone = townWorld ? townWorld.getZone() : 'outdoor';
+  const isIndoor = zone === 'inn' || zone === 'forge';
+  igrisAmbientLight.visible = false;
+  igrisAmbientLight.intensity = 0;
+  hubAmbientLight.visible = true;
+  if (skyMesh) skyMesh.visible = false;
+  if (mysticSkyMesh) mysticSkyMesh.visible = false;
+  scene.environment = null;
+  if (isIndoor) {
+    const isForge = zone === 'forge';
+    hubAmbientLight.color.setHex(isForge ? 0xffb380 : 0xffd2a1);
+    hubAmbientLight.intensity = isHigh ? 0.62 : 0.92;
+    hemiLight.color.setHex(isForge ? 0xff9a52 : 0xffdca8);
+    hemiLight.groundColor.setHex(0x2d1e15);
+    hemiLight.intensity = isHigh ? 0.68 : 1.05;
+    keyLight.color.setHex(isForge ? 0xffa65e : 0xffd9a0);
+    keyLight.intensity = isHigh ? 1.1 : 1.25;
+    keyLight.position.set(isForge ? 68 : -68, 12, 4);
+    rimLight.color.setHex(isForge ? 0xff6229 : 0xffb454);
+    rimLight.intensity = isHigh ? 0.52 : 0.38;
+    scene.background.setHex(0x160f0c);
+    scene.fog = null;
+    renderer.toneMappingExposure = 1.06;
+  } else {
+    hubAmbientLight.color.setHex(0x88b4e6);
+    hubAmbientLight.intensity = isHigh ? 0.34 : 0.62;
+    hemiLight.color.setHex(0x8ec5ff);
+    hemiLight.groundColor.setHex(0x1f2838);
+    hemiLight.intensity = isHigh ? 0.56 : 0.92;
+    keyLight.color.setHex(0xcbe2ff);
+    keyLight.intensity = isHigh ? 1.05 : 1.15;
+    keyLight.position.set(16, 36, -18);
+    rimLight.color.setHex(0xffb36b);
+    rimLight.intensity = isHigh ? 0.42 : 0.32;
+    scene.background.setHex(0x0a1322);
+    fog.color.setHex(0x0b1524);
+    fog.density = isHigh ? 0.022 : 0.015;
+    scene.fog = fog;
+    renderer.toneMappingExposure = 1.0;
+  }
+  if (camera.far < 650) {
+    camera.far = 650;
+    camera.updateProjectionMatrix();
+  }
+}
+
+function rebuildTownWorldForQuality() {
+  if (!townWorld) return;
+  const savedX = player.x;
+  const savedZ = player.z;
+  const savedYaw = player.yaw;
+  const savedZone = townWorld.getZone();
+  const savedWarnerAllowed = alleyWarningPassed || townWorld.isWarnerAllowed();
+  townWorld.dispose();
+  townWorld = buildMysteryTownWorld({ scene, renderer, isHigh: currentQuality === 'HIGH' });
+  townWorld.setTowerOpened(townProgress.step >= 7, true);
+  townWorld.setZone(savedZone);
+  townWorld.setWarnerAllowed(savedWarnerAllowed);
+  townWorld.setAnvilSparkCallback(() => playAnvilStrikeSfx(sound));
+  applyTownLighting();
+  player.setBoundsHandlers(townWorld.clampBounds, null);
+  player.x = savedX;
+  player.z = savedZ;
+  player.yaw = savedYaw;
+  player.group.position.set(savedX, 0, savedZ);
+}
+
+function enterMysteryTownMode(fromGesture = true) {
+  if (fromGesture) sound.unlock();
+  if (hubTransitioning) return;
+  clearIntroTimers();
+  disposeHubWorld();
+  disposeAdminBossWorld();
+  disposeMysteryTownWorld();
+  if (inDungeon) {
+    disposeDungeonFloor();
+    inDungeon = false;
+    dungeonMode = 'demon_moon';
+    igrisZone = 'none';
+    dungeonFloor = 0;
+    dungeonSubState = 'none';
+  }
+  disposeStageSpecialSky();
+  setIslandWorldVisible(false);
+  if (distantRuinsMesh) distantRuinsMesh.visible = false;
+  if (oceanGlintMesh) oceanGlintMesh.visible = false;
+  if (sanctuaryNpc && sanctuaryNpc.group) sanctuaryNpc.group.visible = false;
+  if (heraldNpc && heraldNpc.group) heraldNpc.group.visible = false;
+  if (boss && boss.group) boss.group.visible = false;
+  igrisAlly.setVisible(false);
+  particles.reset();
+  debris.reset();
+  vfx.reset();
+  clearFloatingNumbers();
+  clearAllInputs();
+  lockOn = false;
+  syncLockOnUI();
+
+  hubPreviewSkinId = null;
+  townProgress = readTownProgress();
+  townElapsed = 0;
+  townWarnerWarnedOnce = false;
+  townWarnerInsideZone = false;
+  alleyWarningPassed = false;
+  townBadEndingActive = false;
+  townFading = false;
+  townWorld = buildMysteryTownWorld({ scene, renderer, isHigh: currentQuality === 'HIGH' });
+  townWorld.setTowerOpened(townProgress.step >= 7, true);
+  townWorld.setAnvilSparkCallback(() => playAnvilStrikeSfx(sound));
+
+  setAppMode('mystery_town');
+  applyTownLighting();
+
+  player.setBoundsHandlers(townWorld.clampBounds, null);
+  player.setStageContext(1, progress.activeBlessing, false);
+  player.setEquippedSkin(progress.equippedSkin);
+  player.setEquippedSword(progress.equippedSword);
+  player.setEquippedSlot('sword');
+  player.setWeaponHidden(true);
+  player.reset();
+  player.x = MYSTERY_TOWN_CONFIG.spawnX;
+  player.z = MYSTERY_TOWN_CONFIG.spawnZ;
+  player.yaw = Math.PI;
+  player.camYaw = 0;
+  player.camTargetYaw = 0;
+  player.camPitch = 0.08;
+  player.camTargetPitch = 0.08;
+  player.group.position.set(player.x, 0, player.z);
+  player.group.rotation.y = player.yaw;
+
+  if (townQuestBarEl) townQuestBarEl.hidden = false;
+  if (townJournalBtnEl) townJournalBtnEl.hidden = false;
+  syncTownJournalBadge();
+
+  gameState = 'playing';
+  document.body.dataset.state = 'playing';
+  activeModal = null;
+  pausedFromState = null;
+  if (pauseModal) pauseModal.hidden = true;
+  if (screenTitle) screenTitle.hidden = true;
+  if (screenEnd) screenEnd.hidden = true;
+  syncSoundAmbience();
+  playTownBellSfx(sound);
+}
+
+function exitTownToHub() {
+  disposeMysteryTownWorld();
+  enterHubMode(true);
+}
+
+function exitTownToAdminGate() {
+  disposeMysteryTownWorld();
+  startAdminBossIntro();
 }
 
 function startAdminBossIntro() {
@@ -8247,6 +9674,7 @@ function enterAdminBossMode() {
   player.setDemonMoonStyle(progress.hasDemonMoonStyle);
   player.setEquippedSkin(progress.equippedSkin);
   player.setEquippedSlot(progress.hasDemonMoonStyle ? 'brawler' : 'sword');
+  player.setWeaponHidden(false);
   player.reset();
   player.x = 0;
   player.z = 11.5;
@@ -8319,6 +9747,7 @@ function enterHubMode(fromGesture = true) {
   if (hubTransitioning) return;
   clearIntroTimers();
   disposeAdminBossWorld();
+  disposeMysteryTownWorld();
   isIntroRunning = false;
   clearAllInputs();
   clearFloatingNumbers();
@@ -8373,6 +9802,7 @@ function enterHubMode(fromGesture = true) {
   player.setDemonMoonStyle(progress.hasDemonMoonStyle);
   player.setEquippedSkin(progress.equippedSkin);
   player.setEquippedSlot('sword');
+  player.setWeaponHidden(true);
   player.reset();
   player.x = HUB_CONFIG.spawnX;
   player.z = HUB_CONFIG.spawnZ;
@@ -8887,7 +10317,12 @@ function tick(now) {
 
   if (appMode === 'hub' && hubWorld) {
     hubElapsed += rawDt;
-    hubWorld.update(rawDt, hubElapsed);
+    hubWorld.update(
+      rawDt,
+      hubElapsed,
+      gameState === 'playing' ? player.x : null,
+      gameState === 'playing' ? player.z : null
+    );
 
     if (hubSkinToastTimer > 0) {
       hubSkinToastTimer = Math.max(0, hubSkinToastTimer - rawDt);
@@ -8931,25 +10366,47 @@ function tick(now) {
         hubPortalEntered = true;
         if (interact.kind === 'admin_gate') {
           startAdminBossIntro();
+        } else if (interact.kind === 'town_gate') {
+          enterMysteryTownMode(false);
         } else {
           enterGameFromHubGate(false);
         }
       }
 
-      // Hiển thị danh hiệu trang trí [Kẻ Hạ Admin] trên đầu nhân vật tại Sảnh nếu đã thắng >= 1 lần
-      if (hubAdminTitleEl) {
-        const rec = readAdminRecord();
-        if (rec.wins >= 1) {
+      // Hiển thị danh hiệu trang trí [Kẻ Hạ Admin] & [Người Giải Mã] trên đầu nhân vật tại Sảnh
+      const adminWins = readAdminRecord().wins;
+      const townHasDecoder = readTownProgress().endings.some((e) => e === 2 || e === 3);
+      if (hubAdminTitleEl || hubDecoderTitleEl) {
+        if (adminWins >= 1 || townHasDecoder) {
           _projVec.set(player.x, groundY + 2.55, player.z).project(camera);
           if (_projVec.z >= -1 && _projVec.z <= 1) {
-            hubAdminTitleEl.hidden = false;
-            hubAdminTitleEl.style.left = `${((_projVec.x * 0.5 + 0.5) * viewportW).toFixed(1)}px`;
-            hubAdminTitleEl.style.top = `${((-_projVec.y * 0.5 + 0.5) * viewportH).toFixed(1)}px`;
+            const sx = ((_projVec.x * 0.5 + 0.5) * viewportW);
+            const sy = ((-_projVec.y * 0.5 + 0.5) * viewportH);
+            if (hubAdminTitleEl) {
+              if (adminWins >= 1) {
+                hubAdminTitleEl.hidden = false;
+                hubAdminTitleEl.style.left = `${sx.toFixed(1)}px`;
+                hubAdminTitleEl.style.top = `${sy.toFixed(1)}px`;
+              } else {
+                hubAdminTitleEl.hidden = true;
+              }
+            }
+            if (hubDecoderTitleEl) {
+              if (townHasDecoder) {
+                hubDecoderTitleEl.hidden = false;
+                hubDecoderTitleEl.style.left = `${sx.toFixed(1)}px`;
+                hubDecoderTitleEl.style.top = `${(sy - (adminWins >= 1 ? 24 : 0)).toFixed(1)}px`;
+              } else {
+                hubDecoderTitleEl.hidden = true;
+              }
+            }
           } else {
-            hubAdminTitleEl.hidden = true;
+            if (hubAdminTitleEl) hubAdminTitleEl.hidden = true;
+            if (hubDecoderTitleEl) hubDecoderTitleEl.hidden = true;
           }
         } else {
-          hubAdminTitleEl.hidden = true;
+          if (hubAdminTitleEl) hubAdminTitleEl.hidden = true;
+          if (hubDecoderTitleEl) hubDecoderTitleEl.hidden = true;
         }
       }
 
@@ -8959,7 +10416,152 @@ function tick(now) {
     } else if (gameState === 'paused') {
       if (hubInteractBtn) hubInteractBtn.hidden = true;
       if (hubAdminTitleEl) hubAdminTitleEl.hidden = true;
+      if (hubDecoderTitleEl) hubDecoderTitleEl.hidden = true;
     }
+
+    if (lockReticleEl) lockReticleEl.hidden = true;
+    renderCurrentFrame(rawDt, true);
+    if (isSoftwareGl) {
+      afterDraw(() => tick(performance.now()));
+    } else {
+      requestAnimationFrame(tick);
+    }
+    return;
+  }
+
+  // ===== Vòng lặp riêng cho Thị Trấn Đêm Vĩnh Hằng (Cổng 1 — KHÔNG chiến đấu) =====
+  if (appMode === 'mystery_town' && townWorld) {
+    townElapsed += rawDt;
+    if (townBadEndingActive) {
+      townBadEndingTime += rawDt;
+      const t = townBadEndingTime;
+
+      if (t >= 0.2 && !townBadBellPlayed) {
+        townBadBellPlayed = true;
+        playTownDistortedBellSfx(sound);
+      }
+      if (t >= 0.5 && !townBadClockFlipped) {
+        townBadClockFlipped = true;
+        townWorld.setClockMode('2359');
+      }
+
+      if (t < 0.9) {
+        const flick = Math.sin(t * 42) > 0.15 ? 0.9 : 0.08;
+        townWorld.setAllLanternsFactor(flick * Math.max(0, 1 - t * 0.65));
+      } else {
+        townWorld.setAllLanternsFactor(0);
+      }
+
+      if (t >= 0.9) {
+        const crimsonT = Math.min(1, (t - 0.9) / 2.6);
+        _townColorFrom.setHex(0x0b1524);
+        _townColorTo.setHex(0x24060c);
+        fog.color.copy(_townColorFrom).lerp(_townColorTo, crimsonT);
+        fog.density = THREE.MathUtils.lerp(0.02, 0.036, crimsonT);
+        scene.fog = fog;
+        _townColorFrom.setHex(0x0a1322);
+        _townColorTo.setHex(0x080205);
+        scene.background.copy(_townColorFrom).lerp(_townColorTo, crimsonT);
+        hubAmbientLight.intensity = THREE.MathUtils.lerp(0.38, 0.14, crimsonT);
+        hubAmbientLight.color.setHex(0xaa3040);
+        hemiLight.intensity = THREE.MathUtils.lerp(0.56, 0.2, crimsonT);
+        hemiLight.color.setHex(0x882030);
+        keyLight.intensity = THREE.MathUtils.lerp(1.0, 0.32, crimsonT);
+        keyLight.color.setHex(0xd45060);
+
+        const walkT = Math.min(1, (t - 0.9) / 2.7);
+        townWorld.setStrangerEndingState(walkT);
+        const sPos = townWorld.getStrangerWorldPos();
+        camera.position.set(
+          THREE.MathUtils.lerp(townBadCamStart.x, MYSTERY_TOWN_CONFIG.strangerPos.x + 2.6, walkT),
+          THREE.MathUtils.lerp(townBadCamStart.y, 2.35, walkT),
+          THREE.MathUtils.lerp(townBadCamStart.z, MYSTERY_TOWN_CONFIG.strangerPos.z - 2.6, walkT),
+        );
+        camera.lookAt(sPos.x, 1.3, sPos.z);
+      }
+
+      if (t >= 3.6 && townBadWhisperOverlayEl && townBadWhisperOverlayEl.hidden) {
+        if (townBadWhisperTextEl) {
+          townBadWhisperTextEl.textContent = '“Cảm ơn… giờ đến lượt ta bước ra ngoài. Còn ngươi, ngồi yên đây giữ bóng nhé.”';
+        }
+        townBadWhisperOverlayEl.hidden = false;
+      }
+
+      if (t >= 5.2) {
+        if (townBadWhisperOverlayEl) townBadWhisperOverlayEl.hidden = true;
+        townProgress = resetTownStoryKeepEndings(townProgress);
+        syncTownJournalBadge();
+        townBadEndingActive = false;
+        showTownEnding(4);
+      }
+    } else if (gameState === 'playing') {
+      if (!townFading) {
+        updateKeyboardMove();
+        const isSprintRequested =
+          joystickState.sprinting ||
+          keysHeld.has('ControlLeft') ||
+          keysHeld.has('ControlRight') ||
+          keysHeld.has('ShiftLeft') ||
+          keysHeld.has('ShiftRight');
+
+        player.update(rawDt, rawDt, moveInput, null, sound, null, isSprintRequested, null, false);
+        player.group.position.y = 0;
+
+        if (!alleyWarningPassed && !townWorld.isWarnerAllowed()) {
+          const inWarnerZone = townWorld.getWarnerTrigger(player.x, player.z);
+          if (inWarnerZone && !townWarnerInsideZone) {
+            townWarnerInsideZone = true;
+            const isRepeat = townWarnerWarnedOnce;
+            townWarnerWarnedOnce = true;
+            openTownWarnerDialogue(isRepeat);
+          } else if (!inWarnerZone && townWarnerInsideZone) {
+            townWarnerInsideZone = false;
+          }
+        } else {
+          townWarnerInsideZone = false;
+        }
+      }
+
+      const interact = townFading ? null : townWorld.getNearestInteractable(player.x, player.z, townProgress.step);
+      townActiveInteract = interact;
+      if (townInteractBtnEl && townInteractLabelEl) {
+        if (interact) {
+          townInteractLabelEl.textContent = interact.label;
+          townInteractBtnEl.hidden = false;
+        } else {
+          townInteractBtnEl.hidden = true;
+        }
+      }
+
+      const obj = townWorld.getObjectiveTarget(townProgress.step);
+      if (townQuestBarEl && townQuestTextEl) {
+        townQuestBarEl.hidden = townFading;
+        townQuestTextEl.textContent = obj.label;
+      }
+      if (townDirArrowEl && townDirSvgEl && townDirDistEl) {
+        const dx = obj.x - player.x;
+        const dz = obj.z - player.z;
+        const dist = Math.hypot(dx, dz);
+        if (!townFading && dist > 3.2) {
+          const targetAngle = Math.atan2(-dx, -dz);
+          const relDeg = ((targetAngle - player.camYaw) * 180) / Math.PI;
+          townDirSvgEl.style.transform = `rotate(${(-relDeg).toFixed(1)}deg)`;
+          townDirDistEl.textContent = `${Math.round(dist)}m`;
+          townDirArrowEl.hidden = false;
+        } else {
+          townDirArrowEl.hidden = true;
+        }
+      }
+
+      syncTownFirstPersonCamera();
+      player.updateCamera(camera, rawDt, null, null, { x: 0, y: 0, z: 0 }, 0, false, false);
+    } else if (gameState === 'paused') {
+      if (townInteractBtnEl) townInteractBtnEl.hidden = true;
+      if (townDirArrowEl) townDirArrowEl.hidden = true;
+    }
+
+    townWorld.update(rawDt, townElapsed, player, townProgress.step, camera.position, particles);
+    particles.update(rawDt);
 
     if (lockReticleEl) lockReticleEl.hidden = true;
     renderCurrentFrame(rawDt, true);

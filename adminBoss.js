@@ -2367,3 +2367,247 @@ export class AdminThangBoss {
     this.flashMats.length = 0;
   }
 }
+
+export function createAdminThangNpcRig({ isHigh = true } = {}) {
+  const disposables = { geos: [], mats: [], texs: [] };
+  const trackGeo = (g) => {
+    disposables.geos.push(g);
+    return g;
+  };
+  const trackMat = (m) => {
+    disposables.mats.push(m);
+    return m;
+  };
+  const trackTex = (t) => {
+    disposables.texs.push(t);
+    return t;
+  };
+  const makeMat = (stdOpts, lowColor = null) =>
+    trackMat(
+      isHigh
+        ? new THREE.MeshStandardMaterial(stdOpts)
+        : new THREE.MeshLambertMaterial({
+            color: stdOpts.map ? 0xffffff : (lowColor ?? stdOpts.color ?? 0xffffff),
+            map: stdOpts.map || null,
+          }),
+    );
+
+  const root = new THREE.Group();
+  const modelRoot = new THREE.Group();
+  modelRoot.scale.setScalar(1.06);
+  root.add(modelRoot);
+
+  const torsoTex = trackTex(createAdminTorsoTexture());
+  const faceTex = trackTex(createAdminFaceTexture());
+  const blindfoldTex = trackTex(createAdminBlindfoldTexture());
+  const legLeftTex = trackTex(createAdminLegTexture('left'));
+  const legRightTex = trackTex(createAdminLegTexture('right'));
+
+  const shirtMat = makeMat({ color: 0xe6e9f0, roughness: 0.65, metalness: 0.05 });
+  const torsoFrontMat = makeMat({ map: torsoTex, roughness: 0.62, metalness: 0.06 });
+  const darkPantsMat = makeMat({ color: 0x16181f, roughness: 0.72, metalness: 0.1 });
+  const scarfMat = makeMat({ color: 0x22242d, roughness: 0.88, metalness: 0.04 });
+  const skinMat = makeMat({ color: 0xebbda0, roughness: 0.68 });
+  const faceMat = makeMat({ map: faceTex, roughness: 0.62 });
+  const blindfoldSideMat = makeMat({ color: 0xeef1f5, roughness: 0.78 });
+  const blindfoldFrontMat = makeMat({ map: blindfoldTex, roughness: 0.72 });
+  const hairMat = makeMat({ color: 0x0f1016, roughness: 0.62, metalness: 0.12 });
+  const hairAltMat = makeMat({ color: 0x1b1d26, roughness: 0.56, metalness: 0.14 });
+  const redHairMat = makeMat({ color: 0xb31424, emissive: 0x3b050b, emissiveIntensity: 0.32, roughness: 0.52 });
+  const goldMat = makeMat({ color: 0xffd056, roughness: 0.24, metalness: 0.86 });
+  const metalMat = makeMat({ color: 0xd0d7e2, roughness: 0.3, metalness: 0.8 });
+
+  const shadowDisc = new THREE.Mesh(
+    trackGeo(new THREE.CircleGeometry(0.75, 20)),
+    trackMat(new THREE.MeshBasicMaterial({ color: 0x05060a, transparent: true, opacity: 0.36, depthWrite: false })),
+  );
+  shadowDisc.rotation.x = -Math.PI * 0.5;
+  shadowDisc.position.y = 0.03;
+  root.add(shadowDisc);
+
+  const leftLegMat = makeMat({ map: legLeftTex, roughness: 0.7 });
+  const leftLeg = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(0.32, 0.72, 0.34)),
+    [darkPantsMat, darkPantsMat, darkPantsMat, darkPantsMat, leftLegMat, darkPantsMat],
+  );
+  leftLeg.position.set(0.19, 0.36, 0);
+  modelRoot.add(leftLeg);
+
+  const rightLegMat = makeMat({ map: legRightTex, roughness: 0.7 });
+  const rightLeg = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(0.32, 0.72, 0.34)),
+    [darkPantsMat, darkPantsMat, darkPantsMat, darkPantsMat, rightLegMat, darkPantsMat],
+  );
+  rightLeg.position.set(-0.19, 0.36, 0);
+  modelRoot.add(rightLeg);
+
+  const torsoPivot = new THREE.Group();
+  torsoPivot.position.set(0, 0.72, 0);
+  const torsoMesh = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(0.74, 0.78, 0.42)),
+    [shirtMat, shirtMat, shirtMat, shirtMat, torsoFrontMat, shirtMat],
+  );
+  torsoMesh.position.y = 0.39;
+  torsoPivot.add(torsoMesh);
+
+  const scarfCollar = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.78, 0.13, 0.46)), scarfMat);
+  scarfCollar.position.set(0, 0.74, 0.01);
+  torsoPivot.add(scarfCollar);
+
+  const scarfTailPivot = new THREE.Group();
+  scarfTailPivot.position.set(0, 0.72, 0.24);
+  const tailL = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.11, 0.44, 0.045)), scarfMat);
+  tailL.position.set(-0.19, -0.22, 0);
+  tailL.rotation.z = 0.06;
+  const tailR = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.12, 0.38, 0.045)), scarfMat);
+  tailR.position.set(0.19, -0.19, 0.01);
+  tailR.rotation.z = -0.08;
+  const backRibbon = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.14, 0.42, 0.045)), blindfoldSideMat);
+  backRibbon.position.set(0.18, -0.16, -0.49);
+  backRibbon.rotation.set(0.26, 0, -0.24);
+  scarfTailPivot.add(tailL, tailR, backRibbon);
+  torsoPivot.add(scarfTailPivot);
+
+  const headGroup = new THREE.Group();
+  headGroup.position.set(0, 1.0, 0);
+  const headMesh = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(0.45, 0.45, 0.43)),
+    [skinMat, skinMat, hairMat, skinMat, faceMat, hairMat],
+  );
+  headGroup.add(headMesh);
+
+  const blindfoldWrap = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(0.495, 0.145, 0.478)),
+    [blindfoldSideMat, blindfoldSideMat, blindfoldSideMat, blindfoldSideMat, blindfoldFrontMat, blindfoldSideMat],
+  );
+  blindfoldWrap.position.set(0, 0.032, 0.008);
+  blindfoldWrap.rotation.z = -0.035;
+  const blindfoldFold = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.506, 0.052, 0.486)), blindfoldSideMat);
+  blindfoldFold.position.set(0, 0.068, 0.01);
+  blindfoldFold.rotation.z = 0.065;
+  const knotTail1 = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.065, 0.24, 0.028)), blindfoldSideMat);
+  knotTail1.position.set(0.24, -0.06, -0.2);
+  knotTail1.rotation.set(0.28, 0.2, 0.34);
+  const knotTail2 = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.055, 0.18, 0.028)), blindfoldSideMat);
+  knotTail2.position.set(0.21, -0.09, -0.23);
+  knotTail2.rotation.set(0.36, -0.1, 0.18);
+  headGroup.add(blindfoldWrap, blindfoldFold, knotTail1, knotTail2);
+
+  const hairCrown = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.305, 16, 12)), hairMat);
+  hairCrown.scale.set(1.06, 0.78, 1.05);
+  hairCrown.position.set(0, 0.165, -0.035);
+  const hairBackPad = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.49, 0.34, 0.22)), hairMat);
+  hairBackPad.position.set(0, 0.05, -0.175);
+  headGroup.add(hairCrown, hairBackPad);
+
+  const lockGeo = trackGeo(new THREE.ConeGeometry(0.095, 0.32, 4));
+  lockGeo.rotateX(Math.PI);
+  const addHairLock = (x, y, z, rx, ry, rz, sx, sy, sz, mat = hairMat) => {
+    const m = new THREE.Mesh(lockGeo, mat);
+    m.position.set(x, y, z);
+    m.rotation.set(rx, ry, rz);
+    m.scale.set(sx, sy, sz);
+    headGroup.add(m);
+  };
+  addHairLock(-0.18, 0.145, 0.215, 0.18, 0.2, 0.24, 0.95, 0.92, 0.45, hairMat);
+  addHairLock(-0.09, 0.155, 0.232, 0.14, 0.08, 0.16, 0.9, 1.02, 0.46, hairAltMat);
+  addHairLock(0.01, 0.145, 0.238, 0.12, -0.04, 0.12, 1.02, 1.06, 0.48, hairMat);
+  addHairLock(0.11, 0.152, 0.23, 0.14, -0.15, -0.14, 0.92, 0.98, 0.45, hairAltMat);
+  addHairLock(0.19, 0.14, 0.212, 0.16, -0.24, -0.22, 0.88, 0.9, 0.44, hairMat);
+  addHairLock(-0.16, 0.12, 0.228, 0.18, 0.18, 0.28, 0.62, 1.08, 0.42, redHairMat);
+  addHairLock(-0.235, 0.075, 0.185, 0.12, 0.42, 0.18, 0.5, 0.95, 0.36, redHairMat);
+  addHairLock(-0.248, 0.01, 0.11, 0.12, 0.25, 0.14, 0.72, 1.18, 0.42, hairMat);
+  addHairLock(-0.262, 0.06, -0.01, 0.04, 0.32, 0.22, 0.78, 1.02, 0.44, hairAltMat);
+  addHairLock(0.248, 0.01, 0.11, 0.12, -0.25, -0.14, 0.72, 1.18, 0.42, hairMat);
+  addHairLock(0.262, 0.06, -0.01, 0.04, -0.32, -0.22, 0.78, 1.02, 0.44, hairAltMat);
+  addHairLock(-0.22, 0.33, 0.03, -0.18, 0.2, 2.55, 0.95, 0.92, 0.55, hairAltMat);
+  addHairLock(-0.11, 0.38, 0.08, 0.16, 0.12, 2.88, 1.05, 0.98, 0.58, hairMat);
+  addHairLock(0.03, 0.39, 0.02, -0.22, -0.15, -2.92, 1.1, 1.05, 0.62, hairAltMat);
+  addHairLock(0.16, 0.36, 0.06, 0.12, -0.2, -2.68, 0.98, 0.96, 0.56, hairMat);
+  addHairLock(0.24, 0.31, -0.04, -0.24, -0.35, -2.38, 0.92, 0.9, 0.52, hairAltMat);
+  addHairLock(-0.17, 0.28, -0.18, -0.82, 0.3, 2.75, 1.0, 1.02, 0.56, hairMat);
+  addHairLock(0.0, 0.30, -0.22, -0.92, 0.0, 3.08, 1.14, 1.08, 0.6, hairAltMat);
+  addHairLock(0.18, 0.28, -0.18, -0.82, -0.3, -2.75, 1.0, 1.02, 0.56, hairMat);
+  addHairLock(-0.16, 0.02, -0.24, 0.42, 0.25, 0.16, 0.92, 1.08, 0.5, hairMat);
+  addHairLock(0.0, -0.01, -0.255, 0.45, 0.0, 0.0, 1.05, 1.12, 0.52, hairAltMat);
+  addHairLock(0.16, 0.02, -0.24, 0.42, -0.25, -0.16, 0.92, 1.08, 0.5, hairMat);
+
+  const earringPivot = new THREE.Group();
+  earringPivot.position.set(0.245, -0.075, 0.03);
+  const earRingLoop = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.026, 0.008, 6, 12)), goldMat);
+  earRingLoop.position.y = -0.022;
+  const earGem = new THREE.Mesh(trackGeo(new THREE.OctahedronGeometry(0.044, 0)), goldMat);
+  earGem.position.y = -0.085;
+  earGem.scale.set(0.85, 1.25, 0.65);
+  earringPivot.add(earRingLoop, earGem);
+  headGroup.add(earringPivot);
+  torsoPivot.add(headGroup);
+
+  // Tư thế đứng thả lỏng tự nhiên, KHÔNG cầm lưỡi hái
+  const leftArmPivot = new THREE.Group();
+  leftArmPivot.position.set(0.51, 0.66, 0);
+  const leftArm = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.28, 0.68, 0.3)), shirtMat);
+  leftArm.position.y = -0.26;
+  const leftHand = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.26, 0.16, 0.26)), skinMat);
+  leftHand.position.y = -0.64;
+  leftArmPivot.add(leftArm, leftHand);
+  torsoPivot.add(leftArmPivot);
+
+  const rightArmPivot = new THREE.Group();
+  rightArmPivot.position.set(-0.5, 0.66, 0);
+  const rightUpperArm = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.28, 0.36, 0.3)), shirtMat);
+  rightUpperArm.position.y = -0.14;
+  const cuff = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.32, 0.13, 0.34)), darkPantsMat);
+  cuff.position.y = -0.14;
+  rightArmPivot.add(rightUpperArm, cuff);
+  for (let i = 0; i < 4; i++) {
+    const stud = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(0.032, 0.09, 4)), metalMat);
+    stud.position.set(-0.18, -0.14, -0.1 + i * 0.067);
+    stud.rotation.z = Math.PI * 0.5;
+    rightArmPivot.add(stud);
+  }
+  const rightForearmPivot = new THREE.Group();
+  rightForearmPivot.position.set(0, -0.34, 0);
+  const rightForearm = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.27, 0.33, 0.29)), shirtMat);
+  rightForearm.position.y = -0.14;
+  const rightHand = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.25, 0.15, 0.25)), skinMat);
+  rightHand.position.y = -0.33;
+  rightForearmPivot.add(rightForearm, rightHand);
+  rightArmPivot.add(rightForearmPivot);
+  torsoPivot.add(rightArmPivot);
+
+  modelRoot.add(torsoPivot);
+
+  return {
+    root,
+    update(dt, elapsed, playerX = null, playerZ = null) {
+      const breath = Math.sin(elapsed * 2.1);
+      torsoPivot.position.y = 0.72 + breath * 0.02;
+      torsoPivot.rotation.set(breath * 0.012, 0, 0);
+      leftArmPivot.rotation.set(0.04 + breath * 0.02, 0, 0.1);
+      rightArmPivot.rotation.set(-0.04 - breath * 0.02, 0, -0.1);
+      rightForearmPivot.rotation.set(-0.14, 0, 0);
+      scarfTailPivot.rotation.x = 0.05 + Math.sin(elapsed * 2.2) * 0.05;
+      earringPivot.rotation.set(Math.sin(elapsed * 2.4) * 0.05, 0, 0.08 + Math.sin(elapsed * 1.9) * 0.08);
+      if (playerX !== null && playerZ !== null) {
+        const dx = playerX - root.position.x;
+        const dz = playerZ - root.position.z;
+        const d = Math.hypot(dx, dz);
+        let desiredHeadY = 0;
+        if (d < 8.5 && d > 0.25) {
+          const toPlayer = Math.atan2(dx, dz);
+          const rel = ((toPlayer - root.rotation.y + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+          desiredHeadY = THREE.MathUtils.clamp(rel, -0.65, 0.65);
+        }
+        headGroup.rotation.y += (desiredHeadY - headGroup.rotation.y) * Math.min(1, dt * 4.5);
+        headGroup.rotation.x = d < 6.0 ? -0.04 : breath * 0.015;
+      }
+    },
+    dispose() {
+      disposables.geos.forEach((g) => g?.dispose?.());
+      disposables.mats.forEach((m) => m?.dispose?.());
+      disposables.texs.forEach((t) => t?.dispose?.());
+    },
+  };
+}
+

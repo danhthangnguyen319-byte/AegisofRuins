@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { SKIN_BY_ID } from './config.js';
+import { createAdminThangNpcRig } from './adminBoss.js';
 
 // ===== Cấu hình Sảnh Chung (Hub World) =====
 export const HUB_CONFIG = {
@@ -16,6 +17,9 @@ export const HUB_CONFIG = {
   portalRadius: 3.45,
   spawnX: 0,
   spawnZ: 34,
+  adminNpcX: 0,
+  adminNpcZ: 39.2,
+  adminNpcRadius: 0.95,
   rackX: -10.8,
   rackZ: 12.0,
   rackRotY: 0,
@@ -42,16 +46,19 @@ export const HUB_INFO_BOARD_CONFIG = {
     gameplayText:
       'Hành động 3D né & đỡ đòn, phối hợp Vũ khí – Trái Ác Quỷ – Thẻ Chúc Phúc, cày xu mở khóa Kỹ năng & Skin.',
     modesLabel: 'Chế độ hiện có:',
-    modesText:
-      'Tàn tích hộ thần (25 Màn) — tích hợp Phó bản Quỷ Nguyệt Quyền (Màn 10) & Đại Sảnh Ngai Vàng – Igris (Màn 15).',
-    // Chừa sẵn khoảng trống tương đương 3–4 dòng ngay dưới mục Chế độ để thêm nội dung sau
+    modesLines: [
+      '• Cổng 1: Thị Trấn Đêm Vĩnh Hằng (cốt truyện bí ẩn & 4 kết thúc)',
+      '• Cổng 2: Tàn tích hộ thần (25 Màn) (gồm Phó bản Quỷ Nguyệt Quyền & Igris)',
+      '• Cổng 3: Boss Admin (Admin Thăng)',
+    ],
+    // Chừa sẵn khoảng trống tương đương 2–3 dòng ngay dưới mục Chế độ để thêm chế độ mới sau
     extraModeLines: [],
-    versionText: 'Phiên bản cập nhật: Update 6.2',
-    developerText: 'Nhà Phát Triển: Thang',
+    versionText: 'Phiên bản cập nhật: Update 7.1',
+    developerText: 'Nhà Phát Triển: Thăng',
   },
   south: {
     title: 'THÔNG BÁO MỚI',
-    headline: 'Update 6.2 — Mở Sảnh Chung & Hệ Thống Thử Skin',
+    headline: 'Update 7.1 — Mở đủ 3 cổng: Thị Trấn Đêm Vĩnh Hằng, Tàn Tích Hộ Thần & Boss Admin',
     // Chừa sẵn khoảng trống bên dưới để cập nhật thêm thông báo sau
     extraLines: [],
   },
@@ -433,7 +440,57 @@ function createAdminVortexTexture(isInner) {
   return tex;
 }
 
-function createGateSignTexture(text, isActive, isAdmin = false) {
+function createTownVortexTexture(isInner) {
+  const size = 512;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d');
+  const cx = size * 0.5;
+  const cy = size * 0.5;
+
+  const rad = ctx.createRadialGradient(cx, cy, 8, cx, cy, size * 0.49);
+  if (isInner) {
+    rad.addColorStop(0, 'rgba(255, 210, 125, 0.92)');
+    rad.addColorStop(0.28, 'rgba(217, 136, 42, 0.72)');
+    rad.addColorStop(0.58, 'rgba(24, 52, 92, 0.86)');
+    rad.addColorStop(0.86, 'rgba(10, 22, 46, 0.94)');
+    rad.addColorStop(1, 'rgba(8, 16, 36, 0)');
+  } else {
+    rad.addColorStop(0, 'rgba(16, 38, 72, 0.92)');
+    rad.addColorStop(0.45, 'rgba(42, 86, 138, 0.78)');
+    rad.addColorStop(0.75, 'rgba(235, 162, 62, 0.52)');
+    rad.addColorStop(1, 'rgba(10, 20, 42, 0)');
+  }
+  ctx.fillStyle = rad;
+  ctx.fillRect(0, 0, size, size);
+
+  const arms = isInner ? 5 : 7;
+  for (let a = 0; a < arms; a++) {
+    const startA = (a / arms) * Math.PI * 2;
+    ctx.beginPath();
+    for (let t = 0; t <= 1; t += 0.04) {
+      const r = 18 + t * (size * 0.45);
+      const ang = startA + t * (isInner ? 2.8 : -2.2);
+      const px = cx + Math.cos(ang) * r;
+      const py = cy + Math.sin(ang) * r;
+      if (t === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.strokeStyle = a % 2 === 0 ? 'rgba(255, 198, 96, 0.72)' : 'rgba(110, 170, 226, 0.62)';
+    ctx.lineWidth = isInner ? 12 : 16;
+    ctx.lineCap = 'round';
+    ctx.stroke();
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createGateSignTexture(text, isActive, variant = 'normal') {
+  const isAdmin = variant === 'admin' || variant === true;
+  const isTown = variant === 'town';
   const w = 1024;
   const h = 192;
   const c = document.createElement('canvas');
@@ -441,7 +498,7 @@ function createGateSignTexture(text, isActive, isAdmin = false) {
   c.height = h;
   const ctx = c.getContext('2d');
 
-  // Nền kính tối mờ bo góc + viền vàng–xanh (hoặc đen–trắng–đỏ glitch cho cổng Boss Admin)
+  // Nền kính tối mờ bo góc + viền riêng cho từng cổng
   const pad = 12;
   const r = 24;
   ctx.beginPath();
@@ -450,6 +507,9 @@ function createGateSignTexture(text, isActive, isAdmin = false) {
   if (isAdmin) {
     bg.addColorStop(0, 'rgba(10, 10, 14, 0.96)');
     bg.addColorStop(1, 'rgba(24, 6, 12, 0.98)');
+  } else if (isTown) {
+    bg.addColorStop(0, 'rgba(11, 22, 42, 0.95)');
+    bg.addColorStop(1, 'rgba(28, 20, 14, 0.96)');
   } else if (isActive) {
     bg.addColorStop(0, 'rgba(10, 26, 48, 0.9)');
     bg.addColorStop(1, 'rgba(8, 18, 36, 0.95)');
@@ -465,6 +525,10 @@ function createGateSignTexture(text, isActive, isAdmin = false) {
     border.addColorStop(0, '#ffffff');
     border.addColorStop(0.5, '#ff2644');
     border.addColorStop(1, '#ffffff');
+  } else if (isTown) {
+    border.addColorStop(0, '#60a5fa');
+    border.addColorStop(0.5, '#f59e0b');
+    border.addColorStop(1, '#60a5fa');
   } else if (isActive) {
     border.addColorStop(0, '#38bdf8');
     border.addColorStop(0.5, '#ffd54f');
@@ -481,18 +545,26 @@ function createGateSignTexture(text, isActive, isAdmin = false) {
   // Đường nhấn mảnh bên trong
   ctx.beginPath();
   ctx.roundRect(pad + 10, pad + 10, w - (pad + 10) * 2, h - (pad + 10) * 2, 16);
-  ctx.strokeStyle = isAdmin ? 'rgba(255,38,68,0.48)' : isActive ? 'rgba(255,213,79,0.28)' : 'rgba(148,163,184,0.2)';
+  ctx.strokeStyle = isAdmin
+    ? 'rgba(255,38,68,0.48)'
+    : isTown
+      ? 'rgba(245,158,11,0.38)'
+      : isActive
+        ? 'rgba(255,213,79,0.28)'
+        : 'rgba(148,163,184,0.2)';
   ctx.lineWidth = 2;
   ctx.stroke();
 
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.font = isActive
-    ? '800 58px "Be Vietnam Pro", system-ui, -apple-system, sans-serif'
-    : '800 62px "Be Vietnam Pro", system-ui, -apple-system, sans-serif';
-  ctx.shadowColor = isActive ? 'rgba(56,189,248,0.65)' : 'rgba(0,0,0,0.4)';
+  ctx.font = isTown
+    ? '800 54px "Be Vietnam Pro", system-ui, -apple-system, sans-serif'
+    : isActive
+      ? '800 58px "Be Vietnam Pro", system-ui, -apple-system, sans-serif'
+      : '800 62px "Be Vietnam Pro", system-ui, -apple-system, sans-serif';
+  ctx.shadowColor = isTown ? 'rgba(245,158,11,0.58)' : isActive ? 'rgba(56,189,248,0.65)' : 'rgba(0,0,0,0.4)';
   ctx.shadowBlur = isActive ? 18 : 6;
-  ctx.fillStyle = isActive ? '#fff8dc' : '#cbd5e1';
+  ctx.fillStyle = isTown ? '#fef3c7' : isActive ? '#fff8dc' : '#cbd5e1';
   ctx.fillText(text, w * 0.5, h * 0.52);
 
   const tex = new THREE.CanvasTexture(c);
@@ -535,6 +607,42 @@ function createSkinLabelTexture(skinName, badgeText, isDefault) {
   ctx.font = '800 40px "Be Vietnam Pro", system-ui, sans-serif';
   ctx.fillStyle = '#ffffff';
   ctx.fillText(skinName, w * 0.5, 102);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+function createAdminNameplateTexture() {
+  const w = 512;
+  const h = 132;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d');
+
+  ctx.beginPath();
+  ctx.roundRect(10, 10, w - 20, h - 20, 18);
+  ctx.fillStyle = 'rgba(12, 13, 20, 0.9)';
+  ctx.fill();
+  const border = ctx.createLinearGradient(16, 0, w - 16, 0);
+  border.addColorStop(0, '#f8fafc');
+  border.addColorStop(0.5, '#ff2a48');
+  border.addColorStop(1, '#f8fafc');
+  ctx.strokeStyle = border;
+  ctx.lineWidth = 4;
+  ctx.stroke();
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = '700 20px "Be Vietnam Pro", system-ui, sans-serif';
+  ctx.fillStyle = '#fca5a5';
+  ctx.fillText('NHÀ PHÁT TRIỂN · GÓP Ý', w * 0.5, 40);
+
+  ctx.font = '800 42px "Be Vietnam Pro", system-ui, sans-serif';
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText('Admin Thăng', w * 0.5, 88);
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -688,10 +796,16 @@ export function createHubWorld({ scene, renderer, camera, PlayerClass }) {
   let adminVortexOuter = null;
   let adminVortexInner = null;
   let adminVortexMotes = null;
+  let townVortexOuter = null;
+  let townVortexInner = null;
+  let townVortexMotes = null;
   let gateSigns = [];
   let billboardCtrl = null;
   let billboardNeonMat = null;
   let dummyEntries = []; // { skinId, name, isDefault, group, playerDummy, hitMesh, ringMesh, ringMat, basePos }
+  let adminNpcRig = null;
+  let adminNpcLabelMesh = null;
+  let adminNpcHitMesh = null;
   let raycaster = new THREE.Raycaster();
   let pointerVec = new THREE.Vector2();
   const _tmpVec = new THREE.Vector3();
@@ -774,6 +888,14 @@ export function createHubWorld({ scene, renderer, camera, PlayerClass }) {
       cx = HUB_CONFIG.rackX + lx * wCos - pushZ * wSin;
       cz = HUB_CONFIG.rackZ + lx * wSin + pushZ * wCos;
     }
+    // Va chạm nhẹ quanh NPC Admin Thăng ở cuối phía Nam
+    const ndx = cx - HUB_CONFIG.adminNpcX;
+    const ndz = cz - HUB_CONFIG.adminNpcZ;
+    const nd = Math.hypot(ndx, ndz);
+    if (nd < HUB_CONFIG.adminNpcRadius && nd > 1e-4) {
+      cx = HUB_CONFIG.adminNpcX + (ndx / nd) * HUB_CONFIG.adminNpcRadius;
+      cz = HUB_CONFIG.adminNpcZ + (ndz / nd) * HUB_CONFIG.adminNpcRadius;
+    }
     return { x: cx, z: cz };
   }
 
@@ -794,6 +916,7 @@ export function createHubWorld({ scene, renderer, camera, PlayerClass }) {
   // ===== Dựng cổng tròn viền ĐÁ PHIẾN KHỐI THẬT =====
   function buildStoneGate(x, isActive, labelText, gateStoneMat, trimStoneMat, gateVariant = 'normal') {
     const isAdminGate = gateVariant === 'admin';
+    const isTownGate = gateVariant === 'town';
     const C = HUB_CONFIG;
     const grp = new THREE.Group();
     grp.position.set(x, 0, C.gateZ);
@@ -834,7 +957,7 @@ export function createHubWorld({ scene, renderer, camera, PlayerClass }) {
         trackGeo(new THREE.OctahedronGeometry(0.32, 0)),
         trackMat(
           new THREE.MeshBasicMaterial({
-            color: isAdminGate ? 0xff2644 : isActive ? 0x7dd3fc : 0x94a3b8,
+            color: isAdminGate ? 0xff2644 : isTownGate ? 0xf59e0b : isActive ? 0x7dd3fc : 0x94a3b8,
             toneMapped: false,
           }),
         ),
@@ -903,10 +1026,22 @@ export function createHubWorld({ scene, renderer, camera, PlayerClass }) {
       gem.position.set(0, archCenterY + C.portalRadius + 0.92, 1.36);
     }
 
-    // Lòng cổng tròn: xoáy năng lượng đa lớp (Cổng GIỮA) hoặc cửa đá phong ấn (2 cổng bên)
+    // Lòng cổng tròn: xoáy năng lượng đa lớp cho cả 3 cổng (Thị Trấn Đêm / 25 Màn / Boss Admin)
     if (isActive) {
-      const outerTex = trackTex(isAdminGate ? createAdminVortexTexture(false) : createVortexTexture(false));
-      const innerTex = trackTex(isAdminGate ? createAdminVortexTexture(true) : createVortexTexture(true));
+      const outerTex = trackTex(
+        isAdminGate
+          ? createAdminVortexTexture(false)
+          : isTownGate
+            ? createTownVortexTexture(false)
+            : createVortexTexture(false),
+      );
+      const innerTex = trackTex(
+        isAdminGate
+          ? createAdminVortexTexture(true)
+          : isTownGate
+            ? createTownVortexTexture(true)
+            : createVortexTexture(true),
+      );
       const outerMesh = new THREE.Mesh(
         trackGeo(new THREE.CircleGeometry(C.portalRadius + 0.22, 40)),
         trackMat(
@@ -954,8 +1089,8 @@ export function createHubWorld({ scene, renderer, camera, PlayerClass }) {
       mGeo.setAttribute('position', new THREE.BufferAttribute(mPos, 3));
       const mMat = trackMat(
         new THREE.PointsMaterial({
-          color: isAdminGate ? 0xff2644 : 0xbff6ff,
-          size: isAdminGate ? 0.3 : 0.24,
+          color: isAdminGate ? 0xff2644 : isTownGate ? 0xfbbf24 : 0xbff6ff,
+          size: isAdminGate ? 0.3 : 0.25,
           transparent: true,
           opacity: 0.9,
           blending: THREE.AdditiveBlending,
@@ -970,6 +1105,10 @@ export function createHubWorld({ scene, renderer, camera, PlayerClass }) {
         adminVortexOuter = outerMesh;
         adminVortexInner = innerMesh;
         adminVortexMotes = motesMesh;
+      } else if (isTownGate) {
+        townVortexOuter = outerMesh;
+        townVortexInner = innerMesh;
+        townVortexMotes = motesMesh;
       } else {
         vortexOuter = outerMesh;
         vortexInner = innerMesh;
@@ -995,9 +1134,9 @@ export function createHubWorld({ scene, renderer, camera, PlayerClass }) {
     }
 
     // Bảng chữ bay lơ lửng trên đỉnh cổng (CanvasTexture tiếng Việt sắc nét)
-    const signTex = trackTex(createGateSignTexture(labelText, isActive, isAdminGate));
-    const signW = isAdminGate ? 8.6 : isActive ? 10.6 : 7.8;
-    const signH = isAdminGate ? 1.68 : isActive ? 2.0 : 1.48;
+    const signTex = trackTex(createGateSignTexture(labelText, isActive, gateVariant));
+    const signW = isTownGate ? 10.6 : isAdminGate ? 8.6 : isActive ? 10.6 : 7.8;
+    const signH = isTownGate ? 1.98 : isAdminGate ? 1.68 : isActive ? 2.0 : 1.48;
     const signMesh = new THREE.Mesh(
       trackGeo(new THREE.PlaneGeometry(signW, signH)),
       trackMat(new THREE.MeshBasicMaterial({ map: signTex, transparent: true, side: THREE.DoubleSide })),
@@ -1313,10 +1452,16 @@ export function createHubWorld({ scene, renderer, camera, PlayerClass }) {
       ctx.fillStyle = '#ffffff';
       ctx.font = '800 26px "Be Vietnam Pro", "Arial", sans-serif';
       ctx.fillText(cfg.modesLabel, padX, y);
-      y += 38;
+      y += 34;
       ctx.fillStyle = '#f1f5f9';
-      ctx.font = '500 24px "Be Vietnam Pro", "Arial", sans-serif';
-      y = drawWrappedText(ctx, cfg.modesText, padX, y, contentW, 34);
+      ctx.font = '500 22px "Be Vietnam Pro", "Arial", sans-serif';
+      if (Array.isArray(cfg.modesLines) && cfg.modesLines.length > 0) {
+        for (let i = 0; i < cfg.modesLines.length; i++) {
+          y = drawWrappedText(ctx, cfg.modesLines[i], padX, y, contentW, 30);
+        }
+      } else if (cfg.modesText) {
+        y = drawWrappedText(ctx, cfg.modesText, padX, y, contentW, 32);
+      }
 
       if (Array.isArray(cfg.extraModeLines) && cfg.extraModeLines.length > 0) {
         y += 8;
@@ -1564,7 +1709,7 @@ export function createHubWorld({ scene, renderer, camera, PlayerClass }) {
       { map: gateTex, color: 0xbac6d6, roughness: 0.78, metalness: 0.1 },
       { map: gateTex, color: 0xc2cddb },
     );
-    buildStoneGate(-C.gateSpacing, false, 'SẮP RA MẮT', gateStoneMat, curbMat);
+    buildStoneGate(-C.gateSpacing, true, 'Thị Trấn Đêm Vĩnh Hằng', gateStoneMat, curbMat, 'town');
     buildStoneGate(0, true, 'Tàn tích hộ thần 25 Màn', gateStoneMat, curbMat);
     buildStoneGate(C.gateSpacing, true, 'Boss Admin', gateStoneMat, curbMat, 'admin');
 
@@ -1579,6 +1724,28 @@ export function createHubWorld({ scene, renderer, camera, PlayerClass }) {
 
     // 10. 3 bảng thông tin đồng bộ hướng Tây / Nam / Đông
     buildInfoBoards();
+
+    // 11. NPC Admin Thăng ở chính giữa cuối phía Nam Sảnh Chung (quay mặt về hướng Bắc)
+    adminNpcRig = createAdminThangNpcRig({ isHigh });
+    adminNpcRig.root.position.set(C.adminNpcX, 0, C.adminNpcZ);
+    adminNpcRig.root.rotation.y = Math.PI;
+    root.add(adminNpcRig.root);
+
+    const npcLabelTex = trackTex(createAdminNameplateTexture());
+    adminNpcLabelMesh = new THREE.Mesh(
+      trackGeo(new THREE.PlaneGeometry(2.35, 0.62)),
+      trackMat(new THREE.MeshBasicMaterial({ map: npcLabelTex, transparent: true, side: THREE.DoubleSide })),
+    );
+    adminNpcLabelMesh.position.set(C.adminNpcX, 2.68, C.adminNpcZ);
+    root.add(adminNpcLabelMesh);
+
+    adminNpcHitMesh = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(1.5, 2.4, 1.4)),
+      trackMat(new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })),
+    );
+    adminNpcHitMesh.position.set(C.adminNpcX, 1.2, C.adminNpcZ);
+    adminNpcHitMesh.userData.hubNpcId = 'admin_npc';
+    root.add(adminNpcHitMesh);
 
     scene.add(root);
     built = true;
@@ -1605,6 +1772,17 @@ export function createHubWorld({ scene, renderer, camera, PlayerClass }) {
         kind: 'gate',
         autoEnter: autoEnterGate,
         label: 'Vào Tàn Tích Hộ Thần',
+      };
+    }
+
+    // 1a. Cổng thứ 1 (bên trái): Thị Trấn Đêm Vĩnh Hằng
+    const distTownGate = Math.hypot(px + C.gateSpacing, pz - (C.gateZ + 2.2));
+    const autoEnterTown = Math.abs(px + C.gateSpacing) < 2.9 && pz <= C.gateZ + 1.85;
+    if (distTownGate < 8.4 || autoEnterTown) {
+      return {
+        kind: 'town_gate',
+        autoEnter: autoEnterTown,
+        label: 'Vào Thị Trấn Đêm Vĩnh Hằng',
       };
     }
 
@@ -1635,7 +1813,17 @@ export function createHubWorld({ scene, renderer, camera, PlayerClass }) {
         };
       }
     }
-    return best;
+    if (best) return best;
+
+    // 3. NPC Admin Thăng (cuối phía Nam quảng trường, quay mặt về hướng Bắc)
+    const distAdminNpc = Math.hypot(px - C.adminNpcX, pz - C.adminNpcZ);
+    if (distAdminNpc < 3.7) {
+      return {
+        kind: 'admin_npc',
+        label: 'Nói chuyện · Admin Thăng',
+      };
+    }
+    return null;
   }
 
   function raycastDummy(ndcX, ndcY) {
@@ -1651,7 +1839,15 @@ export function createHubWorld({ scene, renderer, camera, PlayerClass }) {
     return entry ? { skinId: entry.skinId, skinName: entry.name } : null;
   }
 
-  function update(dt, elapsed) {
+  function raycastAdminNpc(ndcX, ndcY) {
+    if (!built || !adminNpcHitMesh) return false;
+    pointerVec.set(ndcX, ndcY);
+    raycaster.setFromCamera(pointerVec, camera);
+    const hits = raycaster.intersectObject(adminNpcHitMesh, false);
+    return hits.length > 0;
+  }
+
+  function update(dt, elapsed, playerX = null, playerZ = null) {
     if (!built) return;
     if (oceanTex) {
       oceanTex.offset.x = (elapsed * 0.032) % 1;
@@ -1674,6 +1870,12 @@ export function createHubWorld({ scene, renderer, camera, PlayerClass }) {
       adminVortexMotes.rotation.z -= dt * 0.55;
       adminVortexMotes.material.opacity = 0.68 + 0.28 * Math.abs(Math.sin(elapsed * 9.0));
     }
+    if (townVortexOuter) townVortexOuter.rotation.z -= dt * 0.42;
+    if (townVortexInner) townVortexInner.rotation.z += dt * 0.72;
+    if (townVortexMotes) {
+      townVortexMotes.rotation.z += dt * 0.22;
+      townVortexMotes.material.opacity = 0.62 + 0.26 * Math.sin(elapsed * 2.8);
+    }
     for (let i = 0; i < gateSigns.length; i++) {
       const gs = gateSigns[i];
       gs.mesh.position.y = gs.baseY + Math.sin(elapsed * 1.5 + gs.phase) * 0.18;
@@ -1695,6 +1897,13 @@ export function createHubWorld({ scene, renderer, camera, PlayerClass }) {
         d.lblMesh.lookAt(camera.position.x, _tmpVec.y, camera.position.z);
       }
     }
+    if (adminNpcRig) {
+      adminNpcRig.update(dt, elapsed, playerX, playerZ);
+    }
+    if (adminNpcLabelMesh) {
+      adminNpcLabelMesh.getWorldPosition(_tmpVec);
+      adminNpcLabelMesh.lookAt(camera.position.x, _tmpVec.y, camera.position.z);
+    }
   }
 
   function setQuality(qualityId) {
@@ -1705,6 +1914,12 @@ export function createHubWorld({ scene, renderer, camera, PlayerClass }) {
   }
 
   function dispose() {
+    if (adminNpcRig) {
+      adminNpcRig.dispose();
+      adminNpcRig = null;
+    }
+    adminNpcLabelMesh = null;
+    adminNpcHitMesh = null;
     if (billboardCtrl) {
       billboardCtrl.dispose();
       billboardCtrl = null;
@@ -1753,6 +1968,9 @@ export function createHubWorld({ scene, renderer, camera, PlayerClass }) {
     adminVortexOuter = null;
     adminVortexInner = null;
     adminVortexMotes = null;
+    townVortexOuter = null;
+    townVortexInner = null;
+    townVortexMotes = null;
     gateSigns = [];
     billboardNeonMat = null;
     built = false;
@@ -1768,6 +1986,7 @@ export function createHubWorld({ scene, renderer, camera, PlayerClass }) {
     getGroundHeight,
     getNearestInteractable,
     raycastDummy,
+    raycastAdminNpc,
     setPreviewSkinHighlight,
     dispose,
   };
