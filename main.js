@@ -640,6 +640,10 @@ rimLight.position.set(-18, 16, -16);
 rimLight.castShadow = false;
 scene.add(rimLight);
 
+const igrisAmbientLight = new THREE.AmbientLight(0x4d73b8, 0);
+igrisAmbientLight.visible = false;
+scene.add(igrisAmbientLight);
+
 function createRadialGlowTexture(size, stops) {
   const c = document.createElement('canvas');
   c.width = size;
@@ -2800,28 +2804,35 @@ function applyGraphicsQuality(qualityId) {
       keyLight.shadow.map = null;
     }
   }
-  scene.environment = preset.useStandardMaterial ? getHighEnvMap() : null;
-  hemiLight.intensity = preset.useStandardMaterial ? 0.62 : 1.15;
-  keyLight.intensity = preset.useStandardMaterial ? 1.62 : 1.65;
-  rimLight.intensity = preset.useStandardMaterial ? 0.68 : 0.6;
+  const isIgrisCastle = inDungeon && dungeonMode === 'igris';
+  scene.environment = !isIgrisCastle && preset.useStandardMaterial ? getHighEnvMap() : null;
+  if (isIgrisCastle) {
+    applyIgrisLighting(igrisZone === 'hall' ? 'hall' : 'corridor');
+  } else {
+    igrisAmbientLight.visible = false;
+    igrisAmbientLight.intensity = 0;
+    hemiLight.intensity = preset.useStandardMaterial ? 0.62 : 1.15;
+    keyLight.intensity = preset.useStandardMaterial ? 1.62 : 1.65;
+    rimLight.intensity = preset.useStandardMaterial ? 0.68 : 0.6;
 
-  if (!inDungeon && activeSkyMode === 'stage10') {
-    fog.color.copy(SAND_SKY_P1.fog);
-    fog.density = preset.useStandardMaterial ? 0.0115 : 0.0075;
-    scene.fog = fog;
-  } else if (!inDungeon && activeSkyMode === 'stage25') {
-    if (preset.fogEnabled) {
-      fog.color.setHex(0x2d1f54);
-      fog.density = 0.0042;
+    if (!inDungeon && activeSkyMode === 'stage10') {
+      fog.color.copy(SAND_SKY_P1.fog);
+      fog.density = preset.useStandardMaterial ? 0.0115 : 0.0075;
+      scene.fog = fog;
+    } else if (!inDungeon && activeSkyMode === 'stage25') {
+      if (preset.fogEnabled) {
+        fog.color.setHex(0x2d1f54);
+        fog.density = 0.0042;
+        scene.fog = fog;
+      } else {
+        scene.fog = null;
+      }
+    } else if (preset.fogEnabled) {
+      fog.density = preset.fogDensity;
       scene.fog = fog;
     } else {
       scene.fog = null;
     }
-  } else if (preset.fogEnabled) {
-    fog.density = preset.fogDensity;
-    scene.fog = fog;
-  } else {
-    scene.fog = null;
   }
 
   if (sunFlareGroup) sunFlareGroup.visible = !inDungeon && activeSkyMode !== 'stage25' && Boolean(preset.showSunFlare);
@@ -2875,7 +2886,9 @@ function applyGraphicsQuality(qualityId) {
   btnGraphics.textContent = label;
   if (btnPauseGraphics) btnPauseGraphics.textContent = label;
   document.body.dataset.graphics = currentQuality;
-  renderer.toneMappingExposure = inDungeon ? 1.04 : (THEME_EXPOSURES[currentArenaThemeId] ?? 0.96);
+  renderer.toneMappingExposure = isIgrisCastle
+    ? 1.0
+    : (inDungeon ? 1.04 : (THEME_EXPOSURES[currentArenaThemeId] ?? 0.96));
 
   if (preset.bloomEnabled) {
     ensureHighComposer();
@@ -4930,6 +4943,8 @@ let dungeonMode = 'demon_moon'; // 'demon_moon' | 'igris'
 let igrisZone = 'none'; // 'corridor' | 'hall'
 let igrisMotes = null;
 let igrisMoteVel = null;
+let igrisAuraLight = null;
+let igrisTexCache = null;
 let ariseAttemptsDone = 0;
 let ariseBusy = false;
 let ariseFeedbackTimer = 0;
@@ -4981,6 +4996,8 @@ function disposeDungeonFloor() {
   dungeonPortalObj = null;
   igrisMotes = null;
   igrisMoteVel = null;
+  igrisAuraLight = null;
+  igrisTexCache = null;
   if (ariseHudWrap) ariseHudWrap.hidden = true;
   if (ariseFeedbackText) ariseFeedbackText.hidden = true;
 
@@ -5019,6 +5036,14 @@ function setIslandWorldVisible(visible) {
 }
 
 function restoreIslandLightingAndSky() {
+  const preset = GRAPHICS[currentQuality];
+  igrisAmbientLight.visible = false;
+  igrisAmbientLight.intensity = 0;
+  scene.environment = preset.useStandardMaterial ? getHighEnvMap() : null;
+  hemiLight.intensity = preset.useStandardMaterial ? 0.62 : 1.15;
+  keyLight.intensity = preset.useStandardMaterial ? 1.62 : 1.65;
+  rimLight.intensity = preset.useStandardMaterial ? 0.68 : 0.6;
+  renderer.toneMappingExposure = THEME_EXPOSURES[currentArenaThemeId] ?? 0.96;
   setIslandWorldVisible(true);
   applyStageSkyEnvironment(stageIndex);
   player.setBoundsHandlers(null, null);
@@ -5447,53 +5472,584 @@ function applyIgrisLighting(zone) {
   setIslandWorldVisible(false);
   if (skyMesh) skyMesh.visible = false;
   const preset = GRAPHICS[currentQuality];
-  const P = IGRIS.palette;
-  scene.background.setHex(P.bgDeep);
-  fog.color.setHex(P.fogBlue);
-  fog.density = zone === 'corridor'
-    ? (preset.useStandardMaterial ? 0.022 : 0.012)
-    : (preset.useStandardMaterial ? 0.0135 : 0.0085);
+  const isHigh = Boolean(preset.useStandardMaterial);
+  // Nền & sương mù xanh đêm (#0e1d38), giảm nhẹ mật độ để nhìn rõ vách tường & chiều sâu tới ngai vàng
+  scene.background.setHex(0x0a162d);
+  fog.color.setHex(0x0e1d38);
+  fog.density = zone === 'corridor' ? 0.0085 : 0.0068;
   scene.fog = fog;
+  // Tắt RoomEnvironment ban ngày để đá không bị bệt phản xạ nắng
+  scene.environment = null;
 
-  // Ánh sáng xanh đậm u tối vừa đủ đọc rõ giáp đỏ rực của Igris và vệt cảnh báo dưới sàn
-  hemiLight.color.setHex(0x4b6fb8);
-  hemiLight.groundColor.setHex(0x0b1226);
-  hemiLight.intensity = preset.useStandardMaterial ? 0.72 : 1.05;
+  // Cân bằng ánh sáng xanh dương lạnh: giữ nét u tối gothic nhưng đủ sáng thấy rõ xung quanh & vân đá
+  igrisAmbientLight.visible = true;
+  igrisAmbientLight.color.setHex(0x5d84c9);
+  igrisAmbientLight.intensity = isHigh ? 0.78 : 0.85;
 
-  keyLight.color.setHex(0x88a8ff);
-  keyLight.intensity = preset.useStandardMaterial ? 1.15 : 1.28;
-  keyLight.position.set(0, 24, 18);
+  hemiLight.color.setHex(0x6e98e6);
+  hemiLight.groundColor.setHex(0x32425c);
+  hemiLight.intensity = isHigh ? 0.82 : 0.9;
 
-  rimLight.color.setHex(0x4d7cff);
-  rimLight.intensity = 0.58;
-  renderer.toneMappingExposure = 1.02;
+  // Đèn chính xanh lạnh xéo từ trên cao lộ rõ khối cột, gờ gothic, vân tường & viền nhân vật
+  keyLight.color.setHex(0xa0c2ff);
+  keyLight.intensity = 0.95;
+  keyLight.position.set(12, 26, 18);
+
+  rimLight.color.setHex(0x6e96dc);
+  rimLight.intensity = 0.56;
+  renderer.toneMappingExposure = 1.12;
+}
+
+function getMaxTexAnisotropy() {
+  try {
+    return Math.min(8, renderer.capabilities.getMaxAnisotropy() || 1);
+  } catch {
+    return 1;
+  }
+}
+
+function trackCloneDungeonTex(baseTex, repeatX, repeatY) {
+  if (repeatX === baseTex.repeat.x && repeatY === baseTex.repeat.y) return baseTex;
+  const t = baseTex.clone();
+  t.needsUpdate = true;
+  t.repeat.set(repeatX, repeatY);
+  dungeonDisposables.textures.push(t);
+  return t;
+}
+
+function createGothicFloorTexture() {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 512;
+  const ctx = c.getContext('2d');
+  // Khe vữa tối rõ nét
+  ctx.fillStyle = '#0f182a';
+  ctx.fillRect(0, 0, 512, 512);
+
+  const tiles = 4;
+  const tileSize = 512 / tiles;
+  const shades = ['#263654', '#2c3d5e', '#304468', '#364b72', '#22304a', '#293a59'];
+  let seed = 1337;
+  const rand = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+
+  for (let row = 0; row < tiles; row++) {
+    const offsetX = row % 2 === 1 ? tileSize * 0.5 : 0;
+    for (let col = -1; col <= tiles; col++) {
+      const x = col * tileSize + offsetX + 3;
+      const y = row * tileSize + 3;
+      const w = tileSize - 6;
+      const h = tileSize - 6;
+      ctx.fillStyle = shades[Math.floor(rand() * shades.length)];
+      ctx.fillRect(x, y, w, h);
+
+      // Mép đá vát nhẹ để lộ rõ từng phiến gạch cổ
+      ctx.strokeStyle = 'rgba(110, 140, 192, 0.36)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(x + 1, y + 1, w - 2, h - 2);
+      ctx.strokeStyle = 'rgba(5, 9, 18, 0.65)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(x, y + h);
+      ctx.lineTo(x + w, y + h);
+      ctx.lineTo(x + w, y);
+      ctx.stroke();
+
+      // Vết nứt tối ngẫu nhiên trên vài phiến đá
+      if (rand() > 0.52) {
+        ctx.strokeStyle = 'rgba(5, 9, 18, 0.78)';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        let cx = x + 18 + rand() * (w - 36);
+        let cy = y + 12 + rand() * (h - 24);
+        ctx.moveTo(cx, cy);
+        for (let s = 0; s < 3; s++) {
+          cx += (rand() - 0.5) * 38;
+          cy += (rand() - 0.5) * 38;
+          ctx.lineTo(Math.max(x + 2, Math.min(x + w - 2, cx)), Math.max(y + 2, Math.min(y + h - 2, cy)));
+        }
+        ctx.stroke();
+      }
+    }
+  }
+
+  // Vân hạt đá mịn tự nhiên
+  for (let i = 0; i < 900; i++) {
+    const px = rand() * 512;
+    const py = rand() * 512;
+    const sz = 1 + rand() * 2.5;
+    ctx.fillStyle = rand() > 0.5 ? 'rgba(120, 150, 200, 0.12)' : 'rgba(5, 9, 18, 0.22)';
+    ctx.fillRect(px, py, sz, sz);
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = getMaxTexAnisotropy();
+  return tex;
+}
+
+function createGothicFloorRoughnessTexture() {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 512;
+  const ctx = c.getContext('2d');
+  // Khe vữa nhám hoàn toàn (gần trắng = roughness cao)
+  ctx.fillStyle = 'rgb(242,242,242)';
+  ctx.fillRect(0, 0, 512, 512);
+
+  const tiles = 4;
+  const tileSize = 512 / tiles;
+  let seed = 4242;
+  const rand = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+  for (let row = 0; row < tiles; row++) {
+    const offsetX = row % 2 === 1 ? tileSize * 0.5 : 0;
+    for (let col = -1; col <= tiles; col++) {
+      const x = col * tileSize + offsetX + 4;
+      const y = row * tileSize + 4;
+      const w = tileSize - 8;
+      const h = tileSize - 8;
+      // Mặt phiến đá mịn vừa (roughness ~0.40–0.58) bắt bóng mờ lửa xanh & ánh đỏ Igris
+      const v = 104 + Math.floor(rand() * 44);
+      ctx.fillStyle = `rgb(${v},${v},${v})`;
+      ctx.fillRect(x, y, w, h);
+    }
+  }
+  // Loang ẩm nhẹ & xước mờ trên mặt sàn
+  for (let i = 0; i < 65; i++) {
+    const gx = rand() * 512;
+    const gy = rand() * 512;
+    const r = 18 + rand() * 46;
+    const v = rand() > 0.45 ? 165 : 88;
+    ctx.fillStyle = `rgba(${v},${v},${v},0.16)`;
+    ctx.beginPath();
+    ctx.arc(gx, gy, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  // Linear data map (KHÔNG đặt SRGBColorSpace cho roughnessMap)
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = getMaxTexAnisotropy();
+  return tex;
+}
+
+function createGothicStoneWallTexture() {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 512;
+  const ctx = c.getContext('2d');
+  // Khe vữa tối rõ đường gạch
+  ctx.fillStyle = '#121d33';
+  ctx.fillRect(0, 0, 512, 512);
+
+  const rows = 8;
+  const cols = 4;
+  const rh = 512 / rows;
+  const cw = 512 / cols;
+  const shades = ['#2f4161', '#2b3b58', '#35496c', '#3b5076', '#405780'];
+  let seed = 9001;
+  const rand = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+  for (let r = 0; r < rows; r++) {
+    const ox = r % 2 === 1 ? cw * 0.5 : 0;
+    for (let col = -1; col <= cols; col++) {
+      const x = col * cw + ox + 2;
+      const y = r * rh + 2;
+      ctx.fillStyle = shades[Math.floor(rand() * shades.length)];
+      ctx.fillRect(x, y, cw - 4, rh - 4);
+      // Cạnh trên đá bắt ánh lạnh rõ nét để nổi khối gạch cổ
+      ctx.fillStyle = 'rgba(118, 148, 198, 0.3)';
+      ctx.fillRect(x, y, cw - 4, 3);
+      ctx.fillStyle = 'rgba(6, 10, 20, 0.45)';
+      ctx.fillRect(x, y + rh - 7, cw - 4, 3);
+    }
+  }
+  // Vệt rêu/ẩm chảy dọc tường đá cổ
+  for (let i = 0; i < 24; i++) {
+    const sx = rand() * 512;
+    const sw = 6 + rand() * 20;
+    const grad = ctx.createLinearGradient(0, 0, 0, 512);
+    grad.addColorStop(0, 'rgba(5, 9, 18, 0.32)');
+    grad.addColorStop(0.5, 'rgba(8, 14, 26, 0.06)');
+    grad.addColorStop(1, 'rgba(4, 7, 15, 0.36)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(sx, 0, sw, 512);
+  }
+  for (let i = 0; i < 800; i++) {
+    ctx.fillStyle = rand() > 0.5 ? 'rgba(120, 150, 200, 0.12)' : 'rgba(5, 9, 18, 0.22)';
+    ctx.fillRect(rand() * 512, rand() * 512, 2, 2);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = getMaxTexAnisotropy();
+  return tex;
+}
+
+function createTatteredCarpetTexture() {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 512;
+  const ctx = c.getContext('2d');
+  // Đỏ nhung rượu sẫm (#6e1423)
+  ctx.fillStyle = '#6e1423';
+  ctx.fillRect(0, 0, 256, 512);
+
+  // Sớ vải nhung mịn dệt dọc/ngang
+  for (let y = 0; y < 512; y += 4) {
+    ctx.fillStyle = y % 8 === 0 ? 'rgba(18, 3, 7, 0.16)' : 'rgba(110, 24, 38, 0.06)';
+    ctx.fillRect(0, y, 256, 2);
+  }
+  for (let x = 0; x < 256; x += 6) {
+    ctx.fillStyle = 'rgba(24, 4, 9, 0.08)';
+    ctx.fillRect(x, 0, 2, 512);
+  }
+  // Đổ tối nhẹ hai rìa thảm
+  const edgeGrad = ctx.createLinearGradient(0, 0, 256, 0);
+  edgeGrad.addColorStop(0, 'rgba(10, 2, 6, 0.65)');
+  edgeGrad.addColorStop(0.14, 'rgba(10, 2, 6, 0.0)');
+  edgeGrad.addColorStop(0.86, 'rgba(10, 2, 6, 0.0)');
+  edgeGrad.addColorStop(1, 'rgba(10, 2, 6, 0.65)');
+  ctx.fillStyle = edgeGrad;
+  ctx.fillRect(0, 0, 256, 512);
+
+  // Viền chỉ vàng đồng sẫm (#8f6b2a)
+  ctx.strokeStyle = '#8f6b2a';
+  ctx.lineWidth = 8;
+  ctx.strokeRect(18, 0, 220, 512);
+  ctx.strokeStyle = 'rgba(143, 107, 42, 0.45)';
+  ctx.lineWidth = 2.5;
+  ctx.strokeRect(32, 0, 192, 512);
+
+  // Họa tiết quả trám cổ nhỏ dọc viền & giữa thảm
+  ctx.strokeStyle = 'rgba(143, 107, 42, 0.28)';
+  ctx.lineWidth = 2;
+  for (let cy = 64; cy < 512; cy += 128) {
+    ctx.beginPath();
+    ctx.moveTo(128, cy - 26);
+    ctx.lineTo(152, cy);
+    ctx.lineTo(128, cy + 26);
+    ctx.lineTo(104, cy);
+    ctx.closePath();
+    ctx.stroke();
+  }
+
+  // Bụi bẩn & vết mòn thời gian mờ
+  for (let i = 0; i < 42; i++) {
+    ctx.fillStyle = `rgba(10, 8, 16, ${0.14 + (i % 4) * 0.07})`;
+    ctx.beginPath();
+    ctx.ellipse((i * 73) % 256, (i * 97) % 512, 14 + (i % 3) * 14, 9 + (i % 4) * 9, 0.28, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(1, 5);
+  tex.anisotropy = getMaxTexAnisotropy();
+  return tex;
+}
+
+function createGothicBannerTexture() {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 512;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, 256, 512);
+
+  // Hình dáng cờ đuôi én chữ V rách nhẹ cổ đại
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(18, 0);
+  ctx.lineTo(238, 0);
+  ctx.lineTo(234, 438);
+  ctx.lineTo(212, 466);
+  ctx.lineTo(192, 452);
+  ctx.lineTo(164, 488);
+  ctx.lineTo(128, 392);
+  ctx.lineTo(94, 492);
+  ctx.lineTo(66, 454);
+  ctx.lineTo(44, 472);
+  ctx.lineTo(22, 424);
+  ctx.closePath();
+  ctx.clip();
+
+  // Nền vải đỏ rượu (#6e1423) gradient cũ rõ nét
+  const bg = ctx.createLinearGradient(0, 0, 0, 512);
+  bg.addColorStop(0, '#6e1423');
+  bg.addColorStop(0.5, '#59101d');
+  bg.addColorStop(1, '#340811');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, 256, 512);
+
+  // Sớ vải mờ
+  for (let y = 0; y < 512; y += 5) {
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.14)';
+    ctx.fillRect(0, y, 256, 1.5);
+  }
+  for (let x = 0; x < 256; x += 6) {
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.08)';
+    ctx.fillRect(x, 0, 1.5, 512);
+  }
+
+  // Viền vàng đồng mờ hai bên cạnh cờ
+  ctx.strokeStyle = 'rgba(143, 107, 42, 0.72)';
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.moveTo(32, 0);
+  ctx.lineTo(30, 442);
+  ctx.moveTo(224, 0);
+  ctx.lineTo(226, 442);
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(143, 107, 42, 0.75)';
+  ctx.fillRect(18, 0, 220, 14);
+
+  // Họa tiết trăng khuyết & thanh kiếm cổ chính giữa cờ
+  ctx.strokeStyle = 'rgba(178, 138, 68, 0.78)';
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.arc(128, 198, 52, 0.45, Math.PI * 2 - 0.45);
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(59, 8, 17, 0.92)';
+  ctx.beginPath();
+  ctx.arc(128, 184, 42, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Thanh kiếm thẳng đứng xuyên qua vầng trăng
+  ctx.fillStyle = 'rgba(198, 162, 92, 0.85)';
+  ctx.beginPath();
+  ctx.moveTo(128, 86);
+  ctx.lineTo(136, 114);
+  ctx.lineTo(134, 296);
+  ctx.lineTo(128, 326);
+  ctx.lineTo(122, 296);
+  ctx.lineTo(120, 114);
+  ctx.closePath();
+  ctx.fill();
+  // Chắn kiếm & chuôi kiếm
+  ctx.fillRect(100, 134, 56, 8);
+  ctx.fillRect(123, 106, 10, 28);
+  ctx.beginPath();
+  ctx.arc(128, 102, 7, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Kim cương nhỏ dưới lưỡi kiếm
+  ctx.strokeStyle = 'rgba(143, 107, 42, 0.62)';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.moveTo(128, 344);
+  ctx.lineTo(142, 362);
+  ctx.lineTo(128, 380);
+  ctx.lineTo(114, 362);
+  ctx.closePath();
+  ctx.stroke();
+
+  // Bụi tối loang ở mép dưới
+  for (let i = 0; i < 18; i++) {
+    ctx.fillStyle = 'rgba(8, 4, 10, 0.24)';
+    ctx.beginPath();
+    ctx.ellipse((i * 53) % 256, 260 + (i * 41) % 240, 22, 16, 0.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = getMaxTexAnisotropy();
+  return tex;
+}
+
+function createBlueFlameSpriteTexture(isCore = false) {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 192;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, 128, 192);
+
+  if (isCore) {
+    const g = ctx.createRadialGradient(64, 124, 2, 64, 108, 48);
+    g.addColorStop(0.0, 'rgba(235, 250, 255, 0.98)');
+    g.addColorStop(0.28, 'rgba(179, 229, 252, 0.9)');
+    g.addColorStop(0.62, 'rgba(30, 136, 229, 0.35)');
+    g.addColorStop(1.0, 'rgba(30, 136, 229, 0.0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.moveTo(64, 36);
+    ctx.bezierCurveTo(96, 98, 98, 152, 64, 162);
+    ctx.bezierCurveTo(30, 152, 32, 98, 64, 36);
+    ctx.fill();
+  } else {
+    const g = ctx.createRadialGradient(64, 118, 6, 64, 100, 74);
+    g.addColorStop(0.0, 'rgba(179, 229, 252, 0.85)');
+    g.addColorStop(0.32, 'rgba(30, 136, 229, 0.72)');
+    g.addColorStop(0.68, 'rgba(18, 78, 168, 0.28)');
+    g.addColorStop(1.0, 'rgba(12, 42, 110, 0.0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.moveTo(64, 12);
+    ctx.bezierCurveTo(106, 68, 114, 138, 64, 178);
+    ctx.bezierCurveTo(14, 138, 22, 68, 64, 12);
+    ctx.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createBlueTorchHaloTexture() {
+  return createRadialGlowTexture(128, [
+    [0.0, 'rgba(130, 204, 255, 0.42)'],
+    [0.32, 'rgba(30, 136, 229, 0.2)'],
+    [0.72, 'rgba(16, 62, 148, 0.06)'],
+    [1.0, 'rgba(8, 28, 74, 0.0)'],
+  ]);
+}
+
+function createSoftDustTexture() {
+  return createRadialGlowTexture(64, [
+    [0.0, 'rgba(210, 232, 255, 0.92)'],
+    [0.35, 'rgba(130, 178, 255, 0.45)'],
+    [0.75, 'rgba(54, 108, 220, 0.1)'],
+    [1.0, 'rgba(30, 72, 168, 0.0)'],
+  ]);
+}
+
+function getIgrisCastleTextures() {
+  if (igrisTexCache) return igrisTexCache;
+  const floorTex = createGothicFloorTexture();
+  const floorRoughTex = createGothicFloorRoughnessTexture();
+  const wallTex = createGothicStoneWallTexture();
+  const carpetTex = createTatteredCarpetTexture();
+  const bannerTex = createGothicBannerTexture();
+  const flameOuterTex = createBlueFlameSpriteTexture(false);
+  const flameCoreTex = createBlueFlameSpriteTexture(true);
+  const flameHaloTex = createBlueTorchHaloTexture();
+  const dustTex = createSoftDustTexture();
+  dungeonDisposables.textures.push(
+    floorTex,
+    floorRoughTex,
+    wallTex,
+    carpetTex,
+    bannerTex,
+    flameOuterTex,
+    flameCoreTex,
+    flameHaloTex,
+    dustTex,
+  );
+  igrisTexCache = {
+    floorTex,
+    floorRoughTex,
+    wallTex,
+    carpetTex,
+    bannerTex,
+    flameOuterTex,
+    flameCoreTex,
+    flameHaloTex,
+    dustTex,
+  };
+  return igrisTexCache;
+}
+
+function addBlueSpriteFlame(parent, x, y, z, scaleW, scaleH, phase, haloScale = 2.0, haloOpacity = 0.28) {
+  const T = getIgrisCastleTextures();
+  const haloMat = new THREE.SpriteMaterial({
+    map: T.flameHaloTex,
+    transparent: true,
+    opacity: haloOpacity,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  const outerMat = new THREE.SpriteMaterial({
+    map: T.flameOuterTex,
+    transparent: true,
+    opacity: 0.92,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  const coreMat = new THREE.SpriteMaterial({
+    map: T.flameCoreTex,
+    transparent: true,
+    opacity: 0.95,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  dungeonDisposables.materials.push(haloMat, outerMat, coreMat);
+
+  const halo = new THREE.Sprite(haloMat);
+  halo.position.set(x, y + scaleH * 0.22, z);
+  halo.scale.set(haloScale, haloScale * 0.92, 1);
+
+  const outer = new THREE.Sprite(outerMat);
+  outer.position.set(x, y + scaleH * 0.34, z);
+  outer.scale.set(scaleW, scaleH, 1);
+
+  const core = new THREE.Sprite(coreMat);
+  core.position.set(x, y + scaleH * 0.22, z);
+  core.scale.set(scaleW * 0.56, scaleH * 0.62, 1);
+
+  parent.add(halo, outer, core);
+  dungeonTorchFlames.push({
+    mesh: outer,
+    isSprite: true,
+    baseScaleX: scaleW,
+    baseScaleY: scaleH,
+    baseX: x,
+    baseY: y + scaleH * 0.34,
+    baseOpacity: 0.92,
+    phase,
+  });
+  dungeonTorchFlames.push({
+    mesh: core,
+    isSprite: true,
+    baseScaleX: scaleW * 0.56,
+    baseScaleY: scaleH * 0.62,
+    baseX: x,
+    baseY: y + scaleH * 0.22,
+    baseOpacity: 0.95,
+    phase: phase + 1.37,
+  });
+  dungeonTorchFlames.push({
+    mesh: halo,
+    isSprite: true,
+    isHalo: true,
+    baseScaleX: haloScale,
+    baseScaleY: haloScale * 0.92,
+    baseX: x,
+    baseY: y + scaleH * 0.22,
+    baseOpacity: haloOpacity,
+    phase: phase + 0.6,
+  });
 }
 
 function addIgrisBlueTorch(x, y, z, sideSign) {
-  const holderMat = regDungeonMat({ color: 0x161c2e, roughness: 0.55, metalness: 0.65 }, { color: 0x202940 });
-  const flameMat = new THREE.MeshBasicMaterial({ color: IGRIS.palette.torchBlue, toneMapped: false });
-  const coreMat = new THREE.MeshBasicMaterial({ color: IGRIS.palette.torchGlow, toneMapped: false });
-  dungeonDisposables.materials.push(flameMat, coreMat);
-
-  const bracket = addDungeonMesh(dungeonGroup, new THREE.BoxGeometry(0.28, 0.2, 0.28), holderMat, false);
+  const holderMat = regDungeonMat({ color: 0x111622, roughness: 0.52, metalness: 0.72 }, { color: 0x181f30 });
+  const bracket = addDungeonMesh(dungeonGroup, new THREE.BoxGeometry(0.28, 0.22, 0.28), holderMat, false);
   bracket.position.set(x, y, z);
-  const bowl = addDungeonMesh(dungeonGroup, new THREE.CylinderGeometry(0.22, 0.11, 0.34, 8), holderMat, false);
-  bowl.position.set(x - sideSign * 0.18, y + 0.14, z);
+  const bowl = addDungeonMesh(dungeonGroup, new THREE.CylinderGeometry(0.24, 0.11, 0.34, 8), holderMat, false);
+  bowl.position.set(x - sideSign * 0.2, y + 0.14, z);
+  const rim = addDungeonMesh(dungeonGroup, new THREE.TorusGeometry(0.23, 0.035, 6, 12), holderMat, false);
+  rim.rotation.x = Math.PI / 2;
+  rim.position.set(x - sideSign * 0.2, y + 0.31, z);
 
-  const outerFlame = new THREE.Mesh(trackDungeonGeo(new THREE.ConeGeometry(0.19, 0.62, 7)), flameMat);
-  outerFlame.position.set(x - sideSign * 0.18, y + 0.54, z);
-  const innerFlame = new THREE.Mesh(trackDungeonGeo(new THREE.ConeGeometry(0.09, 0.34, 6)), coreMat);
-  innerFlame.position.set(x - sideSign * 0.18, y + 0.44, z);
-  dungeonGroup.add(outerFlame, innerFlame);
-  dungeonTorchFlames.push({ mesh: outerFlame, baseScaleY: 1, phase: (x + z) * 0.65 });
-  dungeonTorchFlames.push({ mesh: innerFlame, baseScaleY: 1, phase: (x + z) * 0.65 + 1.1 });
+  addBlueSpriteFlame(dungeonGroup, x - sideSign * 0.2, y + 0.24, z, 0.56, 0.92, (x + z) * 0.65, 2.25, 0.24);
 }
 
 function addIgrisChandelier(zPos, heightY) {
-  const ironMat = regDungeonMat({ color: 0x121828, roughness: 0.48, metalness: 0.78 }, { color: 0x1b2338 });
-  const flameMat = new THREE.MeshBasicMaterial({ color: IGRIS.palette.torchBlue, toneMapped: false });
-  const coreMat = new THREE.MeshBasicMaterial({ color: IGRIS.palette.torchGlow, toneMapped: false });
-  dungeonDisposables.materials.push(flameMat, coreMat);
+  const ironMat = regDungeonMat({ color: 0x0e1320, roughness: 0.48, metalness: 0.8 }, { color: 0x171e30 });
 
   const grp = new THREE.Group();
   grp.position.set(0, heightY, zPos);
@@ -5508,7 +6064,6 @@ function addIgrisChandelier(zPos, heightY) {
   upperRing.position.y = 1.65;
 
   const spokeGeo = new THREE.CylinderGeometry(0.045, 0.045, 2.9, 6);
-  const candleGeo = new THREE.ConeGeometry(0.11, 0.34, 6);
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * Math.PI * 2;
     const spoke = addDungeonMesh(grp, spokeGeo, ironMat, false);
@@ -5516,57 +6071,20 @@ function addIgrisChandelier(zPos, heightY) {
     spoke.rotation.z = Math.PI / 2;
     spoke.rotation.y = -a;
 
-    const fx = Math.cos(a) * 2.85;
-    const fz = Math.sin(a) * 2.85;
-    const fl = new THREE.Mesh(trackDungeonGeo(candleGeo), i % 2 === 0 ? flameMat : coreMat);
-    fl.position.set(fx, 0.3, fz);
-    grp.add(fl);
-    dungeonTorchFlames.push({ mesh: fl, baseScaleY: 1, phase: zPos + i * 0.8 });
+    addBlueSpriteFlame(grp, Math.cos(a) * 2.85, 0.08, Math.sin(a) * 2.85, 0.44, 0.72, zPos + i * 0.85, 1.55, 0.2);
   }
   for (let i = 0; i < 6; i++) {
     const a = (i / 6) * Math.PI * 2;
-    const fl = new THREE.Mesh(trackDungeonGeo(candleGeo), flameMat);
-    fl.position.set(Math.cos(a) * 1.55, 1.92, Math.sin(a) * 1.55);
-    grp.add(fl);
-    dungeonTorchFlames.push({ mesh: fl, baseScaleY: 1, phase: zPos + i * 1.1 });
+    addBlueSpriteFlame(grp, Math.cos(a) * 1.55, 1.72, Math.sin(a) * 1.55, 0.38, 0.62, zPos + i * 1.15, 1.35, 0.18);
   }
 
-  // Ánh sáng xanh dịu nhẹ trên cao, KHÔNG hắt trắng sàn
-  const pt = new THREE.PointLight(0x2d6bff, 9.5, 26, 2.0);
+  // Ánh sáng xanh dịu tỏa rộng trên cao
+  const pt = new THREE.PointLight(0x2890f0, 7.2, 30, 1.75);
   pt.position.set(0, -1.2, 0);
   pt.visible = GRAPHICS[currentQuality].useStandardMaterial;
   grp.add(pt);
 
   dungeonGroup.add(grp);
-}
-
-function createTatteredCarpetTexture() {
-  const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 512;
-  const ctx = c.getContext('2d');
-  ctx.fillStyle = '#5c0c18';
-  ctx.fillRect(0, 0, 256, 512);
-  // Gold embroidered border
-  ctx.strokeStyle = '#c89a3c';
-  ctx.lineWidth = 10;
-  ctx.strokeRect(16, 0, 224, 512);
-  ctx.strokeStyle = 'rgba(200, 154, 60, 0.55)';
-  ctx.lineWidth = 3;
-  ctx.strokeRect(30, 0, 196, 512);
-  // Subtle gothic wear/scuff marks
-  for (let i = 0; i < 28; i++) {
-    ctx.fillStyle = `rgba(12, 10, 20, ${0.18 + (i % 4) * 0.08})`;
-    ctx.beginPath();
-    ctx.ellipse((i * 73) % 256, (i * 97) % 512, 12 + (i % 3) * 12, 8 + (i % 4) * 8, 0.3, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.ClampToEdgeWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(1, 5);
-  return tex;
 }
 
 function igrisCorridorClampBounds(x, z) {
@@ -5594,31 +6112,63 @@ function igrisCorridorCameraPull(px, pz, desiredX, desiredZ) {
 function buildIgrisCorridor() {
   const C = IGRIS.corridor;
   const P = IGRIS.palette;
-  const stoneMat = regDungeonMat({ color: P.stoneDark, roughness: 0.78, metalness: 0.16 }, { color: 0x1e2842 });
-  const pillarMat = regDungeonMat({ color: P.stoneMid, roughness: 0.72, metalness: 0.2 }, { color: 0x293658 });
-  const wallMat = regDungeonMat({ color: 0x0b1122, roughness: 0.9, metalness: 0.08 }, { color: 0x141d34 });
+  const T = getIgrisCastleTextures();
+  const floorTex = trackCloneDungeonTex(T.floorTex, 2, 12);
+  const floorRough = trackCloneDungeonTex(T.floorRoughTex, 2, 12);
+  const wallSideTex = trackCloneDungeonTex(T.wallTex, 8, 3);
+  const wallEndTex = trackCloneDungeonTex(T.wallTex, 2, 3);
+  const pillarTex = trackCloneDungeonTex(T.wallTex, 1, 3);
+  const carpetTex = trackCloneDungeonTex(T.carpetTex, 1, 6);
 
-  const carpetTex = createTatteredCarpetTexture();
-  dungeonDisposables.textures.push(carpetTex);
-  const carpetMat = new THREE.MeshStandardMaterial({ map: carpetTex, roughness: 0.88, metalness: 0.05 });
-  const mistMat = new THREE.MeshBasicMaterial({ color: 0x1c3a8a, transparent: true, opacity: 0.2, depthWrite: false, side: THREE.DoubleSide });
-  const runeDoorMat = new THREE.MeshBasicMaterial({ color: 0x7aa2ff, transparent: true, opacity: 0.9, toneMapped: false });
-  dungeonDisposables.materials.push(carpetMat, mistMat, runeDoorMat);
+  const stoneMat = regDungeonMat(
+    { map: floorTex, roughnessMap: floorRough, roughness: 1.0, metalness: 0.2 },
+    { map: floorTex, color: 0xffffff },
+  );
+  const pillarMat = regDungeonMat(
+    { map: pillarTex, color: 0xe8f0ff, roughness: 0.8, metalness: 0.12 },
+    { map: pillarTex, color: 0xe8f0ff },
+  );
+  const trimMat = regDungeonMat(
+    { color: 0x283856, roughness: 0.68, metalness: 0.22 },
+    { color: 0x324568 },
+  );
+  const wallMat = regDungeonMat(
+    { map: wallSideTex, color: 0xdbe6f8, roughness: 0.88, metalness: 0.06 },
+    { map: wallSideTex, color: 0xdbe6f8 },
+  );
+  const endWallMat = regDungeonMat(
+    { map: wallEndTex, color: 0xdbe6f8, roughness: 0.88, metalness: 0.06 },
+    { map: wallEndTex, color: 0xdbe6f8 },
+  );
+  const carpetMat = regDungeonMat(
+    { map: carpetTex, roughness: 0.9, metalness: 0.04 },
+    { map: carpetTex },
+  );
+  const bannerMat = regDungeonMat(
+    { map: T.bannerTex, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.86, metalness: 0.06 },
+    { map: T.bannerTex, alphaTest: 0.45, side: THREE.DoubleSide },
+  );
+  const mistMat = new THREE.MeshBasicMaterial({ color: 0x0e1f40, transparent: true, opacity: 0.1, depthWrite: false, side: THREE.DoubleSide });
+  const runeDoorMat = new THREE.MeshBasicMaterial({ color: 0x5c94ff, transparent: true, opacity: 0.88, toneMapped: false });
+  const vaultMat = new THREE.MeshStandardMaterial({ color: 0x1b2944, roughness: 0.92, metalness: 0.05, side: THREE.BackSide });
+  const rodMat = regDungeonMat({ color: 0x5a4420, roughness: 0.45, metalness: 0.72 }, { color: 0x6b5228 });
+  dungeonDisposables.materials.push(mistMat, runeDoorMat, vaultMat);
 
-  // Sàn đá dài 60m x rộng 9.6m (kín 100%, KHÔNG cửa sổ!)
+  // Sàn đá phiến gothic tối 60m x rộng 9.6m (kín 100%, KHÔNG cửa sổ!)
   const floor = addDungeonMesh(dungeonGroup, new THREE.BoxGeometry(C.width + 1.2, 0.9, C.length + 1.2), stoneMat, true);
   floor.position.set(0, -0.45, 0);
 
-  // Thảm đỏ rách viền vàng kéo thẳng tới cửa đá lớn
-  const carpet = new THREE.Mesh(trackDungeonGeo(new THREE.PlaneGeometry(3.2, C.length - 4.0)), carpetMat);
+  // Thảm đỏ nhung sẫm cũ viền vàng đồng kéo thẳng tới cửa đá lớn
+  const carpet = new THREE.Mesh(trackDungeonGeo(new THREE.PlaneGeometry(3.2, C.length - 4.0)), currentQuality === 'HIGH' ? carpetMat.std : carpetMat.low);
   carpet.rotation.x = -Math.PI / 2;
   carpet.position.set(0, 0.025, -0.8);
+  carpet.userData.matEntry = carpetMat;
   dungeonGroup.add(carpet);
 
-  // Lớp sương xanh dương thẫm thấp trên mặt sàn
+  // Lớp sương xanh đen thấp mờ trên mặt sàn
   const mistLayer = new THREE.Mesh(trackDungeonGeo(new THREE.PlaneGeometry(C.width, C.length)), mistMat);
   mistLayer.rotation.x = -Math.PI / 2;
-  mistLayer.position.set(0, 0.28, 0);
+  mistLayer.position.set(0, 0.24, 0);
   dungeonGroup.add(mistLayer);
 
   // Tường đá kín hoàn toàn (KHÔNG cửa sổ) & trần vòm gothic cao 17m
@@ -5626,38 +6176,63 @@ function buildIgrisCorridor() {
     const wall = addDungeonMesh(dungeonGroup, new THREE.BoxGeometry(1.1, C.height + 1.0, C.length + 2.0), wallMat, false);
     wall.position.set(sx * (C.width * 0.5 + 0.55), C.height * 0.5, 0);
   }
-  const backWall = addDungeonMesh(dungeonGroup, new THREE.BoxGeometry(C.width + 2.4, C.height + 1.0, 1.2), wallMat, false);
+  const backWall = addDungeonMesh(dungeonGroup, new THREE.BoxGeometry(C.width + 2.4, C.height + 1.0, 1.2), endWallMat, false);
   backWall.position.set(0, C.height * 0.5, C.length * 0.5 + 0.6);
-  const farWall = addDungeonMesh(dungeonGroup, new THREE.BoxGeometry(C.width + 2.4, C.height + 1.0, 1.2), wallMat, false);
+  const farWall = addDungeonMesh(dungeonGroup, new THREE.BoxGeometry(C.width + 2.4, C.height + 1.0, 1.2), endWallMat, false);
   farWall.position.set(0, C.height * 0.5, -C.length * 0.5 - 0.6);
 
   // Vòm trần đá liền kín
   const vaultGeo = trackDungeonGeo(new THREE.CylinderGeometry(C.width * 0.56, C.width * 0.56, C.length + 2.0, 18, 1, true, 0, Math.PI));
   vaultGeo.rotateZ(Math.PI / 2);
   vaultGeo.rotateY(Math.PI / 2);
-  const vaultMat = new THREE.MeshStandardMaterial({ color: 0x0b1122, roughness: 0.92, side: THREE.BackSide });
-  dungeonDisposables.materials.push(vaultMat);
   const vault = new THREE.Mesh(vaultGeo, vaultMat);
   vault.position.set(0, C.height - 4.4, 0);
   dungeonGroup.add(vault);
 
-  // 2 hàng cột đá cao + gân vòm nhọn gothic + đuốc lửa xanh dương hai bên
+  // 2 hàng cột gothic có bệ dày 2 tầng + gờ đá đầu cột (capitals) + gân vòm + cờ rách + đuốc lửa sprite xanh
   const colGeo = new THREE.BoxGeometry(1.15, C.height - 2.6, 1.15);
-  const baseGeo = new THREE.BoxGeometry(1.65, 1.2, 1.65);
-  const archGeo = new THREE.TorusGeometry(C.width * 0.5 - 0.25, 0.34, 6, 20, Math.PI);
+  const baseLowerGeo = new THREE.BoxGeometry(1.9, 0.72, 1.9);
+  const baseUpperGeo = new THREE.BoxGeometry(1.55, 0.75, 1.55);
+  const capLowerGeo = new THREE.BoxGeometry(1.5, 0.45, 1.5);
+  const capUpperGeo = new THREE.BoxGeometry(1.88, 0.52, 1.88);
+  const archGeo = new THREE.TorusGeometry(C.width * 0.5 - 0.25, 0.36, 6, 20, Math.PI);
+  const bannerGeo = trackDungeonGeo(new THREE.PlaneGeometry(1.18, 3.6, 1, 4));
+  bannerGeo.translate(0, -1.8, 0);
+  const rodGeo = new THREE.CylinderGeometry(0.035, 0.035, 1.32, 6);
+  rodGeo.rotateZ(Math.PI / 2);
+
   for (let z = 24; z >= -24; z -= 8) {
     for (const sx of [-1, 1]) {
       const px = sx * (C.width * 0.5 - 0.6);
       const col = addDungeonMesh(dungeonGroup, colGeo, pillarMat, true);
       col.position.set(px, (C.height - 2.6) * 0.5, z);
-      const base = addDungeonMesh(dungeonGroup, baseGeo, stoneMat, true);
-      base.position.set(px, 0.6, z);
+      const baseLow = addDungeonMesh(dungeonGroup, baseLowerGeo, trimMat, true);
+      baseLow.position.set(px, 0.36, z);
+      const baseUp = addDungeonMesh(dungeonGroup, baseUpperGeo, trimMat, true);
+      baseUp.position.set(px, 1.09, z);
+      const capLow = addDungeonMesh(dungeonGroup, capLowerGeo, trimMat, false);
+      capLow.position.set(px, C.height - 5.15, z);
+      const capUp = addDungeonMesh(dungeonGroup, capUpperGeo, trimMat, false);
+      capUp.position.set(px, C.height - 4.65, z);
       addIgrisBlueTorch(sx * (C.width * 0.5 - 1.18), 3.1, z, sx);
+
+      if (Math.abs(z) === 16 || z === 0) {
+        const bx = px - sx * 0.66;
+        const rod = addDungeonMesh(dungeonGroup, rodGeo, rodMat, false);
+        rod.position.set(bx, 8.95, z);
+        rod.rotation.y = Math.PI / 2;
+        const banner = new THREE.Mesh(bannerGeo, currentQuality === 'HIGH' ? bannerMat.std : bannerMat.low);
+        banner.position.set(bx, 8.9, z);
+        banner.rotation.y = sx < 0 ? Math.PI / 2 : -Math.PI / 2;
+        banner.userData.matEntry = bannerMat;
+        dungeonGroup.add(banner);
+        dungeonBanners.push({ mesh: banner, phase: z * 0.3 + sx });
+      }
     }
-    const arch = addDungeonMesh(dungeonGroup, archGeo, pillarMat, false);
+    const arch = addDungeonMesh(dungeonGroup, archGeo, trimMat, false);
     arch.position.set(0, C.height - 4.8, z);
     if (z === 16 || z === 0 || z === -16) {
-      const pt = new THREE.PointLight(P.torchBlue, 6.2, 16, 1.9);
+      const pt = new THREE.PointLight(P.torchBlue, 6.0, 26, 1.75);
       pt.position.set(0, 3.8, z);
       pt.visible = GRAPHICS[currentQuality].useStandardMaterial;
       dungeonGroup.add(pt);
@@ -5667,7 +6242,7 @@ function buildIgrisCorridor() {
   // Cánh cửa đá khổng lồ viền cổ ngữ xanh–tím cuối hành lang dẫn vào Đại Sảnh
   const doorFrame = addDungeonMesh(dungeonGroup, new THREE.BoxGeometry(6.8, 10.6, 1.1), pillarMat, false);
   doorFrame.position.set(0, 5.3, -C.length * 0.5 + 0.7);
-  const doorSlab = addDungeonMesh(dungeonGroup, new THREE.BoxGeometry(5.2, 9.2, 0.6), stoneMat, false);
+  const doorSlab = addDungeonMesh(dungeonGroup, new THREE.BoxGeometry(5.2, 9.2, 0.6), trimMat, false);
   doorSlab.position.set(0, 4.6, -C.length * 0.5 + 1.05);
   const runeArch = new THREE.Mesh(trackDungeonGeo(new THREE.TorusGeometry(2.65, 0.14, 6, 28, Math.PI)), runeDoorMat);
   runeArch.position.set(0, 6.0, -C.length * 0.5 + 1.4);
@@ -5676,6 +6251,33 @@ function buildIgrisCorridor() {
   runeFloor.position.set(0, 0.08, C.doorZ);
   dungeonGroup.add(runeArch, runeFloor);
   dungeonPortalObj = { x: 0, z: C.doorZ, radius: C.doorTriggerRadius, pad: runeFloor, arch: runeArch, active: true };
+
+  // Hạt bụi tròn nhỏ mịn lơ lửng trong Hành Lang (giảm một nửa trên đồ họa Thấp)
+  const moteCount = GRAPHICS[currentQuality].useStandardMaterial ? 56 : 28;
+  const motePos = new Float32Array(moteCount * 3);
+  const moteVel = new Float32Array(moteCount);
+  for (let i = 0; i < moteCount; i++) {
+    motePos[i * 3] = (Math.random() - 0.5) * (C.width - 2.0);
+    motePos[i * 3 + 1] = 0.8 + Math.random() * 10.0;
+    motePos[i * 3 + 2] = (Math.random() - 0.5) * (C.length - 6.0);
+    moteVel[i] = 0.16 + Math.random() * 0.28;
+  }
+  const moteGeo = trackDungeonGeo(new THREE.BufferGeometry());
+  moteGeo.setAttribute('position', new THREE.BufferAttribute(motePos, 3));
+  const moteMat = new THREE.PointsMaterial({
+    map: T.dustTex,
+    color: 0xb8d4ff,
+    size: 0.14,
+    alphaTest: 0.01,
+    transparent: true,
+    opacity: 0.45,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  dungeonDisposables.materials.push(moteMat);
+  igrisMotes = new THREE.Points(moteGeo, moteMat);
+  igrisMoteVel = moteVel;
+  dungeonGroup.add(igrisMotes);
 }
 
 function igrisHallClampBounds(x, z) {
@@ -5705,35 +6307,63 @@ function igrisHallCameraPull(px, pz, desiredX, desiredZ) {
 function buildIgrisThroneHall() {
   const H = IGRIS.hall;
   const P = IGRIS.palette;
-  const stoneMat = regDungeonMat({ color: 0x0f1629, roughness: 0.42, metalness: 0.34 }, { color: 0x1a233d });
-  const pillarMat = regDungeonMat({ color: P.stoneMid, roughness: 0.72, metalness: 0.22 }, { color: 0x263252 });
-  const wallMat = regDungeonMat({ color: 0x090f1f, roughness: 0.9, metalness: 0.1 }, { color: 0x121a30 });
-  const throneMat = regDungeonMat({ color: 0x12192e, roughness: 0.45, metalness: 0.58 }, { color: 0x1c2542 });
+  const T = getIgrisCastleTextures();
+  const floorTex = trackCloneDungeonTex(T.floorTex, 4, 13);
+  const floorRough = trackCloneDungeonTex(T.floorRoughTex, 4, 13);
+  const wallSideTex = trackCloneDungeonTex(T.wallTex, 10, 4);
+  const wallEndTex = trackCloneDungeonTex(T.wallTex, 3, 4);
+  const pillarTex = trackCloneDungeonTex(T.wallTex, 1, 5);
+  const carpetTex = trackCloneDungeonTex(T.carpetTex, 1, 7);
 
-  const carpetTex = createTatteredCarpetTexture();
-  carpetTex.repeat.set(1, 7);
-  dungeonDisposables.textures.push(carpetTex);
-  const carpetMat = new THREE.MeshStandardMaterial({ map: carpetTex, roughness: 0.86, metalness: 0.05 });
-  const bannerMat = new THREE.MeshBasicMaterial({ color: 0x6b0e1c, side: THREE.DoubleSide });
-  const mistMat = new THREE.MeshBasicMaterial({ color: 0x16327a, transparent: true, opacity: 0.18, depthWrite: false, side: THREE.DoubleSide });
-  const torchFlameMat = new THREE.MeshBasicMaterial({ color: P.torchBlue, toneMapped: false });
-  const torchGlowMat = new THREE.MeshBasicMaterial({ color: P.torchGlow, toneMapped: false });
-  dungeonDisposables.materials.push(carpetMat, bannerMat, mistMat, torchFlameMat, torchGlowMat);
+  // Sàn đá phiến xanh đậm (#1a253a–#263552) có vân gạch + roughnessMap bắt phản xạ mờ
+  const stoneMat = regDungeonMat(
+    { map: floorTex, roughnessMap: floorRough, roughness: 1.0, metalness: 0.22 },
+    { map: floorTex, color: 0xffffff },
+  );
+  const pillarMat = regDungeonMat(
+    { map: pillarTex, color: 0xe8f0ff, roughness: 0.8, metalness: 0.12 },
+    { map: pillarTex, color: 0xe8f0ff },
+  );
+  const wallMat = regDungeonMat(
+    { map: wallSideTex, color: 0xdbe6f8, roughness: 0.88, metalness: 0.06 },
+    { map: wallSideTex, color: 0xdbe6f8 },
+  );
+  const endWallMat = regDungeonMat(
+    { map: wallEndTex, color: 0xdbe6f8, roughness: 0.88, metalness: 0.06 },
+    { map: wallEndTex, color: 0xdbe6f8 },
+  );
+  const throneMat = regDungeonMat(
+    { color: 0x263552, roughness: 0.5, metalness: 0.42 },
+    { color: 0x314468 },
+  );
+  const carpetMat = regDungeonMat(
+    { map: carpetTex, roughness: 0.9, metalness: 0.04 },
+    { map: carpetTex },
+  );
+  const bannerMat = regDungeonMat(
+    { map: T.bannerTex, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.86, metalness: 0.06 },
+    { map: T.bannerTex, alphaTest: 0.45, side: THREE.DoubleSide },
+  );
+  const rodMat = regDungeonMat({ color: 0x73592a, roughness: 0.45, metalness: 0.72 }, { color: 0x826530 });
+  const mistMat = new THREE.MeshBasicMaterial({ color: 0x0d1c3b, transparent: true, opacity: 0.09, depthWrite: false, side: THREE.DoubleSide });
+  const vaultMat = new THREE.MeshStandardMaterial({ color: 0x17243d, roughness: 0.92, metalness: 0.05, side: THREE.BackSide });
+  dungeonDisposables.materials.push(mistMat, vaultMat);
 
-  // Sàn đá bóng xanh đậm phản chiếu nhẹ (76m x 22m)
+  // Sàn đá phiến tối phản xạ nhẹ (76m x 22m)
   const floor = addDungeonMesh(dungeonGroup, new THREE.BoxGeometry(H.width + 2.0, 1.0, H.length + 2.0), stoneMat, true);
   floor.position.set(0, -0.5, 0);
 
-  // Thảm đỏ rách viền vàng chạy thẳng lên bậc Ngai Vàng
-  const carpet = new THREE.Mesh(trackDungeonGeo(new THREE.PlaneGeometry(4.4, H.length - 18.0)), carpetMat);
+  // Thảm đỏ nhung sẫm cũ viền vàng đồng chạy thẳng lên bậc Ngai Vàng
+  const carpet = new THREE.Mesh(trackDungeonGeo(new THREE.PlaneGeometry(4.4, H.length - 18.0)), currentQuality === 'HIGH' ? carpetMat.std : carpetMat.low);
   carpet.rotation.x = -Math.PI / 2;
   carpet.position.set(0, 0.03, 5.2);
+  carpet.userData.matEntry = carpetMat;
   dungeonGroup.add(carpet);
 
-  // Sương xanh thấp quanh chân cột
+  // Sương xanh đen thấp mờ quanh chân cột
   const floorMist = new THREE.Mesh(trackDungeonGeo(new THREE.PlaneGeometry(H.width, H.length)), mistMat);
   floorMist.rotation.x = -Math.PI / 2;
-  floorMist.position.set(0, 0.25, 0);
+  floorMist.position.set(0, 0.24, 0);
   dungeonGroup.add(floorMist);
 
   // Tường đá kín hoàn toàn (KHÔNG cửa sổ!) & mái vòm gothic cao 30m
@@ -5741,26 +6371,29 @@ function buildIgrisThroneHall() {
     const wall = addDungeonMesh(dungeonGroup, new THREE.BoxGeometry(1.4, H.height + 2.0, H.length + 2.0), wallMat, false);
     wall.position.set(sx * (H.width * 0.5 + 0.7), H.height * 0.5, 0);
   }
-  const backWall = addDungeonMesh(dungeonGroup, new THREE.BoxGeometry(H.width + 3.0, H.height + 2.0, 1.4), wallMat, false);
+  const backWall = addDungeonMesh(dungeonGroup, new THREE.BoxGeometry(H.width + 3.0, H.height + 2.0, 1.4), endWallMat, false);
   backWall.position.set(0, H.height * 0.5, H.length * 0.5 + 0.7);
-  const farWall = addDungeonMesh(dungeonGroup, new THREE.BoxGeometry(H.width + 3.0, H.height + 2.0, 1.4), wallMat, false);
+  const farWall = addDungeonMesh(dungeonGroup, new THREE.BoxGeometry(H.width + 3.0, H.height + 2.0, 1.4), endWallMat, false);
   farWall.position.set(0, H.height * 0.5, -H.length * 0.5 - 0.7);
 
   const vaultGeo = trackDungeonGeo(new THREE.CylinderGeometry(H.width * 0.56, H.width * 0.56, H.length + 2.0, 20, 1, true, 0, Math.PI));
   vaultGeo.rotateZ(Math.PI / 2);
   vaultGeo.rotateY(Math.PI / 2);
-  const vaultMat = new THREE.MeshStandardMaterial({ color: 0x070c1a, roughness: 0.92, side: THREE.BackSide });
-  dungeonDisposables.materials.push(vaultMat);
   const vault = new THREE.Mesh(vaultGeo, vaultMat);
   vault.position.set(0, H.height - 9.0, 0);
   dungeonGroup.add(vault);
 
-  // 2 hàng cột gothic khổng lồ + cờ đỏ thẫm rủ cao + đuốc xanh + tượng hiệp sĩ cổ trong bóng tối
+  // 2 hàng cột gothic khổng lồ có bệ dày 2 tầng + gờ đá đầu cột + cờ rách họa tiết + đuốc sprite xanh + tượng hiệp sĩ cổ
   const colGeo = new THREE.BoxGeometry(1.85, H.height - 4.0, 1.85);
-  const baseGeo = new THREE.BoxGeometry(2.5, 2.0, 2.5);
-  const ribGeo = new THREE.TorusGeometry(H.width * 0.48, 0.48, 6, 24, Math.PI);
-  const bannerGeo = trackDungeonGeo(new THREE.PlaneGeometry(1.9, 6.8, 1, 5));
-  bannerGeo.translate(0, -3.4, 0);
+  const baseLowerGeo = new THREE.BoxGeometry(3.05, 1.1, 3.05);
+  const baseUpperGeo = new THREE.BoxGeometry(2.45, 1.15, 2.45);
+  const capLowerGeo = new THREE.BoxGeometry(2.38, 0.72, 2.38);
+  const capUpperGeo = new THREE.BoxGeometry(2.96, 0.85, 2.96);
+  const ribGeo = new THREE.TorusGeometry(H.width * 0.48, 0.5, 6, 24, Math.PI);
+  const bannerGeo = trackDungeonGeo(new THREE.PlaneGeometry(2.05, 7.2, 1, 5));
+  bannerGeo.translate(0, -3.6, 0);
+  const rodGeo = new THREE.CylinderGeometry(0.055, 0.055, 2.25, 6);
+  rodGeo.rotateZ(Math.PI / 2);
   const statuePedGeo = new THREE.BoxGeometry(1.6, 1.4, 1.6);
   const statueBodyGeo = new THREE.CylinderGeometry(0.45, 0.65, 3.2, 8);
   const statueHeadGeo = new THREE.SphereGeometry(0.32, 8, 8);
@@ -5770,16 +6403,33 @@ function buildIgrisThroneHall() {
       const px = sx * (H.width * 0.5 - 2.3);
       const col = addDungeonMesh(dungeonGroup, colGeo, pillarMat, true);
       col.position.set(px, (H.height - 4.0) * 0.5, z);
-      const base = addDungeonMesh(dungeonGroup, baseGeo, throneMat, true);
-      base.position.set(px, 1.0, z);
+      const baseLow = addDungeonMesh(dungeonGroup, baseLowerGeo, throneMat, true);
+      baseLow.position.set(px, 0.55, z);
+      const baseUp = addDungeonMesh(dungeonGroup, baseUpperGeo, throneMat, true);
+      baseUp.position.set(px, 1.68, z);
+      const capLow = addDungeonMesh(dungeonGroup, capLowerGeo, throneMat, false);
+      capLow.position.set(px, H.height - 10.65, z);
+      const capUp = addDungeonMesh(dungeonGroup, capUpperGeo, throneMat, false);
+      capUp.position.set(px, H.height - 9.85, z);
 
-      // Nguồn sáng trang trí 1: Đuốc lửa xanh dương gắn cột
+      // Nguồn sáng trang trí 1: Đuốc lửa xanh dương sprite lập lòe gắn cột
       addIgrisBlueTorch(px - sx * 0.95, 4.6, z, sx);
+      if (z === 13.5 || z === -11.5) {
+        const torchPt = new THREE.PointLight(P.torchBlue, 5.2, 25, 1.75);
+        torchPt.position.set(px - sx * 1.4, 5.2, z);
+        torchPt.visible = GRAPHICS[currentQuality].useStandardMaterial;
+        dungeonGroup.add(torchPt);
+      }
 
-      // Cờ đỏ thẫm treo cao trên cột
-      const banner = new THREE.Mesh(bannerGeo, bannerMat);
-      banner.position.set(px - sx * 1.08, 14.5, z);
+      // Cờ đỏ rượu sẫm đuôi V rách có họa tiết kiếm/trăng & thanh treo đồng
+      const bx = px - sx * 1.08;
+      const rod = addDungeonMesh(dungeonGroup, rodGeo, rodMat, false);
+      rod.position.set(bx, 14.56, z);
+      rod.rotation.y = Math.PI / 2;
+      const banner = new THREE.Mesh(bannerGeo, currentQuality === 'HIGH' ? bannerMat.std : bannerMat.low);
+      banner.position.set(bx, 14.5, z);
       banner.rotation.y = sx < 0 ? Math.PI / 2 : -Math.PI / 2;
+      banner.userData.matEntry = bannerMat;
       dungeonGroup.add(banner);
       dungeonBanners.push({ mesh: banner, phase: z * 0.25 + sx });
 
@@ -5793,7 +6443,7 @@ function buildIgrisThroneHall() {
         sh.position.set(sx * (H.width * 0.5 - 1.15), 4.95, z + 6.2);
       }
     }
-    const rib = addDungeonMesh(dungeonGroup, ribGeo, pillarMat, false);
+    const rib = addDungeonMesh(dungeonGroup, ribGeo, throneMat, false);
     rib.position.set(0, H.height - 9.8, z);
   }
 
@@ -5801,23 +6451,27 @@ function buildIgrisThroneHall() {
   addIgrisChandelier(10.0, 17.5);
   addIgrisChandelier(-12.0, 18.2);
 
-  // Bậc đá rộng dẫn lên bục Ngai Vàng + 4 chậu lửa xanh dương
+  // Bậc đá rộng dẫn lên bục Ngai Vàng + 4 chậu lửa sprite xanh lập lòe
   for (let i = 0; i < 4; i++) {
     const step = addDungeonMesh(dungeonGroup, new THREE.BoxGeometry(11.6 - i * 0.55, 0.42, 10.5 - i * 1.5), throneMat, true);
     step.position.set(0, 0.21 + i * 0.42, H.throneZ + 2.4 - i * 0.7);
   }
-  const brazierBaseGeo = new THREE.CylinderGeometry(0.46, 0.34, 1.35, 8);
-  const bFlameGeo = new THREE.ConeGeometry(0.32, 0.92, 7);
+  const brazierBaseGeo = new THREE.CylinderGeometry(0.48, 0.34, 1.35, 8);
+  const brazierRimGeo = new THREE.TorusGeometry(0.46, 0.06, 6, 14);
   for (const [bx, bz] of [[-5.6, H.daisZ - 0.6], [5.6, H.daisZ - 0.6], [-4.8, H.throneZ + 0.5], [4.8, H.throneZ + 0.5]]) {
     const br = addDungeonMesh(dungeonGroup, brazierBaseGeo, throneMat, false);
     br.position.set(bx, 1.65, bz);
-    const fl = new THREE.Mesh(trackDungeonGeo(bFlameGeo), torchFlameMat);
-    fl.position.set(bx, 2.75, bz);
-    const flIn = new THREE.Mesh(trackDungeonGeo(new THREE.ConeGeometry(0.16, 0.5, 6)), torchGlowMat);
-    flIn.position.set(bx, 2.55, bz);
-    dungeonGroup.add(fl, flIn);
-    dungeonTorchFlames.push({ mesh: fl, baseScaleY: 1, phase: bx + bz });
+    const brRim = addDungeonMesh(dungeonGroup, brazierRimGeo, rodMat, false);
+    brRim.rotation.x = Math.PI / 2;
+    brRim.position.set(bx, 2.33, bz);
+    addBlueSpriteFlame(dungeonGroup, bx, 2.32, bz, 0.92, 1.48, bx + bz, 2.8, 0.26);
   }
+
+  // Ánh sáng đỏ yếu tỏa quanh Igris để giáp đỏ rực nổi bật tuyệt đối giữa nền tối
+  igrisAuraLight = new THREE.PointLight(0xd91426, 4.2, 15.0, 1.75);
+  igrisAuraLight.position.set(0, 2.6, H.daisZ);
+  igrisAuraLight.visible = GRAPHICS[currentQuality].useStandardMaterial;
+  dungeonGroup.add(igrisAuraLight);
 
   // Ngai vàng trống đồ sộ phong cách gothic có gai nhọn vươn cao
   const throne = new THREE.Group();
@@ -5837,19 +6491,28 @@ function buildIgrisThroneHall() {
   }
   dungeonGroup.add(throne);
 
-  // Hạt bụi ánh sáng xanh–tím trôi lơ lửng (giảm một nửa trên đồ họa Thấp!)
-  const moteCount = GRAPHICS[currentQuality].useStandardMaterial ? 140 : 65;
+  // Hạt bụi tròn nhỏ mịn phát sáng nhẹ trôi lơ lửng (giảm một nửa trên đồ họa Thấp!)
+  const moteCount = GRAPHICS[currentQuality].useStandardMaterial ? 90 : 45;
   const motePos = new Float32Array(moteCount * 3);
   const moteVel = new Float32Array(moteCount);
   for (let i = 0; i < moteCount; i++) {
     motePos[i * 3] = (Math.random() - 0.5) * (H.width - 3);
     motePos[i * 3 + 1] = 1.0 + Math.random() * 14.0;
     motePos[i * 3 + 2] = (Math.random() - 0.5) * (H.length - 6);
-    moteVel[i] = 0.25 + Math.random() * 0.5;
+    moteVel[i] = 0.18 + Math.random() * 0.34;
   }
   const moteGeo = trackDungeonGeo(new THREE.BufferGeometry());
   moteGeo.setAttribute('position', new THREE.BufferAttribute(motePos, 3));
-  const moteMat = new THREE.PointsMaterial({ color: 0x7aa2ff, size: 0.22, transparent: true, opacity: 0.72, depthWrite: false, blending: THREE.AdditiveBlending });
+  const moteMat = new THREE.PointsMaterial({
+    map: T.dustTex,
+    color: 0xaecbff,
+    size: 0.14,
+    alphaTest: 0.01,
+    transparent: true,
+    opacity: 0.48,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
   dungeonDisposables.materials.push(moteMat);
   igrisMotes = new THREE.Points(moteGeo, moteMat);
   igrisMoteVel = moteVel;
@@ -6056,8 +6719,24 @@ function updateDungeonPlaying(simDt, rawDt) {
   if (dungeonTorchFlames.length > 0) {
     for (let i = 0; i < dungeonTorchFlames.length; i++) {
       const f = dungeonTorchFlames[i];
-      const s = 0.86 + Math.sin(tNow * 14.0 + f.phase) * 0.16;
-      f.mesh.scale.set(1, s, 1);
+      if (f.isSprite) {
+        const w1 = Math.sin(tNow * 8.5 + f.phase);
+        const w2 = Math.sin(tNow * 15.7 + f.phase * 1.9);
+        const flick = 0.9 + w1 * 0.08 + w2 * 0.05;
+        if (f.isHalo) {
+          const hs = 0.92 + w1 * 0.07;
+          f.mesh.scale.set(f.baseScaleX * hs, f.baseScaleY * hs, 1);
+          if (f.mesh.material) f.mesh.material.opacity = f.baseOpacity * (0.86 + w2 * 0.12);
+        } else {
+          f.mesh.scale.set(f.baseScaleX * (0.94 + w2 * 0.06), f.baseScaleY * flick, 1);
+          f.mesh.position.x = f.baseX + Math.sin(tNow * 6.2 + f.phase) * 0.025;
+          f.mesh.position.y = f.baseY + (flick - 1.0) * f.baseScaleY * 0.35;
+          if (f.mesh.material) f.mesh.material.opacity = f.baseOpacity * (0.88 + w1 * 0.1);
+        }
+      } else {
+        const s = 0.86 + Math.sin(tNow * 14.0 + f.phase) * 0.16;
+        f.mesh.scale.set(1, s, 1);
+      }
     }
   }
   if (igrisMotes && igrisMoteVel) {
@@ -6114,6 +6793,15 @@ function updateDungeonPlaying(simDt, rawDt) {
       }
     } else if (igrisZone === 'hall') {
       const igris = targets[0];
+      if (igrisAuraLight && igris) {
+        igrisAuraLight.visible = Boolean(GRAPHICS[currentQuality].useStandardMaterial);
+        igrisAuraLight.position.set(igris.x, 2.55, igris.z);
+        if (igris.isShadow || igris.state === 'KNEELING') {
+          igrisAuraLight.intensity = Math.max(0, igrisAuraLight.intensity - rawDt * 4.5);
+        } else {
+          igrisAuraLight.intensity = 3.5 + Math.sin(tNow * 4.2) * 0.45;
+        }
+      }
       if (igris) {
         igris.update(
           simDt,
@@ -6858,7 +7546,7 @@ function updateHud(rawDt) {
       if (igrisZone === 'corridor') {
         isBossWave = true;
         isSummoning = false;
-        stageProgressPillEl.textContent = 'LÂU ĐÀI CẤM VỰC · HÀNH LANG CẤM VỰC · Tiến tới cửa cổ ngữ';
+        stageProgressPillEl.textContent = 'HÀNH LANG CẤM VỰC · Tiến tới cửa cổ ngữ';
         bossNameEl.textContent = '';
         barHp = 1;
         barMaxHp = 1;
