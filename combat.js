@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ARENA, BOSS, DEMON_MOON, FRUIT_BY_ID, JUICE, PLAYER, computeFruitBurnTickDamage } from './config.js';
+import { ARENA, BGM_CONFIG, BOSS, DEMON_MOON, FRUIT_BY_ID, JUICE, PLAYER, computeFruitBurnTickDamage, getBgmTrackForStage } from './config.js';
 
 // ===== Hàm toán học va chạm thuần (100% giống nhau ở cả mức Thấp và Cao) =====
 
@@ -2627,6 +2627,16 @@ export class SoundEngine {
     this.noiseBuffer = null;
     this.pinkNoiseBuffer = null;
     this.muted = false;
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        const savedMute = window.localStorage.getItem(BGM_CONFIG.muteStorageKey);
+        if (savedMute === '1' || savedMute === 'true') {
+          this.muted = true;
+        }
+      }
+    } catch {
+      this.muted = false;
+    }
     this.unlocked = false;
     this.cooldowns = new Map();
 
@@ -2639,6 +2649,23 @@ export class SoundEngine {
       bossActive: false,
       ducked: true,
     };
+
+    // Hệ thống 2 nhạc nền (BGM) tải lười preload="none" & chống chồng tiếng tuyệt đối
+    this._bgmEls = { milestone: null, normal: null };
+    this._bgmFadeWeights = { milestone: 0, normal: 0 };
+    this._bgmActiveKey = null;
+    this._bgmDesiredKey = null;
+    this._bgmEnabled = false;
+    this._bgmHidden = typeof document !== 'undefined' ? Boolean(document.hidden) : false;
+    this._bgmRestTimer = null;
+    this._bgmFadeTimer = null;
+    this._bgmNeedsRetry = false;
+    // Ducking 1 timer duy nhất cho các vụ nổ lớn (~60% trong 0.35s rồi tăng lại mượt)
+    this._bgmDuckMul = 1.0;
+    this._bgmDuckTimer = null;
+    this._bgmDuckStartMs = 0;
+    this._bgmDuckPhase = 'idle'; // idle | hold | release
+    this._bgmDuckFrom = 1.0;
 
     // Bộ đệm giải mã các file âm thanh SFX thực tế (nạp bất đồng bộ khi unlock)
     this.sfxPaths = {
@@ -2737,6 +2764,11 @@ export class SoundEngine {
     this.unlocked = true;
     this._preloadSfxBuffers();
     this._syncAmbience();
+    if (this._bgmEnabled && !this.muted && !this._bgmHidden) {
+      if (this._bgmNeedsRetry || !this._bgmActiveKey || (this._bgmEls[this._bgmActiveKey] && this._bgmEls[this._bgmActiveKey].paused && !this._bgmRestTimer)) {
+        this._syncBgmPlayback();
+      }
+    }
   }
 
   _decodeAudioBuffer(arrayBuffer) {
@@ -2926,10 +2958,319 @@ export class SoundEngine {
     this.bossDroneGain.gain.setTargetAtTime(targetDrone, now, 0.28);
   }
 
+  // ===== Quản lý 2 nhạc nền (BGM) cân bằng âm lượng, chuyển mượt, tự hạ khi nổ =====
+
+  _getOrCreateBgmElement(key) {
+    if (typeof window === 'undefined' || typeof Audio !== 'function') return null;
+    const cfg = BGM_CONFIG.tracks[key];
+    if (!cfg) return null;
+    let el = this._bgmEls[key];
+    if (el) return el;
+    try {
+      el = new Audio();
+      el.preload = 'none';
+      el.loop = Boolean(cfg.loop);
+      el.volume = 0;
+      el.setAttribute('playsinline', '');
+      if (key === 'normal') {
+        el.addEventListener('ended', () => {
+          this._clearBgmRestTimer();
+          if (this.muted || this._bgmHidden || !this._bgmEnabled || this._bgmActiveKey !== 'normal') {
+            return;
+          }
+          const restMs = BGM_CONFIG.tracks.normal.restMs || 2700;
+          this._bgmRestTimer = window.setTimeout(() => {
+            this._bgmRestTimer = null;
+            if (this.muted || this._bgmHidden || !this._bgmEnabled || this._bgmActiveKey !== 'normal') {
+              return;
+            }
+            const normalEl = this._bgmEls.normal;
+            if (!normalEl) return;
+            try {
+              normalEl.currentTime = 0;
+            } catch {
+              // ignore seek error before metadata
+            }
+            this._bgmFadeWeights.normal = 1;
+            this._applyBgmVolumes();
+            this._safePlayBgm(normalEl);
+          }, restMs);
+        });
+      }
+      this._bgmEls[key] = el;
+      return el;
+    } catch {
+      return null;
+    }
+  }
+
+  _ensureBgmSrcLoaded(key) {
+    const el = this._getOrCreateBgmElement(key);
+    const cfg = BGM_CONFIG.tracks[key];
+    if (!el || !cfg) return null;
+    if (!el.getAttribute('src')) {
+      el.src = cfg.src;
+    }
+    return el;
+  }
+
+  _safePlayBgm(el) {
+    if (!el) return;
+    try {
+      const p = el.play();
+      if (p && typeof p.then === 'function') {
+        p.then(() => {
+          this._bgmNeedsRetry = false;
+        }).catch(() => {
+          this._bgmNeedsRetry = true;
+        });
+      } else {
+        this._bgmNeedsRetry = false;
+      }
+    } catch {
+      this._bgmNeedsRetry = true;
+    }
+  }
+
+  _clearBgmRestTimer() {
+    if (this._bgmRestTimer !== null) {
+      window.clearTimeout(this._bgmRestTimer);
+      this._bgmRestTimer = null;
+    }
+  }
+
+  _clearBgmFadeTimer() {
+    if (this._bgmFadeTimer !== null) {
+      window.clearInterval(this._bgmFadeTimer);
+      this._bgmFadeTimer = null;
+    }
+  }
+
+  _clearBgmDuckTimer() {
+    if (this._bgmDuckTimer !== null) {
+      window.clearInterval(this._bgmDuckTimer);
+      this._bgmDuckTimer = null;
+    }
+  }
+
+  _applyBgmVolumes() {
+    for (const key of ['milestone', 'normal']) {
+      const el = this._bgmEls[key];
+      const cfg = BGM_CONFIG.tracks[key];
+      if (!el || !cfg) continue;
+      if (this.muted || this._bgmHidden || !this._bgmEnabled) {
+        el.volume = 0;
+        continue;
+      }
+      const w = Math.max(0, Math.min(1, this._bgmFadeWeights[key] || 0));
+      el.volume = Math.max(0, Math.min(1, cfg.volume * w * this._bgmDuckMul));
+    }
+  }
+
+  _pauseAllBgm() {
+    this._clearBgmFadeTimer();
+    this._clearBgmRestTimer();
+    for (const key of ['milestone', 'normal']) {
+      const el = this._bgmEls[key];
+      if (el && !el.paused) {
+        try {
+          el.pause();
+        } catch {
+          // ignore
+        }
+      }
+    }
+  }
+
+  _startBgmCrossfade(fromKey, toKey) {
+    this._clearBgmFadeTimer();
+    this._clearBgmRestTimer();
+    const toEl = this._ensureBgmSrcLoaded(toKey);
+    const fromEl = fromKey && fromKey !== toKey ? this._bgmEls[fromKey] : null;
+    const otherKey = toKey === 'milestone' ? 'normal' : 'milestone';
+
+    this._bgmActiveKey = toKey;
+    if (!toEl) return;
+
+    // Tạm đảm bảo track khác (nếu đang mở cùng lúc) phải về trạng thái an toàn
+    const startFromW = fromEl && !fromEl.paused ? Math.max(0, Math.min(1, this._bgmFadeWeights[fromKey] || 1)) : 0;
+    const startToW = Math.max(0, Math.min(1, this._bgmFadeWeights[toKey] || 0));
+
+    if (fromEl && startFromW > 0.001) {
+      this._bgmFadeWeights[toKey] = 0;
+      this._applyBgmVolumes();
+      this._safePlayBgm(toEl);
+      const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      const dur = BGM_CONFIG.crossfadeMs || 800;
+      this._bgmFadeTimer = window.setInterval(() => {
+        const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+        const k = Math.max(0, Math.min(1, (now - t0) / dur));
+        const ease = k * k * (3 - 2 * k);
+        this._bgmFadeWeights[fromKey] = startFromW * (1 - ease);
+        this._bgmFadeWeights[toKey] = startToW + (1 - startToW) * ease;
+        this._applyBgmVolumes();
+        if (k >= 1) {
+          this._clearBgmFadeTimer();
+          this._bgmFadeWeights[otherKey] = 0;
+          this._bgmFadeWeights[toKey] = 1;
+          if (fromEl && !fromEl.paused) {
+            try {
+              fromEl.pause();
+            } catch {
+              // ignore
+            }
+          }
+          this._applyBgmVolumes();
+        }
+      }, 25);
+    } else {
+      // Không có nhạc cũ đang phát -> tắt track kia và fade-in nhanh mượt track mới
+      if (this._bgmEls[otherKey] && !this._bgmEls[otherKey].paused) {
+        try {
+          this._bgmEls[otherKey].pause();
+        } catch {
+          // ignore
+        }
+      }
+      this._bgmFadeWeights[otherKey] = 0;
+      this._bgmFadeWeights[toKey] = 0;
+      this._applyBgmVolumes();
+      this._safePlayBgm(toEl);
+      const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      const dur = BGM_CONFIG.crossfadeMs || 800;
+      this._bgmFadeTimer = window.setInterval(() => {
+        const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+        const k = Math.max(0, Math.min(1, (now - t0) / dur));
+        const ease = k * k * (3 - 2 * k);
+        this._bgmFadeWeights[toKey] = ease;
+        this._applyBgmVolumes();
+        if (k >= 1) {
+          this._clearBgmFadeTimer();
+          this._bgmFadeWeights[toKey] = 1;
+          this._applyBgmVolumes();
+        }
+      }, 25);
+    }
+  }
+
+  _syncBgmPlayback() {
+    if (!this._bgmEnabled || !this._bgmDesiredKey) return;
+    if (this.muted || this._bgmHidden || !this.unlocked) return;
+
+    const targetKey = this._bgmDesiredKey;
+    const otherKey = targetKey === 'milestone' ? 'normal' : 'milestone';
+
+    // Nếu đã đang ở đúng bài: KHÔNG reset về 0:00, chỉ tiếp tục phát nếu đang tạm dừng (và không trong nhịp nghỉ)
+    if (this._bgmActiveKey === targetKey) {
+      const el = this._ensureBgmSrcLoaded(targetKey);
+      if (el && el.paused && !this._bgmRestTimer) {
+        // Đảm bảo track kia dừng hẳn để không bao giờ chồng 2 bài
+        const otherEl = this._bgmEls[otherKey];
+        if (otherEl && !otherEl.paused) {
+          try {
+            otherEl.pause();
+          } catch {
+            // ignore
+          }
+        }
+        this._bgmFadeWeights[otherKey] = 0;
+        this._bgmFadeWeights[targetKey] = 1;
+        this._applyBgmVolumes();
+        this._safePlayBgm(el);
+      }
+      return;
+    }
+
+    // Chuyển bài khác -> crossfade mượt (~0.8s)
+    const prevKey = this._bgmActiveKey;
+    this._startBgmCrossfade(prevKey, targetKey);
+  }
+
+  setBgmContext(stageId, inDungeon = false, enabled = true) {
+    this._bgmEnabled = Boolean(enabled);
+    const nextKey = getBgmTrackForStage(stageId, inDungeon);
+    this._bgmDesiredKey = nextKey;
+    if (!this._bgmEnabled) {
+      this._pauseAllBgm();
+      return;
+    }
+    this._syncBgmPlayback();
+  }
+
+  setVisibilityHidden(hidden) {
+    this._bgmHidden = Boolean(hidden);
+    if (this._bgmHidden) {
+      this._pauseAllBgm();
+      this._clearBgmDuckTimer();
+      this._bgmDuckPhase = 'idle';
+      this._bgmDuckMul = 1.0;
+    } else {
+      if (this.ctx && this.ctx.state === 'suspended' && !this.muted && this.unlocked) {
+        this.ctx.resume().catch(() => {});
+      }
+      this._syncAmbience();
+      this._syncBgmPlayback();
+    }
+  }
+
+  duckBgm() {
+    if (this.muted || this._bgmHidden || !this._bgmEnabled || !this.unlocked) return;
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    this._bgmDuckFrom = this._bgmDuckMul;
+    this._bgmDuckStartMs = now;
+    this._bgmDuckPhase = 'hold';
+    this._bgmDuckMul = Math.min(this._bgmDuckMul, BGM_CONFIG.duckRatio);
+    this._applyBgmVolumes();
+
+    // Chỉ dùng duy nhất 1 timer để nhiều vụ nổ liên tiếp không bị khựng/giật
+    if (this._bgmDuckTimer !== null) return;
+    this._bgmDuckTimer = window.setInterval(() => {
+      const t = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      const elapsed = t - this._bgmDuckStartMs;
+      const holdMs = BGM_CONFIG.duckHoldMs || 350;
+      const relMs = BGM_CONFIG.duckReleaseMs || 280;
+      if (this._bgmDuckPhase === 'hold') {
+        this._bgmDuckMul = BGM_CONFIG.duckRatio;
+        if (elapsed >= holdMs) {
+          this._bgmDuckPhase = 'release';
+          this._bgmDuckStartMs = t;
+        }
+      } else if (this._bgmDuckPhase === 'release') {
+        const k = Math.max(0, Math.min(1, elapsed / relMs));
+        const ease = 1 - Math.pow(1 - k, 2);
+        this._bgmDuckMul = BGM_CONFIG.duckRatio + (1.0 - BGM_CONFIG.duckRatio) * ease;
+        if (k >= 1) {
+          this._bgmDuckMul = 1.0;
+          this._bgmDuckPhase = 'idle';
+          this._clearBgmDuckTimer();
+        }
+      } else {
+        this._bgmDuckMul = 1.0;
+        this._clearBgmDuckTimer();
+      }
+      this._applyBgmVolumes();
+    }, 25);
+  }
+
   setMuted(mute) {
     this.muted = Boolean(mute);
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        window.localStorage.setItem(BGM_CONFIG.muteStorageKey, this.muted ? '1' : '0');
+      }
+    } catch {
+      // ignore storage errors
+    }
     if (this.master && this.ctx) {
       this.master.gain.setValueAtTime(this.muted ? 0 : 0.5, this.ctx.currentTime);
+    }
+    if (this.muted) {
+      this._pauseAllBgm();
+      this._clearBgmDuckTimer();
+      this._bgmDuckPhase = 'idle';
+      this._bgmDuckMul = 1.0;
+    } else if (this._bgmEnabled && !this._bgmHidden && this.unlocked) {
+      this._syncBgmPlayback();
     }
     this._syncAmbience();
   }
@@ -3148,6 +3489,7 @@ export class SoundEngine {
   // Tiếng nổ Quỷ Nguyệt Z (Nguyệt Húc) & đòn thứ 4 của Quỷ Nguyệt X (Tứ Phương Nguyệt Ảnh)
   playDemonExplosion(playbackRate = 0.94, gain = 0.94) {
     if (!this._canPlay('demonExp', 55)) return;
+    this.duckBgm();
     const p = this._randPitch(0.06);
     const sfxRes = this._playSfxBuffer('explosion', {
       playbackRate: playbackRate * p,
@@ -3352,6 +3694,7 @@ export class SoundEngine {
 
   playBossSlam() {
     if (!this._canPlay('bossSlam', 75)) return;
+    this.duckBgm();
     if (
       this._playSfxBuffer('explosion', {
         playbackRate: 0.82,
@@ -3447,6 +3790,7 @@ export class SoundEngine {
   // Boss gầm khi gục: sfx-roar.wav (rate 0.72, gain 0.9) tắt dần theo hiệu ứng tan biến + fallback tổng hợp
   playBossDefeatRoar() {
     if (!this._canPlay('bossDefeatRoar', 80)) return;
+    this.duckBgm();
     if (
       this._playSfxBuffer('roar', {
         playbackRate: 0.72,
@@ -3567,6 +3911,7 @@ export class SoundEngine {
 
   playPillarShatter() {
     if (!this._canPlay('pillarShatter', 70)) return;
+    this.duckBgm();
     const p = this._randPitch(0.08);
     const sfxRes = this._playSfxBuffer('explosion', {
       playbackRate: 0.74,
@@ -3630,6 +3975,9 @@ export class SoundEngine {
 
   playFruitSkill(fruitId, key) {
     if (!this._canPlay(`fruit_${fruitId}_${key}`, 55)) return;
+    if (key === 'x' || fruitId === 'flame' || fruitId === 'lightning') {
+      this.duckBgm();
+    }
     const p = this._randPitch(0.1);
     if (fruitId === 'rubber') {
       const sfxRes = this._playSfxBuffer('explosion', {
@@ -3758,6 +4106,7 @@ export class SoundEngine {
 
   playDragonMeteorImpact() {
     if (!this._canPlay('dragonMeteorImpact', 60)) return;
+    this.duckBgm();
     if (
       this._playSfxBuffer('explosion', {
         playbackRate: 0.78,
@@ -3807,6 +4156,7 @@ export class SoundEngine {
 
   playBossHalfArena() {
     if (!this._canPlay('bossHalfArena', 120)) return;
+    this.duckBgm();
     if (
       this._playSfxBuffer('explosion', {
         playbackRate: 0.82,

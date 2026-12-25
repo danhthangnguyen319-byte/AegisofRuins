@@ -9,15 +9,19 @@ import {
   BLESSING_STAGES,
   CAMERA,
   DEMON_MOON,
+  DEV_SWORD,
   DUNGEON,
   ENCOUNTER_FX,
   FRUIT_BY_ID,
   FRUITS,
   GRAPHICS,
   HOTBAR_SLOTS,
+  IGRIS,
   JUICE,
   PLAYER,
   REROLL_COSTS,
+  SKINS,
+  SKIN_BY_ID,
   STAGES,
   SWORDS,
   SWORD_BY_ID,
@@ -39,7 +43,7 @@ import {
   verifyDevAccessCode,
 } from './config.js';
 import { Player } from './player.js';
-import { Boss, DemonMoonMasterBoss, DungeonHoundEnemy, ThreeHeadedHoundBoss } from './boss.js';
+import { Boss, DemonMoonMasterBoss, DungeonHoundEnemy, IgrisBoss, IgrisShadowAlly, ThreeHeadedHoundBoss } from './boss.js';
 import { CombatSystem, DebrisPool, ParticlePool, SoundEngine, VfxPool, cameraPullInFraction } from './combat.js';
 
 // ===== DOM refs =====
@@ -100,6 +104,7 @@ const skillShopModal = document.getElementById('skill-shop-modal');
 const skillShopSubtitle = document.getElementById('skill-shop-subtitle');
 const tabShopFruits = document.getElementById('tab-shop-fruits');
 const tabShopSwords = document.getElementById('tab-shop-swords');
+const tabShopSkins = document.getElementById('tab-shop-skins');
 const shopCoinsEl = document.getElementById('shop-coins');
 const skillShopListEl = document.getElementById('skill-shop-list');
 const btnShopClose = document.getElementById('btn-shop-close');
@@ -137,16 +142,26 @@ const hotbarSwordLabel = document.getElementById('hotbar-sword-label');
 const hotbarSlotFruit = document.getElementById('hotbar-slot-fruit');
 const hotbarFruitIconWrap = document.getElementById('hotbar-fruit-icon-wrap');
 const hotbarFruitLabel = document.getElementById('hotbar-fruit-label');
+const hotbarSlot4IconWrap = document.getElementById('hotbar-slot4-icon-wrap');
 
 const npcInteractBtn = document.getElementById('npc-interact-btn');
 const npcInteractLabel = document.getElementById('npc-interact-label');
 const npcDialogueModal = document.getElementById('npc-dialogue-modal');
+const npcDialogueCard = npcDialogueModal ? npcDialogueModal.querySelector('.npc-dialogue-card') : null;
 const npcDialogueKicker = document.getElementById('npc-dialogue-kicker');
+const npcDialogueTitle = document.getElementById('npc-dialogue-title');
 const npcDialogueText = document.getElementById('npc-dialogue-text');
 const npcBtnLater = document.getElementById('npc-btn-later');
 const npcBtnEnterDungeon = document.getElementById('npc-btn-enter-dungeon');
+const npcBtnEnterIgris = document.getElementById('npc-btn-enter-igris');
 const npcBtnClaimUnlock = document.getElementById('npc-btn-claim-unlock');
+const npcBtnIgrisReturn = document.getElementById('npc-btn-igris-return');
+const ariseHudWrap = document.getElementById('arise-hud-wrap');
+const ariseActionBtn = document.getElementById('arise-action-btn');
+const ariseActionLabel = document.getElementById('arise-action-label');
+const ariseFeedbackText = document.getElementById('arise-feedback-text');
 const demonUnlockModal = document.getElementById('demon-unlock-modal');
+const demonUnlockIconWrap = document.getElementById('demon-unlock-icon-wrap');
 const demonUnlockSkills = document.getElementById('demon-unlock-skills');
 const btnDemonReturnStage10 = document.getElementById('btn-demon-return-stage10');
 const btnDungeonRetryFloor = document.getElementById('btn-dungeon-retry-floor');
@@ -525,6 +540,28 @@ const SKY_P2 = {
   fog: new THREE.Color(0x8299ae),
   bg: new THREE.Color(0x435b73),
 };
+const SAND_SKY_P1 = {
+  top: new THREE.Color(0x7c4618),
+  mid: new THREE.Color(0xc97d2e),
+  horizon: new THREE.Color(0xf2c67e),
+  bottom: new THREE.Color(0x8f5d2a),
+  cloud: new THREE.Color(0xffe1ac),
+  fog: new THREE.Color(0xd9a05c),
+  bg: new THREE.Color(0xc97d2e),
+};
+const SAND_SKY_P2 = {
+  top: new THREE.Color(0x522b0e),
+  mid: new THREE.Color(0x9b5a20),
+  horizon: new THREE.Color(0xdba25e),
+  bottom: new THREE.Color(0x69401c),
+  cloud: new THREE.Color(0xf0c283),
+  fog: new THREE.Color(0xb67b3e),
+  bg: new THREE.Color(0x9b5a20),
+};
+const DEFAULT_SKY_BOTTOM = SKY_P1.bottom.clone();
+const DEFAULT_SKY_HORIZON = SKY_P1.horizon.clone();
+const DEFAULT_SKY_CLOUD = SKY_P1.cloud.clone();
+const DEFAULT_SKY_FOG = SKY_P1.fog.clone();
 const _tmpColor = new THREE.Color();
 
 const scene = new THREE.Scene();
@@ -625,6 +662,338 @@ let sunFlareGroup = null;
 let dustPoints = null;
 let dustVelocities = null;
 let skyStormBlend = 0;
+let activeSkyMode = 'default'; // 'default' | 'stage10' | 'stage25'
+let sandPoints = null;
+let sandVelocities = null;
+let mysticSkyMesh = null;
+let mysticSkyTex = null;
+let mysticStars = null;
+let mysticStarGeo = null;
+let mysticStarMat = null;
+
+function disposeStageSpecialSky() {
+  if (sandPoints) {
+    scene.remove(sandPoints);
+    sandPoints.geometry?.dispose?.();
+    sandPoints.material?.dispose?.();
+    sandPoints = null;
+    sandVelocities = null;
+  }
+  if (mysticStars) {
+    scene.remove(mysticStars);
+    mysticStarGeo?.dispose?.();
+    mysticStarMat?.dispose?.();
+    mysticStars = null;
+    mysticStarGeo = null;
+    mysticStarMat = null;
+  }
+  if (mysticSkyMesh) {
+    scene.remove(mysticSkyMesh);
+    mysticSkyMesh.geometry?.dispose?.();
+    mysticSkyMesh.material?.dispose?.();
+    mysticSkyMesh = null;
+  }
+  if (mysticSkyTex) {
+    mysticSkyTex.dispose();
+    mysticSkyTex = null;
+  }
+}
+
+function buildSandstormParticles() {
+  const isHigh = currentQuality === 'HIGH';
+  const count = isHigh ? 190 : 90;
+  const positions = new Float32Array(count * 3);
+  sandVelocities = new Float32Array(count * 3);
+  const spread = ARENA.radius + 11;
+  for (let i = 0; i < count; i++) {
+    positions[i * 3] = (Math.random() * 2 - 1) * spread;
+    positions[i * 3 + 1] = 0.35 + Math.random() * 8.6;
+    positions[i * 3 + 2] = (Math.random() * 2 - 1) * spread;
+    sandVelocities[i * 3] = 10.5 + Math.random() * 7.5;
+    sandVelocities[i * 3 + 1] = -0.35 + Math.random() * 0.7;
+    sandVelocities[i * 3 + 2] = 1.6 + Math.random() * 2.4;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  const mat = new THREE.PointsMaterial({
+    color: 0xffd28a,
+    size: isHigh ? 0.24 : 0.28,
+    transparent: true,
+    opacity: isHigh ? 0.56 : 0.44,
+    depthWrite: false,
+    fog: true,
+  });
+  sandPoints = new THREE.Points(geo, mat);
+  sandPoints.frustumCulled = false;
+  scene.add(sandPoints);
+}
+
+function createMysticSkyTexture() {
+  const w = 1024;
+  const h = 512;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d');
+
+  // Nền trời vũ trụ tím-chàm huyền ảo
+  const grad = ctx.createLinearGradient(0, 0, 0, h);
+  grad.addColorStop(0.0, '#120a2f');
+  grad.addColorStop(0.28, '#21144f');
+  grad.addColorStop(0.5, '#2b1b5e');
+  grad.addColorStop(0.68, '#3b1e58');
+  grad.addColorStop(0.84, '#1b1a44');
+  grad.addColorStop(1.0, '#0c0b24');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, w, h);
+
+  // Dải cực quang đa sắc (cyan, magenta, vàng kim)
+  const ribbons = [
+    { y: 150, amp: 28, freq: 2.0, phase: 0.4, color: 'rgba(56, 232, 255, 0.28)', width: 58 },
+    { y: 192, amp: 34, freq: 3.0, phase: 1.8, color: 'rgba(232, 72, 212, 0.26)', width: 64 },
+    { y: 228, amp: 22, freq: 2.0, phase: 3.1, color: 'rgba(255, 206, 86, 0.22)', width: 42 },
+    { y: 120, amp: 24, freq: 4.0, phase: 0.9, color: 'rgba(130, 120, 255, 0.24)', width: 46 },
+  ];
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  for (const rb of ribbons) {
+    ctx.beginPath();
+    for (let x = 0; x <= w; x += 8) {
+      const t = (x / w) * Math.PI * 2;
+      const py = rb.y + Math.sin(t * rb.freq + rb.phase) * rb.amp + Math.cos(t * (rb.freq + 1) - rb.phase) * (rb.amp * 0.35);
+      if (x === 0) ctx.moveTo(x, py);
+      else ctx.lineTo(x, py);
+    }
+    ctx.strokeStyle = rb.color;
+    ctx.lineWidth = rb.width;
+    ctx.lineCap = 'round';
+    ctx.stroke();
+
+    ctx.strokeStyle = rb.color.replace(/0\.\d+\)$/, '0.45)');
+    ctx.lineWidth = rb.width * 0.22;
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // Ấn ký thiên văn đồng tâm & đường vạch cổ ngữ trên vòm trời
+  const drawSealRing = (cx, cy, r, color, dashes = false) => {
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.6;
+    if (dashes) ctx.setLineDash([8, 10]);
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(a) * (r - 6), cy + Math.sin(a) * (r - 6));
+      ctx.lineTo(cx + Math.cos(a) * (r + 6), cy + Math.sin(a) * (r + 6));
+      ctx.stroke();
+    }
+    ctx.restore();
+  };
+  drawSealRing(w * 0.25, 138, 56, 'rgba(255, 222, 138, 0.36)', false);
+  drawSealRing(w * 0.25, 138, 78, 'rgba(104, 240, 255, 0.28)', true);
+  drawSealRing(w * 0.75, 162, 62, 'rgba(244, 134, 255, 0.32)', false);
+  drawSealRing(w * 0.75, 162, 86, 'rgba(255, 214, 118, 0.24)', true);
+
+  // Chòm sao nối nét
+  const constellations = [
+    [[110, 88], [156, 74], [196, 102], [234, 86], [268, 122]],
+    [[410, 96], [448, 72], [492, 92], [536, 118], [574, 88]],
+    [[648, 112], [692, 82], [730, 108], [776, 76]],
+    [[862, 126], [904, 92], [948, 112], [984, 82]],
+  ];
+  ctx.strokeStyle = 'rgba(196, 232, 255, 0.42)';
+  ctx.lineWidth = 1.25;
+  for (const pts of constellations) {
+    ctx.beginPath();
+    pts.forEach(([x, y], idx) => {
+      if (idx === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+    for (const [x, y] of pts) {
+      ctx.fillStyle = '#fff9df';
+      ctx.beginPath();
+      ctx.arc(x, y, 2.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Bụi sao lấp lánh khắp vòm trời
+  const colors = ['#ffffff', '#a5f3fc', '#f9a8d4', '#fde68a', '#c4b5fd'];
+  for (let i = 0; i < 320; i++) {
+    const sx = Math.random() * w;
+    const sy = Math.random() * h * 0.78;
+    const sr = 0.6 + Math.random() * 1.9;
+    ctx.fillStyle = colors[i % colors.length];
+    ctx.globalAlpha = 0.35 + Math.random() * 0.62;
+    ctx.beginPath();
+    ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+
+  // Vầng nhật/nguyệt huyền ảo ngang chân trời
+  const gGlow = ctx.createLinearGradient(0, h * 0.44, 0, h * 0.64);
+  gGlow.addColorStop(0.0, 'rgba(255, 198, 112, 0.0)');
+  gGlow.addColorStop(0.5, 'rgba(116, 212, 255, 0.24)');
+  gGlow.addColorStop(1.0, 'rgba(232, 92, 200, 0.0)');
+  ctx.fillStyle = gGlow;
+  ctx.fillRect(0, h * 0.44, w, h * 0.2);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function buildMysticSkyDome() {
+  mysticSkyTex = createMysticSkyTexture();
+  const geo = new THREE.SphereGeometry(138, 32, 20);
+  const mat = new THREE.MeshBasicMaterial({
+    map: mysticSkyTex,
+    side: THREE.BackSide,
+    depthWrite: false,
+    fog: false,
+  });
+  mysticSkyMesh = new THREE.Mesh(geo, mat);
+  scene.add(mysticSkyMesh);
+
+  if (currentQuality === 'HIGH') {
+    const starCount = 150;
+    const pos = new Float32Array(starCount * 3);
+    const col = new Float32Array(starCount * 3);
+    const palette = [
+      new THREE.Color(0x9ff6ff),
+      new THREE.Color(0xffb5f0),
+      new THREE.Color(0xffe79e),
+      new THREE.Color(0xffffff),
+    ];
+    for (let i = 0; i < starCount; i++) {
+      const theta = Math.random() * Math.PI * 2;
+      const phi = Math.random() * Math.PI * 0.44;
+      const rad = 98 + Math.random() * 24;
+      pos[i * 3] = Math.sin(phi) * Math.cos(theta) * rad;
+      pos[i * 3 + 1] = Math.cos(phi) * rad + 6;
+      pos[i * 3 + 2] = Math.sin(phi) * Math.sin(theta) * rad;
+      const c = palette[i % palette.length];
+      col[i * 3] = c.r * 1.18;
+      col[i * 3 + 1] = c.g * 1.18;
+      col[i * 3 + 2] = c.b * 1.18;
+    }
+    mysticStarGeo = new THREE.BufferGeometry();
+    mysticStarGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    mysticStarGeo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    mysticStarMat = new THREE.PointsMaterial({
+      size: 0.92,
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.88,
+      depthWrite: false,
+      fog: false,
+      toneMapped: false,
+      blending: THREE.AdditiveBlending,
+    });
+    mysticStars = new THREE.Points(mysticStarGeo, mysticStarMat);
+    scene.add(mysticStars);
+  }
+}
+
+function applyStageSkyEnvironment(idx) {
+  disposeStageSpecialSky();
+  if (inDungeon) {
+    if (skyMesh) skyMesh.visible = false;
+    return;
+  }
+  const preset = GRAPHICS[currentQuality];
+  const st = STAGES[Math.max(0, Math.min(STAGES.length - 1, idx))];
+
+  if (idx === 9) {
+    // Màn 10: Bầu trời bão cát sa mạc (sáng rõ để nhìn chiêu đỏ & boss)
+    activeSkyMode = 'stage10';
+    if (skyMesh) skyMesh.visible = true;
+    SKY_P1.top.copy(SAND_SKY_P1.top);
+    SKY_P1.mid.copy(SAND_SKY_P1.mid);
+    SKY_P1.horizon.copy(SAND_SKY_P1.horizon);
+    SKY_P1.bottom.copy(SAND_SKY_P1.bottom);
+    SKY_P1.cloud.copy(SAND_SKY_P1.cloud);
+    SKY_P1.fog.copy(SAND_SKY_P1.fog);
+    SKY_P1.bg.copy(SAND_SKY_P1.bg);
+    hemiLight.color.setHex(0xffddb0);
+    hemiLight.groundColor.setHex(0x6e4a28);
+    keyLight.color.setHex(0xffe9c2);
+    keyLight.position.set(18, 34, 14);
+    rimLight.color.setHex(0xffc985);
+    scene.background.copy(SAND_SKY_P1.bg);
+    fog.color.copy(SAND_SKY_P1.fog);
+    fog.density = preset.useStandardMaterial ? 0.0115 : 0.0075;
+    scene.fog = fog;
+    if (sunFlareGroup) sunFlareGroup.visible = Boolean(preset.showSunFlare);
+    for (let i = 0; i < sunbeams.length; i++) {
+      sunbeams[i].visible = i < preset.sunbeamsVisible;
+    }
+    buildSandstormParticles();
+    return;
+  }
+
+  if (idx === 24) {
+    // Màn 25: Vòm trời huyền ảo đa sắc xoay chậm
+    activeSkyMode = 'stage25';
+    if (skyMesh) skyMesh.visible = false;
+    if (sunFlareGroup) sunFlareGroup.visible = false;
+    for (let i = 0; i < sunbeams.length; i++) {
+      sunbeams[i].visible = false;
+    }
+    hemiLight.color.setHex(0xb8c8ff);
+    hemiLight.groundColor.setHex(0x3a2654);
+    keyLight.color.setHex(0xfff1d6);
+    keyLight.position.set(16, 36, 12);
+    rimLight.color.setHex(0xd4a8ff);
+    scene.background.setHex(0x1f1446);
+    if (preset.fogEnabled) {
+      fog.color.setHex(0x2d1f54);
+      fog.density = 0.0042;
+      scene.fog = fog;
+    } else {
+      scene.fog = null;
+    }
+    buildMysticSkyDome();
+    return;
+  }
+
+  // Mặc định & Màn 20 (giữ nguyên 100%)
+  activeSkyMode = 'default';
+  if (skyMesh) skyMesh.visible = true;
+  SKY_P1.top.setHex(st.skyTop);
+  SKY_P1.mid.setHex(st.skyMid);
+  SKY_P1.horizon.copy(DEFAULT_SKY_HORIZON);
+  SKY_P1.bottom.copy(DEFAULT_SKY_BOTTOM);
+  SKY_P1.cloud.copy(DEFAULT_SKY_CLOUD);
+  SKY_P1.fog.copy(DEFAULT_SKY_FOG);
+  SKY_P1.bg.setHex(st.skyMid);
+  hemiLight.color.setHex(0xb5d9ff);
+  hemiLight.groundColor.setHex(0x3b4452);
+  keyLight.color.setHex(0xfff4db);
+  keyLight.position.set(16, 36, 12);
+  rimLight.color.setHex(0xd4e8ff);
+  scene.background.copy(SKY_P1.bg);
+  fog.color.copy(SKY_P1.fog);
+  if (preset.fogEnabled) {
+    fog.density = preset.fogDensity;
+    scene.fog = fog;
+  } else {
+    scene.fog = null;
+  }
+  if (sunFlareGroup) sunFlareGroup.visible = Boolean(preset.showSunFlare);
+  for (let i = 0; i < sunbeams.length; i++) {
+    sunbeams[i].visible = i < preset.sunbeamsVisible;
+  }
+}
 
 function buildSkyDome() {
   const skyGeo = new THREE.SphereGeometry(142, 28, 18);
@@ -1131,6 +1500,8 @@ let distantRuinsMesh = null;
 let currentArenaThemeId = null;
 let sanctuaryNpc = null;
 const sanctuaryMeshes = [];
+let heraldNpc = null;
+const heraldMeshes = [];
 
 function trackArenaGeo(geo) {
   arenaDisposables.geometries.push(geo);
@@ -1169,6 +1540,8 @@ function disposeCurrentArena() {
   distantRuinsMesh = null;
   sanctuaryNpc = null;
   sanctuaryMeshes.length = 0;
+  heraldNpc = null;
+  heraldMeshes.length = 0;
 }
 
 function createArenaTextures(size, buildPbrMaps, themeId) {
@@ -1835,6 +2208,9 @@ function buildArenaForTheme(themeId) {
   if (themeId === 'stage10' && !progress.hasDemonMoonStyle) {
     buildStage10Sanctuary(stoneMat, trimMat, rockUnderMat);
   }
+  if ((themeId === 'stage5' || themeId === 'stage15') && !progress.hasIgrisShadow) {
+    buildIgrisHeraldTerrace(stoneMat, trimMat, rockUnderMat, themeId === 'stage15');
+  }
 }
 
 function buildStage10Sanctuary(stoneMat, trimMat, rockUnderMat) {
@@ -2016,9 +2392,184 @@ function stage10CameraPull(px, pz, desiredX, desiredZ, pillarsArg) {
   return cameraPullInFraction(px, pz, desiredX, desiredZ, pillarsArg, ARENA.radius - 0.45, 0.55);
 }
 
+function buildIgrisHeraldTerrace(stoneMat, trimMat, rockUnderMat, isStage15) {
+  const H = IGRIS.herald;
+  const sGroup = new THREE.Group();
+  const bridgeLen = Math.abs(H.terraceBridgeEndX - H.terraceBridgeStartX);
+  const bridgeMidX = (H.terraceBridgeStartX + H.terraceBridgeEndX) * 0.5;
+
+  // Cầu đá phương Tây dẫn sang đài đá Sứ Giả Ngai Trống
+  const deckGeo = trackArenaGeo(new THREE.BoxGeometry(bridgeLen + 1.8, 0.72, 4.4));
+  const deck = new THREE.Mesh(deckGeo, stoneMat.std);
+  deck.position.set(bridgeMidX, -0.36, 0);
+  deck.receiveShadow = true;
+  deck.userData.matEntry = stoneMat;
+  sGroup.add(deck);
+
+  const railGeo = trackArenaGeo(new THREE.BoxGeometry(bridgeLen + 1.0, 0.36, 0.26));
+  for (const sz of [-2.12, 2.12]) {
+    const rail = new THREE.Mesh(railGeo, trimMat.std);
+    rail.position.set(bridgeMidX, 0.18, sz);
+    rail.userData.matEntry = trimMat;
+    sGroup.add(rail);
+  }
+
+  const tx = H.terraceX;
+  const tz = H.terraceZ;
+  const tr = H.terraceRadius;
+  const terrace = new THREE.Mesh(trackArenaGeo(new THREE.CylinderGeometry(tr, tr + 0.45, 0.9, 28)), stoneMat.std);
+  terrace.position.set(tx, -0.45, tz);
+  terrace.receiveShadow = true;
+  terrace.userData.matEntry = stoneMat;
+  sGroup.add(terrace);
+
+  const baseRock = new THREE.Mesh(trackArenaGeo(new THREE.CylinderGeometry(tr + 0.45, tr + 2.8, 6.2, 18)), rockUnderMat.std);
+  baseRock.position.set(tx, -3.9, tz);
+  baseRock.userData.matEntry = rockUnderMat;
+  sGroup.add(baseRock);
+
+  const curbGeo = trackArenaGeo(new THREE.TorusGeometry(tr, 0.24, 8, 32));
+  curbGeo.rotateX(Math.PI / 2);
+  const curb = new THREE.Mesh(curbGeo, trimMat.std);
+  curb.position.set(tx, 0.08, tz);
+  curb.userData.matEntry = trimMat;
+  sGroup.add(curb);
+
+  // Vòng ấn xanh dương-tím huyền bí trên bục đá
+  const sealMat = new THREE.MeshBasicMaterial({
+    color: isStage15 ? 0x608dff : 0x5c47c9,
+    transparent: true,
+    opacity: 0.72,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  arenaDisposables.materials.push(sealMat);
+  const sealGeo = trackArenaGeo(new THREE.RingGeometry(1.75, 2.08, 32));
+  sealGeo.rotateX(-Math.PI / 2);
+  const sealMesh = new THREE.Mesh(sealGeo, sealMat);
+  sealMesh.position.set(tx - 0.45, 0.03, tz);
+  sGroup.add(sealMesh);
+
+  const orbMat = new THREE.MeshBasicMaterial({
+    color: isStage15 ? 0x64b5f6 : 0x8b6dff,
+    toneMapped: false,
+  });
+  arenaDisposables.materials.push(orbMat);
+  const postGeo = trackArenaGeo(new THREE.CylinderGeometry(0.22, 0.28, 2.4, 7));
+  const orbGeo = trackArenaGeo(new THREE.OctahedronGeometry(0.24, 0));
+  for (const lz of [-3.3, 3.3]) {
+    const post = new THREE.Mesh(postGeo, stoneMat.std);
+    post.position.set(tx - 1.3, 1.2, lz);
+    post.userData.matEntry = stoneMat;
+    sGroup.add(post);
+    const orb = new THREE.Mesh(orbGeo, orbMat);
+    orb.position.set(tx - 1.3, 2.6, lz);
+    sGroup.add(orb);
+  }
+
+  // Mô hình NPC "Sứ Giả Ngai Trống" áo choàng trùm đầu đen–xanh tím (KHÔNG PHẢI Igris!)
+  const npcGrp = new THREE.Group();
+  const npcX = tx - 0.45;
+  const npcZ = tz;
+  npcGrp.position.set(npcX, 0, npcZ);
+  npcGrp.rotation.y = Math.PI / 2;
+
+  const cloakOuter = regArenaMat(
+    { color: 0x0e1326, emissive: 0x161b48, emissiveIntensity: 0.45, roughness: 0.72, metalness: 0.14 },
+    { color: 0x182040 },
+  );
+  const trimBlue = regArenaMat(
+    { color: 0x3b4d8a, emissive: 0x2952cc, emissiveIntensity: 0.55, roughness: 0.5 },
+    { color: 0x4b62ad },
+  );
+  const voidFace = new THREE.MeshBasicMaterial({ color: 0x04060d });
+  const eyeMat = new THREE.MeshBasicMaterial({ color: 0x89b4ff, toneMapped: false });
+  arenaDisposables.materials.push(voidFace, eyeMat);
+
+  // Flowing tall hooded robe cone
+  const robeMesh = new THREE.Mesh(trackArenaGeo(new THREE.CylinderGeometry(0.28, 0.78, 2.05, 14)), cloakOuter.std);
+  robeMesh.position.y = 1.02;
+  robeMesh.userData.matEntry = cloakOuter;
+  npcGrp.add(robeMesh);
+
+  // Mantle cape over shoulders
+  const mantle = new THREE.Mesh(trackArenaGeo(new THREE.CylinderGeometry(0.42, 0.62, 0.72, 12)), trimBlue.std);
+  mantle.position.y = 1.72;
+  mantle.userData.matEntry = trimBlue;
+  npcGrp.add(mantle);
+
+  // Pointed deep hooded cowl
+  const hood = new THREE.Mesh(trackArenaGeo(new THREE.ConeGeometry(0.36, 0.82, 12)), cloakOuter.std);
+  hood.position.set(0, 2.34, -0.06);
+  hood.rotation.x = -0.18;
+  hood.userData.matEntry = cloakOuter;
+  npcGrp.add(hood);
+
+  // Dark shadowed interior + two subtle pale blue eyes
+  const faceSphere = new THREE.Mesh(trackArenaGeo(new THREE.SphereGeometry(0.18, 10, 8)), voidFace);
+  faceSphere.position.set(0, 2.08, 0.14);
+  npcGrp.add(faceSphere);
+  const eyeGeo = trackArenaGeo(new THREE.SphereGeometry(0.028, 6, 6));
+  for (const sx of [-0.065, 0.065]) {
+    const eye = new THREE.Mesh(eyeGeo, eyeMat);
+    eye.position.set(sx, 2.1, 0.29);
+    npcGrp.add(eye);
+  }
+
+  // Faint dark blue-violet aura ring floating behind shoulders
+  const auraGeo = trackArenaGeo(new THREE.TorusGeometry(0.75, 0.022, 6, 28));
+  const auraRing = new THREE.Mesh(auraGeo, sealMat);
+  auraRing.position.set(0, 1.8, -0.35);
+  npcGrp.add(auraRing);
+
+  sGroup.add(npcGrp);
+  arenaGroup.add(sGroup);
+  heraldMeshes.push(sGroup);
+  heraldNpc = {
+    group: npcGrp,
+    sealMesh,
+    auraRing,
+    x: npcX,
+    z: npcZ,
+    isStage15,
+  };
+}
+
+function heraldClampBounds(x, z) {
+  const r = Math.hypot(x, z);
+  if (r <= ARENA.playerMaxRadius) return { x, z };
+  const H = IGRIS.herald;
+  const maxTerraceR = H.terraceRadius - 0.65;
+  const dTerrace = Math.hypot(x - H.terraceX, z - H.terraceZ);
+  if (dTerrace <= maxTerraceR) return { x, z };
+  const onBridge = x <= -15.8 && x >= -26.8 && Math.abs(z) <= 1.85;
+  if (onBridge) return { x, z };
+
+  if (x < -16.0) {
+    if (x <= -25.0) {
+      const s = maxTerraceR / Math.max(1e-4, dTerrace);
+      return { x: H.terraceX + (x - H.terraceX) * s, z: H.terraceZ + (z - H.terraceZ) * s };
+    }
+    return {
+      x: THREE.MathUtils.clamp(x, -26.8, -16.0),
+      z: THREE.MathUtils.clamp(z, -1.85, 1.85),
+    };
+  }
+  const s = ARENA.playerMaxRadius / Math.max(1e-4, r);
+  return { x: x * s, z: z * s };
+}
+
+function heraldCameraPull(px, pz, desiredX, desiredZ, pillarsArg) {
+  if (px <= -15.5 || desiredX <= -15.5) return 1.0;
+  return cameraPullInFraction(px, pz, desiredX, desiredZ, pillarsArg, ARENA.radius - 0.45, 0.55);
+}
+
 function syncStage10BoundsHandler() {
   if (!inDungeon && stageIndex === 9 && !progress.hasDemonMoonStyle) {
     player.setBoundsHandlers(stage10ClampBounds, stage10CameraPull);
+  } else if (!inDungeon && (stageIndex === 4 || stageIndex === 14) && !progress.hasIgrisShadow) {
+    player.setBoundsHandlers(heraldClampBounds, heraldCameraPull);
   } else if (!inDungeon) {
     player.setBoundsHandlers(null, null);
   }
@@ -2029,7 +2580,10 @@ function ensureArenaTheme(themeId) {
   const needsSanctuaryRebuild =
     target === 'stage10' &&
     ((!progress.hasDemonMoonStyle && !sanctuaryNpc) || (progress.hasDemonMoonStyle && sanctuaryNpc));
-  if (currentArenaThemeId !== target || needsSanctuaryRebuild) {
+  const needsHeraldRebuild =
+    (target === 'stage5' || target === 'stage15') &&
+    ((!progress.hasIgrisShadow && !heraldNpc) || (progress.hasIgrisShadow && heraldNpc));
+  if (currentArenaThemeId !== target || needsSanctuaryRebuild || needsHeraldRebuild) {
     buildArenaForTheme(target);
     applyGraphicsQuality(currentQuality);
   }
@@ -2045,17 +2599,23 @@ const particles = new ParticlePool(scene, GRAPHICS.HIGH.sparkPoolSize, GRAPHICS.
 const debris = new DebrisPool(scene, GRAPHICS.HIGH.debrisPoolSize);
 const vfx = new VfxPool(scene);
 const sound = new SoundEngine();
+syncAudioUI();
 const progress = loadProgress();
 const player = new Player(scene);
 player.setVfx(vfx);
 player.setParticles(particles);
+player.setDevMode(isDevModeActive());
 player.setStageContext(1, progress.activeBlessing, false);
 player.setEquippedFruit(progress.equippedFruit);
 player.setEquippedSword(progress.equippedSword);
 player.setDemonMoonStyle(progress.hasDemonMoonStyle);
+player.setEquippedSkin(progress.equippedSkin);
 player.reset();
+if (demonUnlockIconWrap) mountDemonMoonIconImg(demonUnlockIconWrap, 48, '');
 const boss = new Boss(scene);
 boss.spawnWave(0, 4, 0, -5.5, 0, { progress, playerMaxHp: player.maxHp });
+const igrisAlly = new IgrisShadowAlly(scene);
+igrisAlly.setVisible(false);
 
 let rawViewportW = window.innerWidth;
 let rawViewportH = window.innerHeight;
@@ -2245,21 +2805,40 @@ function applyGraphicsQuality(qualityId) {
   keyLight.intensity = preset.useStandardMaterial ? 1.62 : 1.65;
   rimLight.intensity = preset.useStandardMaterial ? 0.68 : 0.6;
 
-  if (preset.fogEnabled) {
+  if (!inDungeon && activeSkyMode === 'stage10') {
+    fog.color.copy(SAND_SKY_P1.fog);
+    fog.density = preset.useStandardMaterial ? 0.0115 : 0.0075;
+    scene.fog = fog;
+  } else if (!inDungeon && activeSkyMode === 'stage25') {
+    if (preset.fogEnabled) {
+      fog.color.setHex(0x2d1f54);
+      fog.density = 0.0042;
+      scene.fog = fog;
+    } else {
+      scene.fog = null;
+    }
+  } else if (preset.fogEnabled) {
     fog.density = preset.fogDensity;
     scene.fog = fog;
   } else {
     scene.fog = null;
   }
 
-  if (sunFlareGroup) sunFlareGroup.visible = !inDungeon && Boolean(preset.showSunFlare);
+  if (sunFlareGroup) sunFlareGroup.visible = !inDungeon && activeSkyMode !== 'stage25' && Boolean(preset.showSunFlare);
   if (distantRuinsMesh) distantRuinsMesh.visible = !inDungeon && Boolean(preset.useStandardMaterial);
-  if (dustPoints) dustPoints.visible = !inDungeon && Boolean(preset.showDustMotes);
+  if (dustPoints) dustPoints.visible = !inDungeon && activeSkyMode === 'default' && Boolean(preset.showDustMotes);
   if (oceanGlintMesh) oceanGlintMesh.visible = !inDungeon && Boolean(preset.oceanSpecular);
+  if (!inDungeon && activeSkyMode === 'stage10') {
+    disposeStageSpecialSky();
+    buildSandstormParticles();
+  } else if (!inDungeon && activeSkyMode === 'stage25') {
+    disposeStageSpecialSky();
+    buildMysticSkyDome();
+  }
   activeWindCap = inDungeon ? 0 : (preset.windRibbonCount || (preset.useStandardMaterial ? 14 : 7));
   for (let i = 0; i < sunbeams.length; i++) {
     const beam = sunbeams[i];
-    beam.visible = !inDungeon && i < preset.sunbeamsVisible;
+    beam.visible = !inDungeon && activeSkyMode !== 'stage25' && i < preset.sunbeamsVisible;
     beam.material.opacity = preset.useStandardMaterial ? beam.userData.baseOpacity : 0.075;
   }
 
@@ -2287,6 +2866,7 @@ function applyGraphicsQuality(qualityId) {
 
   player.setGraphicsQuality(preset);
   boss.setGraphicsQuality(preset);
+  igrisAlly.setGraphicsQuality(preset);
   particles.setGraphicsQuality(preset);
   debris.setGraphicsQuality(preset);
   combat.setGraphicsQuality(preset);
@@ -2346,9 +2926,18 @@ function syncFruitAndWeaponHUD() {
     hotbarBrawlerLabel.textContent = hasDemon ? DEMON_MOON.shortName : 'Quyền';
   }
 
-  // Icon nút Đánh khớp vũ khí đang dùng (Quỷ Nguyệt / Quyền / Kiếm đang trang bị)
+  // Icon nút Đánh khớp vũ khí đang dùng (Quỷ Nguyệt / Quyền / Kiếm thật / Kiếm DEV)
+  const useDevSword = activeWeapon === 'dev_sword';
   btnAttack.classList.toggle('is-demon-moon', useDemonBrawler);
-  if (useDemonBrawler) {
+  btnAttack.classList.toggle('is-dev-sword', useDevSword);
+  if (useDevSword) {
+    if (touchAttackIcon.dataset.renderedWeapon !== 'dev_sword') {
+      touchAttackIcon.innerHTML = `<svg class="svg-2tone" viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="#facc15" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 17.5L3 6V3h3l11.5 11.5" fill="rgba(220,38,38,0.45)"></path><path d="M7 15l12-12 2 2-12 12"></path><path d="M5 13l6 6"></path><path d="M4 20l3-3"></path><path d="M19 14l1 4-4-1"></path></svg>`;
+      touchAttackIcon.dataset.renderedWeapon = 'dev_sword';
+    }
+    touchAttackLabel.textContent = DEV_SWORD.shortName;
+    deskAttackTitle.textContent = DEV_SWORD.name;
+  } else if (useDemonBrawler) {
     if (touchAttackIcon.dataset.renderedWeapon !== 'demon') {
       mountDemonMoonIconImg(touchAttackIcon, 30, '');
       touchAttackIcon.dataset.renderedWeapon = 'demon';
@@ -2395,7 +2984,11 @@ function syncFruitAndWeaponHUD() {
   }
 
   for (const btn of hotbarButtons) {
-    btn.classList.toggle('is-equipped', btn.dataset.slot === player.equippedSlot);
+    const slotId = btn.dataset.slot;
+    btn.classList.toggle(
+      'is-equipped',
+      slotId === player.equippedSlot || (slotId === 'locked_4' && player.equippedSlot === 'dev_sword'),
+    );
   }
 
   // Nút Z & X hiện khi cầm Trái (Ô 3) HOẶC cầm Quỷ Nguyệt Quyền (Ô 1 đã mở khóa)
@@ -2443,11 +3036,12 @@ function selectHotbarSlot(slotId, silent = false) {
       return;
     }
     if (slotId === 'locked_4') {
-      player.empowered = true;
-      player.empowerTimer = PLAYER.perfectDodge.empowerDuration;
-      sound.playPerfectDodge();
-      if (!silent) showCallout('CƯỜNG HÓA 2X!', false, 0.9);
-      updateHud(0.016);
+      player.setEquippedSlot('dev_sword');
+      syncFruitAndWeaponHUD();
+      sound.playSwordEquip();
+      if (!silent && gameState === 'playing') {
+        showCallout('KIẾM VÔ HẠN (DEV)', false, 0.78);
+      }
       return;
     }
     const ids = FRUITS.map((f) => f.id);
@@ -2611,7 +3205,8 @@ btnPauseRestart.addEventListener('click', () => {
   pausedFromState = null;
   pauseModal.hidden = true;
   if (inDungeon) {
-    enterDungeonFloor(dungeonFloor);
+    if (dungeonMode === 'igris') enterIgrisCorridor();
+    else enterDungeonFloor(dungeonFloor);
   } else {
     startStage(stageIndex, true, false);
   }
@@ -2646,6 +3241,33 @@ if (npcBtnEnterDungeon) {
   });
 }
 
+if (npcBtnEnterIgris) {
+  npcBtnEnterIgris.addEventListener('click', () => {
+    sound.unlock();
+    if (npcDialogueModal) npcDialogueModal.hidden = true;
+    activeModal = null;
+    pausedFromState = null;
+    gameState = 'playing';
+    document.body.dataset.state = 'playing';
+    enterIgrisCorridor();
+  });
+}
+
+if (npcBtnIgrisReturn) {
+  npcBtnIgrisReturn.addEventListener('click', () => {
+    sound.unlock();
+    completeIgrisShadowUnlock();
+  });
+}
+
+if (ariseActionBtn) {
+  ariseActionBtn.addEventListener('pointerdown', (e) => {
+    e.stopPropagation();
+    sound.unlock();
+    triggerAriseAttempt();
+  });
+}
+
 if (npcBtnClaimUnlock) {
   npcBtnClaimUnlock.addEventListener('click', () => {
     sound.unlock();
@@ -2664,7 +3286,11 @@ if (btnDungeonRetryFloor) {
   btnDungeonRetryFloor.addEventListener('click', () => {
     sound.unlock();
     screenEnd.hidden = true;
-    enterDungeonFloor(Math.max(1, dungeonFloor));
+    if (dungeonMode === 'igris') {
+      enterIgrisThroneHall();
+    } else {
+      enterDungeonFloor(Math.max(1, dungeonFloor));
+    }
   });
 }
 
@@ -2672,7 +3298,11 @@ if (btnDungeonExit) {
   btnDungeonExit.addEventListener('click', () => {
     sound.unlock();
     screenEnd.hidden = true;
-    exitDungeonToStage10();
+    if (dungeonMode === 'igris') {
+      exitIgrisCastleToStage15();
+    } else {
+      exitDungeonToStage10();
+    }
   });
 }
 
@@ -2750,9 +3380,16 @@ function replaceActiveProgress(next) {
   progress.equippedFruit = next.equippedFruit;
   progress.ownedSwords = [...(next.ownedSwords || ['rune'])];
   progress.equippedSword = next.equippedSword || 'rune';
+  progress.ownedSkins = [...(next.ownedSkins || ['knight'])];
+  progress.equippedSkin = next.equippedSkin || 'knight';
   progress.unlockedStage = next.unlockedStage;
   progress.hasDemonMoonStyle = Boolean(next.hasDemonMoonStyle);
+  progress.hasIgrisShadow = Boolean(next.hasIgrisShadow);
+  progress.metIgrisHeraldStage5 = Boolean(next.metIgrisHeraldStage5);
   progress.activeBlessing = next.activeBlessing || null;
+  if (typeof igrisAlly !== 'undefined' && igrisAlly) {
+    igrisAlly.setVisible(progress.hasIgrisShadow && gameState === 'playing' && !(inDungeon && dungeonMode === 'igris'));
+  }
 }
 
 function setDevFeedback(text, kind = '') {
@@ -2774,6 +3411,9 @@ function playDevErrorSound() {
   sound._noiseBurst(0.085, 340, 115, 0.2, 'lowpass', 1.15, 0, 0.08, 0.004);
 }
 
+const LOCK_SLOT_SVG = `<svg class="hotbar-icon hotbar-icon--lock svg-2tone" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect class="svg-fill-tone" x="5" y="11" width="14" height="9" rx="2"></rect><rect x="5" y="11" width="14" height="9" rx="2"></rect><path d="M8 11V8a4 4 0 0 1 8 0v3"></path></svg>`;
+const DEV_SWORD_SLOT_SVG = `<svg class="hotbar-icon svg-2tone" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#facc15" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 17.5L3 6V3h3l11.5 11.5" fill="rgba(220,38,38,0.48)"></path><path d="M7 15l12-12 2 2-12 12"></path><path d="M5 13l6 6"></path><path d="M4 20l3-3"></path></svg>`;
+
 function syncDevUI() {
   const active = isDevModeActive();
   if (btnDevMenu) {
@@ -2783,10 +3423,15 @@ function syncDevUI() {
     const slotId = btn.dataset.slot;
     if (slotId !== 'locked_4' && slotId !== 'locked_plus') continue;
     btn.classList.toggle('is-locked', !active);
-    btn.classList.toggle('is-dev-unlocked', active);
+    btn.classList.toggle('is-dev-unlocked', active && slotId === 'locked_plus');
+    btn.classList.toggle('is-dev-sword-slot', active && slotId === 'locked_4');
+    if (slotId === 'locked_4' && hotbarSlot4IconWrap) {
+      hotbarSlot4IconWrap.innerHTML = active ? DEV_SWORD_SLOT_SVG : LOCK_SLOT_SVG;
+      btn.setAttribute('aria-label', active ? 'Kiếm Vô Hạn DEV Ô 4 (phím 4)' : 'Ô trang bị sắp mở (phím 4)');
+    }
     const labelEl = btn.querySelector('.hotbar-label');
     if (labelEl) {
-      labelEl.textContent = active ? (slotId === 'locked_4' ? 'Cường hóa' : 'Đổi Trái') : 'Sắp mở';
+      labelEl.textContent = active ? (slotId === 'locked_4' ? DEV_SWORD.shortName : 'Đổi Trái') : 'Sắp mở';
     }
   }
 }
@@ -2802,11 +3447,13 @@ function handleDevCodeSubmit() {
 
   const devProg = activateDevMode();
   replaceActiveProgress(devProg);
+  player.setDevMode(true);
   player.setStageContext(STAGES[stageIndex].id, progress.activeBlessing, false);
   player.setEquippedFruit(progress.equippedFruit);
   player.setEquippedSword(progress.equippedSword);
   player.setDemonMoonStyle(progress.hasDemonMoonStyle);
-  playerHpLag = Math.min(playerHpLag, player.maxHp);
+  player.setEquippedSkin(progress.equippedSkin);
+  playerHpLag = player.maxHp;
   syncCoinUI();
   syncBlessingHud();
   syncFruitAndWeaponHUD();
@@ -2910,10 +3557,12 @@ if (btnDevExit) {
     sound.unlock();
     const restored = deactivateDevMode();
     replaceActiveProgress(restored);
+    player.setDevMode(false);
     player.setStageContext(STAGES[stageIndex].id, progress.activeBlessing, false);
     player.setEquippedFruit(progress.equippedFruit);
     player.setEquippedSword(progress.equippedSword);
     player.setDemonMoonStyle(progress.hasDemonMoonStyle);
+    player.setEquippedSkin(progress.equippedSkin);
     if (player.equippedSlot === 'fruit' && !progress.equippedFruit) {
       player.setEquippedSlot('sword');
     }
@@ -3217,9 +3866,11 @@ deskSlotLock.addEventListener('click', (e) => {
 });
 
 window.addEventListener('pointerdown', () => {
-  sound.unlock();
-  syncSoundAmbience();
-}, { capture: true, once: true });
+  if (!sound.unlocked || sound._bgmNeedsRetry) {
+    sound.unlock();
+    syncSoundAmbience();
+  }
+}, { capture: true });
 document.addEventListener(
   'click',
   (e) => {
@@ -3248,6 +3899,7 @@ document.addEventListener(
 window.addEventListener('blur', clearAllInputs);
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) clearAllInputs();
+  sound.setVisibilityHidden(Boolean(document.hidden));
 });
 
 function updateKeyboardMove() {
@@ -3339,8 +3991,12 @@ window.addEventListener('keydown', (e) => {
 
   keysHeld.add(e.code);
   if (!e.repeat) {
-    if (e.code === 'KeyE' && canInteractWithNpc()) {
-      openNpcDialogue(false);
+    if (e.code === 'KeyE') {
+      if (inDungeon && dungeonMode === 'igris' && dungeonSubState === 'igris_kneeling' && ariseAttemptsDone < 3) {
+        triggerAriseAttempt();
+      } else if (canInteractWithNpc()) {
+        openNpcDialogue(false);
+      }
     } else if (e.code === 'Space') {
       player.requestAction('dash');
     } else if (e.code === 'KeyF') {
@@ -3617,22 +4273,24 @@ function formatTime(seconds) {
 function applyStageTheme(idx) {
   const st = STAGES[Math.max(0, Math.min(STAGES.length - 1, idx))];
   ensureArenaTheme(st.mapTheme || 'default');
-  SKY_P1.top.setHex(st.skyTop);
-  SKY_P1.mid.setHex(st.skyMid);
-  SKY_P1.bg.setHex(st.skyMid);
+  if (!inDungeon) {
+    applyStageSkyEnvironment(idx);
+  }
   if (rimGlowMat) rimGlowMat.color.setHex(st.rimHex);
 }
 
 function hasAffordableUnownedItem() {
   const canBuyFruit = FRUITS.some((f) => !progress.ownedFruits.includes(f.id) && progress.coins >= f.price);
   const canBuySword = SWORDS.some((s) => !(progress.ownedSwords || ['rune']).includes(s.id) && progress.coins >= s.price);
-  return canBuyFruit || canBuySword;
+  const canBuySkin = SKINS.some((sk) => !(progress.ownedSkins || ['knight']).includes(sk.id) && progress.coins >= sk.price);
+  return canBuyFruit || canBuySword || canBuySkin;
 }
 
 function totalAccumulatedCoins() {
   const spentFruits = progress.ownedFruits.reduce((sum, id) => sum + (FRUIT_BY_ID[id]?.price || 0), 0);
   const spentSwords = (progress.ownedSwords || ['rune']).reduce((sum, id) => sum + (SWORD_BY_ID[id]?.price || 0), 0);
-  return progress.coins + spentFruits + spentSwords;
+  const spentSkins = (progress.ownedSkins || ['knight']).reduce((sum, id) => sum + (SKIN_BY_ID[id]?.price || 0), 0);
+  return progress.coins + spentFruits + spentSwords + spentSkins;
 }
 
 function syncCoinUI() {
@@ -3815,11 +4473,11 @@ function chooseBlessingCard(pick) {
 }
 
 
-// ===== Cửa hàng Skill: 5 Trái năng lực (Ô 3) & 5 Thanh Kiếm (Ô 2) =====
+// ===== Cửa hàng Skill: 5 Trái năng lực (Ô 3), 5 Thanh Kiếm (Ô 2) & Skin Nhân Vật =====
 let activeShopTab = 'fruits';
 
 function setShopTab(tabId) {
-  activeShopTab = tabId === 'swords' ? 'swords' : 'fruits';
+  activeShopTab = tabId === 'swords' || tabId === 'skins' ? tabId : 'fruits';
   if (activeModal === 'skills') {
     renderSkillShopModal();
   }
@@ -3839,24 +4497,137 @@ if (tabShopSwords) {
     setShopTab('swords');
   });
 }
+if (tabShopSkins) {
+  tabShopSkins.addEventListener('click', () => {
+    sound.unlock();
+    sound.playUiClick();
+    setShopTab('skins');
+  });
+}
+
+const KNIGHT_SKIN_SVG = `<svg viewBox="0 0 80 100" width="76%" height="76%" fill="none" aria-hidden="true">
+  <defs>
+    <linearGradient id="kn-g1" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#e2e8f0"/>
+      <stop offset="55%" stop-color="#94a3b8"/>
+      <stop offset="100%" stop-color="#334155"/>
+    </linearGradient>
+    <linearGradient id="kn-g2" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#fbbf24"/>
+      <stop offset="100%" stop-color="#b45309"/>
+    </linearGradient>
+  </defs>
+  <path d="M40 10L64 20V46C64 66 53 81 40 90C27 81 16 66 16 46V20L40 10Z" fill="url(#kn-g1)" stroke="url(#kn-g2)" stroke-width="3"/>
+  <path d="M40 18L56 25V45C56 60 49 71 40 79C31 71 24 60 24 45V25L40 18Z" fill="#1e293b" opacity="0.72"/>
+  <path d="M40 24V72M27 42H53" stroke="#38bdf8" stroke-width="3.5" stroke-linecap="round"/>
+  <circle cx="40" cy="42" r="5" fill="#fbbf24"/>
+</svg>`;
 
 function renderSkillShopModal() {
   shopCoinsEl.textContent = `${progress.coins} xu`;
   skillShopListEl.innerHTML = '';
 
+  const isFruitsTab = activeShopTab === 'fruits';
   const isSwordsTab = activeShopTab === 'swords';
+  const isSkinsTab = activeShopTab === 'skins';
+  skillShopListEl.classList.toggle('shop-list--skins', isSkinsTab);
+
   if (tabShopFruits) {
-    tabShopFruits.classList.toggle('is-active', !isSwordsTab);
-    tabShopFruits.setAttribute('aria-selected', String(!isSwordsTab));
+    tabShopFruits.classList.toggle('is-active', isFruitsTab);
+    tabShopFruits.setAttribute('aria-selected', String(isFruitsTab));
   }
   if (tabShopSwords) {
     tabShopSwords.classList.toggle('is-active', isSwordsTab);
     tabShopSwords.setAttribute('aria-selected', String(isSwordsTab));
   }
+  if (tabShopSkins) {
+    tabShopSkins.classList.toggle('is-active', isSkinsTab);
+    tabShopSkins.setAttribute('aria-selected', String(isSkinsTab));
+  }
   if (skillShopSubtitle) {
-    skillShopSubtitle.textContent = isSwordsTab
-      ? 'Trang bị vào Ô 2 · Mỗi thanh kiếm có tốc độ, tầm chém và nội tại riêng'
-      : 'Trang bị vào Ô 3 · Mở 2 chiêu Z & X tăng theo Cận chiến';
+    if (isSkinsTab) {
+      skillShopSubtitle.textContent = 'Đổi ngoại hình 3D & nhận nội tại nhẹ · Mua xong tự động mặc ngay';
+    } else if (isSwordsTab) {
+      skillShopSubtitle.textContent = 'Trang bị vào Ô 2 · Mỗi thanh kiếm có tốc độ, tầm chém và nội tại riêng';
+    } else {
+      skillShopSubtitle.textContent = 'Trang bị vào Ô 3 · Mở 2 chiêu Z & X tăng theo Cận chiến';
+    }
+  }
+
+  if (isSkinsTab) {
+    const ownedSkins = progress.ownedSkins || ['knight'];
+    const equippedSkinId = progress.equippedSkin || 'knight';
+    for (const skin of SKINS) {
+      const owned = ownedSkins.includes(skin.id);
+      const equipped = equippedSkinId === skin.id;
+      const canAfford = progress.coins >= skin.price;
+
+      const card = document.createElement('div');
+      card.className = 'skin-card' + (equipped ? ' is-equipped' : '');
+      card.style.setProperty('--skin-color', skin.cssPrimary || '#f5c96e');
+
+      const media = document.createElement('div');
+      media.className = 'skin-card-media';
+      if (skin.icon) {
+        const img = document.createElement('img');
+        img.className = 'skin-card-img';
+        img.src = skin.icon;
+        img.alt = skin.name;
+        img.decoding = 'async';
+        if (skin.iconFallback) {
+          img.addEventListener('error', () => {
+            if (img.dataset.fallbackApplied) return;
+            img.dataset.fallbackApplied = '1';
+            img.src = skin.iconFallback;
+          });
+        }
+        media.appendChild(img);
+      } else {
+        media.innerHTML = KNIGHT_SKIN_SVG;
+      }
+
+      const badge = document.createElement('span');
+      badge.className = 'skin-card-badge tabular';
+      badge.textContent = equipped ? 'Đang dùng' : owned ? 'Đã sở hữu' : `${skin.price} xu`;
+      media.appendChild(badge);
+
+      const body = document.createElement('div');
+      body.className = 'skin-card-body';
+
+      const nameEl = document.createElement('div');
+      nameEl.className = 'skin-card-name';
+      nameEl.textContent = skin.name;
+
+      const passiveEl = document.createElement('div');
+      passiveEl.className = 'skin-card-passive';
+      passiveEl.textContent = skin.subtitle;
+
+      const descEl = document.createElement('div');
+      descEl.className = 'skin-card-desc';
+      descEl.textContent = skin.desc;
+
+      const actionBtn = document.createElement('button');
+      actionBtn.type = 'button';
+      actionBtn.className = 'fruit-action-btn skin-card-btn tabular';
+      if (equipped) {
+        actionBtn.classList.add('is-equipped');
+        actionBtn.textContent = 'Đang dùng';
+        actionBtn.disabled = true;
+      } else if (owned) {
+        actionBtn.classList.add('is-equip');
+        actionBtn.textContent = 'Chọn';
+        actionBtn.addEventListener('click', () => equipSkin(skin.id));
+      } else {
+        actionBtn.textContent = `Mua ${skin.price} xu`;
+        actionBtn.disabled = !canAfford;
+        actionBtn.addEventListener('click', () => buySkin(skin.id));
+      }
+
+      body.append(nameEl, passiveEl, descEl, actionBtn);
+      card.append(media, body);
+      skillShopListEl.appendChild(card);
+    }
+    return;
   }
 
   if (isSwordsTab) {
@@ -4071,6 +4842,41 @@ function equipSword(swordId) {
   if (sword) showCallout(`TRANG BỊ ${sword.fullName.toUpperCase()}`, false, 0.9);
 }
 
+function buySkin(skinId) {
+  const skin = SKIN_BY_ID[skinId];
+  if (!skin) return;
+  if (!Array.isArray(progress.ownedSkins)) progress.ownedSkins = ['knight'];
+  if (progress.ownedSkins.includes(skinId)) {
+    equipSkin(skinId);
+    return;
+  }
+  if (progress.coins < skin.price) return;
+  sound.unlock();
+  progress.coins -= skin.price;
+  progress.ownedSkins.push(skinId);
+  progress.equippedSkin = skinId;
+  saveProgress(progress);
+
+  player.setEquippedSkin(skinId);
+  syncCoinUI();
+  renderSkillShopModal();
+  sound.playFruitPurchase();
+  showCallout(`ĐÃ MẶC SKIN ${skin.name.toUpperCase()}!`, false, 1.2);
+}
+
+function equipSkin(skinId) {
+  if (!Array.isArray(progress.ownedSkins)) progress.ownedSkins = ['knight'];
+  if (!progress.ownedSkins.includes(skinId)) return;
+  const skin = SKIN_BY_ID[skinId];
+  sound.unlock();
+  progress.equippedSkin = skinId;
+  saveProgress(progress);
+  player.setEquippedSkin(skinId);
+  renderSkillShopModal();
+  sound.playUiClick();
+  if (skin) showCallout(`TRANG BỊ SKIN ${skin.name.toUpperCase()}`, false, 0.9);
+}
+
 // ===== Bảng Chọn Màn (1–25) =====
 function renderStageSelectModal() {
   const unlocked = Math.max(1, Math.min(STAGES.length, progress.unlockedStage || 1));
@@ -4120,8 +4926,15 @@ function renderStageSelectModal() {
 
 // ===== Hệ thống NPC Tông Sư Màn 10 & Hầm Ngục 3 Tầng =====
 let inDungeon = false;
+let dungeonMode = 'demon_moon'; // 'demon_moon' | 'igris'
+let igrisZone = 'none'; // 'corridor' | 'hall'
+let igrisMotes = null;
+let igrisMoteVel = null;
+let ariseAttemptsDone = 0;
+let ariseBusy = false;
+let ariseFeedbackTimer = 0;
 let dungeonFloor = 0;
-let dungeonSubState = 'none'; // 'corridor' | 'wave1' | 'wave2' | 'boss_summoning' | 'boss' | 'floor_clear' | 'master_kneeling'
+let dungeonSubState = 'none'; // 'corridor' | 'wave1' | 'wave2' | 'boss_summoning' | 'boss' | 'floor_clear' | 'master_kneeling' | 'igris_kneeling'
 let dungeonTimer = 0;
 let dungeonHoundsDefeated = 0;
 let dungeonPostWinPending = false;
@@ -4166,6 +4979,10 @@ function disposeDungeonFloor() {
   dungeonBanners.length = 0;
   dungeonTorchFlames.length = 0;
   dungeonPortalObj = null;
+  igrisMotes = null;
+  igrisMoteVel = null;
+  if (ariseHudWrap) ariseHudWrap.hidden = true;
+  if (ariseFeedbackText) ariseFeedbackText.hidden = true;
 
   while (dungeonGroup.children.length > 0) {
     dungeonGroup.remove(dungeonGroup.children[0]);
@@ -4179,13 +4996,16 @@ function disposeDungeonFloor() {
 }
 
 function setIslandWorldVisible(visible) {
-  if (skyMesh) skyMesh.visible = visible;
+  if (skyMesh) skyMesh.visible = visible && activeSkyMode !== 'stage25';
+  if (mysticSkyMesh) mysticSkyMesh.visible = visible;
+  if (mysticStars) mysticStars.visible = visible;
+  if (sandPoints) sandPoints.visible = visible;
   if (oceanGroup) oceanGroup.visible = visible;
   if (arenaGroup) arenaGroup.visible = visible;
-  if (sunFlareGroup) sunFlareGroup.visible = visible && Boolean(GRAPHICS[currentQuality].showSunFlare);
-  if (dustPoints) dustPoints.visible = visible && Boolean(GRAPHICS[currentQuality].showDustMotes);
+  if (sunFlareGroup) sunFlareGroup.visible = visible && activeSkyMode !== 'stage25' && Boolean(GRAPHICS[currentQuality].showSunFlare);
+  if (dustPoints) dustPoints.visible = visible && activeSkyMode === 'default' && Boolean(GRAPHICS[currentQuality].showDustMotes);
   for (let i = 0; i < sunbeams.length; i++) {
-    sunbeams[i].visible = visible && i < GRAPHICS[currentQuality].sunbeamsVisible;
+    sunbeams[i].visible = visible && activeSkyMode !== 'stage25' && i < GRAPHICS[currentQuality].sunbeamsVisible;
   }
   for (let i = 0; i < windRibbons.length; i++) {
     if (!visible) windRibbons[i].mesh.visible = false;
@@ -4200,13 +5020,7 @@ function setIslandWorldVisible(visible) {
 
 function restoreIslandLightingAndSky() {
   setIslandWorldVisible(true);
-  hemiLight.color.setHex(0xb5d9ff);
-  hemiLight.groundColor.setHex(0x3b4452);
-  keyLight.color.setHex(0xfff4db);
-  keyLight.position.set(16, 36, 12);
-  rimLight.color.setHex(0xd4e8ff);
-  scene.background.copy(SKY_P1.bg);
-  fog.color.copy(SKY_P1.fog);
+  applyStageSkyEnvironment(stageIndex);
   player.setBoundsHandlers(null, null);
 }
 
@@ -4504,7 +5318,9 @@ function buildDungeonFloor3() {
 }
 
 function applyDungeonLighting(floorNum) {
+  disposeStageSpecialSky();
   setIslandWorldVisible(false);
+  if (skyMesh) skyMesh.visible = false;
   const preset = GRAPHICS[currentQuality];
   const isPeak = floorNum === 3;
   scene.background.setHex(isPeak ? 0x070916 : 0x0a0814);
@@ -4532,6 +5348,8 @@ function enterDungeonFloor(floorNum) {
   sound.unlock();
   disposeDungeonFloor();
   inDungeon = true;
+  dungeonMode = 'demon_moon';
+  igrisZone = 'none';
   dungeonFloor = floorNum;
   dungeonPostWinPending = false;
   pendingOutcome = null;
@@ -4554,6 +5372,7 @@ function enterDungeonFloor(floorNum) {
   player.setEquippedFruit(progress.equippedFruit);
   player.setEquippedSword(progress.equippedSword);
   player.setDemonMoonStyle(progress.hasDemonMoonStyle);
+  player.setEquippedSkin(progress.equippedSkin);
   player.reset();
   if (floorNum === 1) {
     player.x = 0;
@@ -4613,11 +5432,619 @@ function enterDungeonFloor(floorNum) {
 function exitDungeonToStage10() {
   disposeDungeonFloor();
   inDungeon = false;
+  dungeonMode = 'demon_moon';
+  igrisZone = 'none';
   dungeonFloor = 0;
   dungeonSubState = 'none';
   dungeonPostWinPending = false;
   restoreIslandLightingAndSky();
   startStage(9, true, false);
+}
+
+// ===== Lâu Đài Cấm Vực — Hành Lang Cấm Vực & Đại Sảnh Ngai Vàng (Màn 15 / Igris) =====
+function applyIgrisLighting(zone) {
+  disposeStageSpecialSky();
+  setIslandWorldVisible(false);
+  if (skyMesh) skyMesh.visible = false;
+  const preset = GRAPHICS[currentQuality];
+  const P = IGRIS.palette;
+  scene.background.setHex(P.bgDeep);
+  fog.color.setHex(P.fogBlue);
+  fog.density = zone === 'corridor'
+    ? (preset.useStandardMaterial ? 0.022 : 0.012)
+    : (preset.useStandardMaterial ? 0.0135 : 0.0085);
+  scene.fog = fog;
+
+  // Ánh sáng xanh đậm u tối vừa đủ đọc rõ giáp đỏ rực của Igris và vệt cảnh báo dưới sàn
+  hemiLight.color.setHex(0x4b6fb8);
+  hemiLight.groundColor.setHex(0x0b1226);
+  hemiLight.intensity = preset.useStandardMaterial ? 0.72 : 1.05;
+
+  keyLight.color.setHex(0x88a8ff);
+  keyLight.intensity = preset.useStandardMaterial ? 1.15 : 1.28;
+  keyLight.position.set(0, 24, 18);
+
+  rimLight.color.setHex(0x4d7cff);
+  rimLight.intensity = 0.58;
+  renderer.toneMappingExposure = 1.02;
+}
+
+function addIgrisBlueTorch(x, y, z, sideSign) {
+  const holderMat = regDungeonMat({ color: 0x161c2e, roughness: 0.55, metalness: 0.65 }, { color: 0x202940 });
+  const flameMat = new THREE.MeshBasicMaterial({ color: IGRIS.palette.torchBlue, toneMapped: false });
+  const coreMat = new THREE.MeshBasicMaterial({ color: IGRIS.palette.torchGlow, toneMapped: false });
+  dungeonDisposables.materials.push(flameMat, coreMat);
+
+  const bracket = addDungeonMesh(dungeonGroup, new THREE.BoxGeometry(0.28, 0.2, 0.28), holderMat, false);
+  bracket.position.set(x, y, z);
+  const bowl = addDungeonMesh(dungeonGroup, new THREE.CylinderGeometry(0.22, 0.11, 0.34, 8), holderMat, false);
+  bowl.position.set(x - sideSign * 0.18, y + 0.14, z);
+
+  const outerFlame = new THREE.Mesh(trackDungeonGeo(new THREE.ConeGeometry(0.19, 0.62, 7)), flameMat);
+  outerFlame.position.set(x - sideSign * 0.18, y + 0.54, z);
+  const innerFlame = new THREE.Mesh(trackDungeonGeo(new THREE.ConeGeometry(0.09, 0.34, 6)), coreMat);
+  innerFlame.position.set(x - sideSign * 0.18, y + 0.44, z);
+  dungeonGroup.add(outerFlame, innerFlame);
+  dungeonTorchFlames.push({ mesh: outerFlame, baseScaleY: 1, phase: (x + z) * 0.65 });
+  dungeonTorchFlames.push({ mesh: innerFlame, baseScaleY: 1, phase: (x + z) * 0.65 + 1.1 });
+}
+
+function addIgrisChandelier(zPos, heightY) {
+  const ironMat = regDungeonMat({ color: 0x121828, roughness: 0.48, metalness: 0.78 }, { color: 0x1b2338 });
+  const flameMat = new THREE.MeshBasicMaterial({ color: IGRIS.palette.torchBlue, toneMapped: false });
+  const coreMat = new THREE.MeshBasicMaterial({ color: IGRIS.palette.torchGlow, toneMapped: false });
+  dungeonDisposables.materials.push(flameMat, coreMat);
+
+  const grp = new THREE.Group();
+  grp.position.set(0, heightY, zPos);
+
+  const chain = addDungeonMesh(grp, new THREE.CylinderGeometry(0.08, 0.08, 12.0, 6), ironMat, false);
+  chain.position.y = 6.0;
+
+  const mainRing = addDungeonMesh(grp, new THREE.TorusGeometry(2.85, 0.12, 8, 28), ironMat, false);
+  mainRing.rotation.x = Math.PI / 2;
+  const upperRing = addDungeonMesh(grp, new THREE.TorusGeometry(1.55, 0.09, 8, 22), ironMat, false);
+  upperRing.rotation.x = Math.PI / 2;
+  upperRing.position.y = 1.65;
+
+  const spokeGeo = new THREE.CylinderGeometry(0.045, 0.045, 2.9, 6);
+  const candleGeo = new THREE.ConeGeometry(0.11, 0.34, 6);
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    const spoke = addDungeonMesh(grp, spokeGeo, ironMat, false);
+    spoke.position.set(Math.cos(a) * 1.4, 0, Math.sin(a) * 1.4);
+    spoke.rotation.z = Math.PI / 2;
+    spoke.rotation.y = -a;
+
+    const fx = Math.cos(a) * 2.85;
+    const fz = Math.sin(a) * 2.85;
+    const fl = new THREE.Mesh(trackDungeonGeo(candleGeo), i % 2 === 0 ? flameMat : coreMat);
+    fl.position.set(fx, 0.3, fz);
+    grp.add(fl);
+    dungeonTorchFlames.push({ mesh: fl, baseScaleY: 1, phase: zPos + i * 0.8 });
+  }
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    const fl = new THREE.Mesh(trackDungeonGeo(candleGeo), flameMat);
+    fl.position.set(Math.cos(a) * 1.55, 1.92, Math.sin(a) * 1.55);
+    grp.add(fl);
+    dungeonTorchFlames.push({ mesh: fl, baseScaleY: 1, phase: zPos + i * 1.1 });
+  }
+
+  // Ánh sáng xanh dịu nhẹ trên cao, KHÔNG hắt trắng sàn
+  const pt = new THREE.PointLight(0x2d6bff, 9.5, 26, 2.0);
+  pt.position.set(0, -1.2, 0);
+  pt.visible = GRAPHICS[currentQuality].useStandardMaterial;
+  grp.add(pt);
+
+  dungeonGroup.add(grp);
+}
+
+function createTatteredCarpetTexture() {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 512;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#5c0c18';
+  ctx.fillRect(0, 0, 256, 512);
+  // Gold embroidered border
+  ctx.strokeStyle = '#c89a3c';
+  ctx.lineWidth = 10;
+  ctx.strokeRect(16, 0, 224, 512);
+  ctx.strokeStyle = 'rgba(200, 154, 60, 0.55)';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(30, 0, 196, 512);
+  // Subtle gothic wear/scuff marks
+  for (let i = 0; i < 28; i++) {
+    ctx.fillStyle = `rgba(12, 10, 20, ${0.18 + (i % 4) * 0.08})`;
+    ctx.beginPath();
+    ctx.ellipse((i * 73) % 256, (i * 97) % 512, 12 + (i % 3) * 12, 8 + (i % 4) * 8, 0.3, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(1, 5);
+  return tex;
+}
+
+function igrisCorridorClampBounds(x, z) {
+  const hw = IGRIS.corridor.width * 0.5 - 1.1;
+  return {
+    x: THREE.MathUtils.clamp(x, -hw, hw),
+    z: THREE.MathUtils.clamp(z, -IGRIS.corridor.length * 0.5 + 1.8, IGRIS.corridor.length * 0.5 - 1.8),
+  };
+}
+
+function igrisCorridorCameraPull(px, pz, desiredX, desiredZ) {
+  const hw = IGRIS.corridor.width * 0.5 - 0.65;
+  const dx = desiredX - px;
+  const dz = desiredZ - pz;
+  let t = 1.0;
+  if (desiredX < -hw && dx < -1e-4) t = Math.min(t, (-hw - px) / dx);
+  if (desiredX > hw && dx > 1e-4) t = Math.min(t, (hw - px) / dx);
+  const maxZ = IGRIS.corridor.length * 0.5 - 0.8;
+  const minZ = -IGRIS.corridor.length * 0.5 + 0.8;
+  if (desiredZ < minZ && dz < -1e-4) t = Math.min(t, (minZ - pz) / dz);
+  if (desiredZ > maxZ && dz > 1e-4) t = Math.min(t, (maxZ - pz) / dz);
+  return THREE.MathUtils.clamp(t, 0.25, 1.0);
+}
+
+function buildIgrisCorridor() {
+  const C = IGRIS.corridor;
+  const P = IGRIS.palette;
+  const stoneMat = regDungeonMat({ color: P.stoneDark, roughness: 0.78, metalness: 0.16 }, { color: 0x1e2842 });
+  const pillarMat = regDungeonMat({ color: P.stoneMid, roughness: 0.72, metalness: 0.2 }, { color: 0x293658 });
+  const wallMat = regDungeonMat({ color: 0x0b1122, roughness: 0.9, metalness: 0.08 }, { color: 0x141d34 });
+
+  const carpetTex = createTatteredCarpetTexture();
+  dungeonDisposables.textures.push(carpetTex);
+  const carpetMat = new THREE.MeshStandardMaterial({ map: carpetTex, roughness: 0.88, metalness: 0.05 });
+  const mistMat = new THREE.MeshBasicMaterial({ color: 0x1c3a8a, transparent: true, opacity: 0.2, depthWrite: false, side: THREE.DoubleSide });
+  const runeDoorMat = new THREE.MeshBasicMaterial({ color: 0x7aa2ff, transparent: true, opacity: 0.9, toneMapped: false });
+  dungeonDisposables.materials.push(carpetMat, mistMat, runeDoorMat);
+
+  // Sàn đá dài 60m x rộng 9.6m (kín 100%, KHÔNG cửa sổ!)
+  const floor = addDungeonMesh(dungeonGroup, new THREE.BoxGeometry(C.width + 1.2, 0.9, C.length + 1.2), stoneMat, true);
+  floor.position.set(0, -0.45, 0);
+
+  // Thảm đỏ rách viền vàng kéo thẳng tới cửa đá lớn
+  const carpet = new THREE.Mesh(trackDungeonGeo(new THREE.PlaneGeometry(3.2, C.length - 4.0)), carpetMat);
+  carpet.rotation.x = -Math.PI / 2;
+  carpet.position.set(0, 0.025, -0.8);
+  dungeonGroup.add(carpet);
+
+  // Lớp sương xanh dương thẫm thấp trên mặt sàn
+  const mistLayer = new THREE.Mesh(trackDungeonGeo(new THREE.PlaneGeometry(C.width, C.length)), mistMat);
+  mistLayer.rotation.x = -Math.PI / 2;
+  mistLayer.position.set(0, 0.28, 0);
+  dungeonGroup.add(mistLayer);
+
+  // Tường đá kín hoàn toàn (KHÔNG cửa sổ) & trần vòm gothic cao 17m
+  for (const sx of [-1, 1]) {
+    const wall = addDungeonMesh(dungeonGroup, new THREE.BoxGeometry(1.1, C.height + 1.0, C.length + 2.0), wallMat, false);
+    wall.position.set(sx * (C.width * 0.5 + 0.55), C.height * 0.5, 0);
+  }
+  const backWall = addDungeonMesh(dungeonGroup, new THREE.BoxGeometry(C.width + 2.4, C.height + 1.0, 1.2), wallMat, false);
+  backWall.position.set(0, C.height * 0.5, C.length * 0.5 + 0.6);
+  const farWall = addDungeonMesh(dungeonGroup, new THREE.BoxGeometry(C.width + 2.4, C.height + 1.0, 1.2), wallMat, false);
+  farWall.position.set(0, C.height * 0.5, -C.length * 0.5 - 0.6);
+
+  // Vòm trần đá liền kín
+  const vaultGeo = trackDungeonGeo(new THREE.CylinderGeometry(C.width * 0.56, C.width * 0.56, C.length + 2.0, 18, 1, true, 0, Math.PI));
+  vaultGeo.rotateZ(Math.PI / 2);
+  vaultGeo.rotateY(Math.PI / 2);
+  const vaultMat = new THREE.MeshStandardMaterial({ color: 0x0b1122, roughness: 0.92, side: THREE.BackSide });
+  dungeonDisposables.materials.push(vaultMat);
+  const vault = new THREE.Mesh(vaultGeo, vaultMat);
+  vault.position.set(0, C.height - 4.4, 0);
+  dungeonGroup.add(vault);
+
+  // 2 hàng cột đá cao + gân vòm nhọn gothic + đuốc lửa xanh dương hai bên
+  const colGeo = new THREE.BoxGeometry(1.15, C.height - 2.6, 1.15);
+  const baseGeo = new THREE.BoxGeometry(1.65, 1.2, 1.65);
+  const archGeo = new THREE.TorusGeometry(C.width * 0.5 - 0.25, 0.34, 6, 20, Math.PI);
+  for (let z = 24; z >= -24; z -= 8) {
+    for (const sx of [-1, 1]) {
+      const px = sx * (C.width * 0.5 - 0.6);
+      const col = addDungeonMesh(dungeonGroup, colGeo, pillarMat, true);
+      col.position.set(px, (C.height - 2.6) * 0.5, z);
+      const base = addDungeonMesh(dungeonGroup, baseGeo, stoneMat, true);
+      base.position.set(px, 0.6, z);
+      addIgrisBlueTorch(sx * (C.width * 0.5 - 1.18), 3.1, z, sx);
+    }
+    const arch = addDungeonMesh(dungeonGroup, archGeo, pillarMat, false);
+    arch.position.set(0, C.height - 4.8, z);
+    if (z === 16 || z === 0 || z === -16) {
+      const pt = new THREE.PointLight(P.torchBlue, 6.2, 16, 1.9);
+      pt.position.set(0, 3.8, z);
+      pt.visible = GRAPHICS[currentQuality].useStandardMaterial;
+      dungeonGroup.add(pt);
+    }
+  }
+
+  // Cánh cửa đá khổng lồ viền cổ ngữ xanh–tím cuối hành lang dẫn vào Đại Sảnh
+  const doorFrame = addDungeonMesh(dungeonGroup, new THREE.BoxGeometry(6.8, 10.6, 1.1), pillarMat, false);
+  doorFrame.position.set(0, 5.3, -C.length * 0.5 + 0.7);
+  const doorSlab = addDungeonMesh(dungeonGroup, new THREE.BoxGeometry(5.2, 9.2, 0.6), stoneMat, false);
+  doorSlab.position.set(0, 4.6, -C.length * 0.5 + 1.05);
+  const runeArch = new THREE.Mesh(trackDungeonGeo(new THREE.TorusGeometry(2.65, 0.14, 6, 28, Math.PI)), runeDoorMat);
+  runeArch.position.set(0, 6.0, -C.length * 0.5 + 1.4);
+  const runeFloor = new THREE.Mesh(trackDungeonGeo(new THREE.RingGeometry(1.5, 2.35, 28)), runeDoorMat);
+  runeFloor.rotation.x = -Math.PI / 2;
+  runeFloor.position.set(0, 0.08, C.doorZ);
+  dungeonGroup.add(runeArch, runeFloor);
+  dungeonPortalObj = { x: 0, z: C.doorZ, radius: C.doorTriggerRadius, pad: runeFloor, arch: runeArch, active: true };
+}
+
+function igrisHallClampBounds(x, z) {
+  const hw = IGRIS.hall.width * 0.5 - 1.5;
+  const minZ = -IGRIS.hall.length * 0.5 + 9.2;
+  const maxZ = IGRIS.hall.length * 0.5 - 2.0;
+  return {
+    x: THREE.MathUtils.clamp(x, -hw, hw),
+    z: THREE.MathUtils.clamp(z, minZ, maxZ),
+  };
+}
+
+function igrisHallCameraPull(px, pz, desiredX, desiredZ) {
+  const hw = IGRIS.hall.width * 0.5 - 0.85;
+  const dx = desiredX - px;
+  const dz = desiredZ - pz;
+  let t = 1.0;
+  if (desiredX < -hw && dx < -1e-4) t = Math.min(t, (-hw - px) / dx);
+  if (desiredX > hw && dx > 1e-4) t = Math.min(t, (hw - px) / dx);
+  const maxZ = IGRIS.hall.length * 0.5 - 0.8;
+  const minZ = -IGRIS.hall.length * 0.5 + 1.5;
+  if (desiredZ < minZ && dz < -1e-4) t = Math.min(t, (minZ - pz) / dz);
+  if (desiredZ > maxZ && dz > 1e-4) t = Math.min(t, (maxZ - pz) / dz);
+  return THREE.MathUtils.clamp(t, 0.25, 1.0);
+}
+
+function buildIgrisThroneHall() {
+  const H = IGRIS.hall;
+  const P = IGRIS.palette;
+  const stoneMat = regDungeonMat({ color: 0x0f1629, roughness: 0.42, metalness: 0.34 }, { color: 0x1a233d });
+  const pillarMat = regDungeonMat({ color: P.stoneMid, roughness: 0.72, metalness: 0.22 }, { color: 0x263252 });
+  const wallMat = regDungeonMat({ color: 0x090f1f, roughness: 0.9, metalness: 0.1 }, { color: 0x121a30 });
+  const throneMat = regDungeonMat({ color: 0x12192e, roughness: 0.45, metalness: 0.58 }, { color: 0x1c2542 });
+
+  const carpetTex = createTatteredCarpetTexture();
+  carpetTex.repeat.set(1, 7);
+  dungeonDisposables.textures.push(carpetTex);
+  const carpetMat = new THREE.MeshStandardMaterial({ map: carpetTex, roughness: 0.86, metalness: 0.05 });
+  const bannerMat = new THREE.MeshBasicMaterial({ color: 0x6b0e1c, side: THREE.DoubleSide });
+  const mistMat = new THREE.MeshBasicMaterial({ color: 0x16327a, transparent: true, opacity: 0.18, depthWrite: false, side: THREE.DoubleSide });
+  const torchFlameMat = new THREE.MeshBasicMaterial({ color: P.torchBlue, toneMapped: false });
+  const torchGlowMat = new THREE.MeshBasicMaterial({ color: P.torchGlow, toneMapped: false });
+  dungeonDisposables.materials.push(carpetMat, bannerMat, mistMat, torchFlameMat, torchGlowMat);
+
+  // Sàn đá bóng xanh đậm phản chiếu nhẹ (76m x 22m)
+  const floor = addDungeonMesh(dungeonGroup, new THREE.BoxGeometry(H.width + 2.0, 1.0, H.length + 2.0), stoneMat, true);
+  floor.position.set(0, -0.5, 0);
+
+  // Thảm đỏ rách viền vàng chạy thẳng lên bậc Ngai Vàng
+  const carpet = new THREE.Mesh(trackDungeonGeo(new THREE.PlaneGeometry(4.4, H.length - 18.0)), carpetMat);
+  carpet.rotation.x = -Math.PI / 2;
+  carpet.position.set(0, 0.03, 5.2);
+  dungeonGroup.add(carpet);
+
+  // Sương xanh thấp quanh chân cột
+  const floorMist = new THREE.Mesh(trackDungeonGeo(new THREE.PlaneGeometry(H.width, H.length)), mistMat);
+  floorMist.rotation.x = -Math.PI / 2;
+  floorMist.position.set(0, 0.25, 0);
+  dungeonGroup.add(floorMist);
+
+  // Tường đá kín hoàn toàn (KHÔNG cửa sổ!) & mái vòm gothic cao 30m
+  for (const sx of [-1, 1]) {
+    const wall = addDungeonMesh(dungeonGroup, new THREE.BoxGeometry(1.4, H.height + 2.0, H.length + 2.0), wallMat, false);
+    wall.position.set(sx * (H.width * 0.5 + 0.7), H.height * 0.5, 0);
+  }
+  const backWall = addDungeonMesh(dungeonGroup, new THREE.BoxGeometry(H.width + 3.0, H.height + 2.0, 1.4), wallMat, false);
+  backWall.position.set(0, H.height * 0.5, H.length * 0.5 + 0.7);
+  const farWall = addDungeonMesh(dungeonGroup, new THREE.BoxGeometry(H.width + 3.0, H.height + 2.0, 1.4), wallMat, false);
+  farWall.position.set(0, H.height * 0.5, -H.length * 0.5 - 0.7);
+
+  const vaultGeo = trackDungeonGeo(new THREE.CylinderGeometry(H.width * 0.56, H.width * 0.56, H.length + 2.0, 20, 1, true, 0, Math.PI));
+  vaultGeo.rotateZ(Math.PI / 2);
+  vaultGeo.rotateY(Math.PI / 2);
+  const vaultMat = new THREE.MeshStandardMaterial({ color: 0x070c1a, roughness: 0.92, side: THREE.BackSide });
+  dungeonDisposables.materials.push(vaultMat);
+  const vault = new THREE.Mesh(vaultGeo, vaultMat);
+  vault.position.set(0, H.height - 9.0, 0);
+  dungeonGroup.add(vault);
+
+  // 2 hàng cột gothic khổng lồ + cờ đỏ thẫm rủ cao + đuốc xanh + tượng hiệp sĩ cổ trong bóng tối
+  const colGeo = new THREE.BoxGeometry(1.85, H.height - 4.0, 1.85);
+  const baseGeo = new THREE.BoxGeometry(2.5, 2.0, 2.5);
+  const ribGeo = new THREE.TorusGeometry(H.width * 0.48, 0.48, 6, 24, Math.PI);
+  const bannerGeo = trackDungeonGeo(new THREE.PlaneGeometry(1.9, 6.8, 1, 5));
+  bannerGeo.translate(0, -3.4, 0);
+  const statuePedGeo = new THREE.BoxGeometry(1.6, 1.4, 1.6);
+  const statueBodyGeo = new THREE.CylinderGeometry(0.45, 0.65, 3.2, 8);
+  const statueHeadGeo = new THREE.SphereGeometry(0.32, 8, 8);
+
+  for (let z = 26; z >= -24; z -= 12.5) {
+    for (const sx of [-1, 1]) {
+      const px = sx * (H.width * 0.5 - 2.3);
+      const col = addDungeonMesh(dungeonGroup, colGeo, pillarMat, true);
+      col.position.set(px, (H.height - 4.0) * 0.5, z);
+      const base = addDungeonMesh(dungeonGroup, baseGeo, throneMat, true);
+      base.position.set(px, 1.0, z);
+
+      // Nguồn sáng trang trí 1: Đuốc lửa xanh dương gắn cột
+      addIgrisBlueTorch(px - sx * 0.95, 4.6, z, sx);
+
+      // Cờ đỏ thẫm treo cao trên cột
+      const banner = new THREE.Mesh(bannerGeo, bannerMat);
+      banner.position.set(px - sx * 1.08, 14.5, z);
+      banner.rotation.y = sx < 0 ? Math.PI / 2 : -Math.PI / 2;
+      dungeonGroup.add(banner);
+      dungeonBanners.push({ mesh: banner, phase: z * 0.25 + sx });
+
+      // Tượng hiệp sĩ cổ nép trong bóng tối sát tường
+      if (z > -20) {
+        const ped = addDungeonMesh(dungeonGroup, statuePedGeo, throneMat, false);
+        ped.position.set(sx * (H.width * 0.5 - 1.15), 0.7, z + 6.2);
+        const sb = addDungeonMesh(dungeonGroup, statueBodyGeo, wallMat, false);
+        sb.position.set(sx * (H.width * 0.5 - 1.15), 3.0, z + 6.2);
+        const sh = addDungeonMesh(dungeonGroup, statueHeadGeo, wallMat, false);
+        sh.position.set(sx * (H.width * 0.5 - 1.15), 4.95, z + 6.2);
+      }
+    }
+    const rib = addDungeonMesh(dungeonGroup, ribGeo, pillarMat, false);
+    rib.position.set(0, H.height - 9.8, z);
+  }
+
+  // Nguồn sáng trang trí 2: Đèn chùm gothic sắt uốn treo cao trên trần vòm
+  addIgrisChandelier(10.0, 17.5);
+  addIgrisChandelier(-12.0, 18.2);
+
+  // Bậc đá rộng dẫn lên bục Ngai Vàng + 4 chậu lửa xanh dương
+  for (let i = 0; i < 4; i++) {
+    const step = addDungeonMesh(dungeonGroup, new THREE.BoxGeometry(11.6 - i * 0.55, 0.42, 10.5 - i * 1.5), throneMat, true);
+    step.position.set(0, 0.21 + i * 0.42, H.throneZ + 2.4 - i * 0.7);
+  }
+  const brazierBaseGeo = new THREE.CylinderGeometry(0.46, 0.34, 1.35, 8);
+  const bFlameGeo = new THREE.ConeGeometry(0.32, 0.92, 7);
+  for (const [bx, bz] of [[-5.6, H.daisZ - 0.6], [5.6, H.daisZ - 0.6], [-4.8, H.throneZ + 0.5], [4.8, H.throneZ + 0.5]]) {
+    const br = addDungeonMesh(dungeonGroup, brazierBaseGeo, throneMat, false);
+    br.position.set(bx, 1.65, bz);
+    const fl = new THREE.Mesh(trackDungeonGeo(bFlameGeo), torchFlameMat);
+    fl.position.set(bx, 2.75, bz);
+    const flIn = new THREE.Mesh(trackDungeonGeo(new THREE.ConeGeometry(0.16, 0.5, 6)), torchGlowMat);
+    flIn.position.set(bx, 2.55, bz);
+    dungeonGroup.add(fl, flIn);
+    dungeonTorchFlames.push({ mesh: fl, baseScaleY: 1, phase: bx + bz });
+  }
+
+  // Ngai vàng trống đồ sộ phong cách gothic có gai nhọn vươn cao
+  const throne = new THREE.Group();
+  throne.position.set(0, 1.68, H.throneZ);
+  const seat = addDungeonMesh(throne, new THREE.BoxGeometry(3.4, 0.95, 2.4), throneMat, true);
+  seat.position.y = 0.48;
+  const backrest = addDungeonMesh(throne, new THREE.BoxGeometry(3.0, 6.2, 0.72), throneMat, true);
+  backrest.position.set(0, 3.6, -0.92);
+  for (let i = -2; i <= 2; i++) {
+    const spireH = 2.8 - Math.abs(i) * 0.55;
+    const spire = addDungeonMesh(throne, new THREE.ConeGeometry(0.28, spireH, 6), throneMat, false);
+    spire.position.set(i * 0.64, 6.7 + spireH * 0.45, -0.92);
+  }
+  for (const sx of [-1, 1]) {
+    const arm = addDungeonMesh(throne, new THREE.BoxGeometry(0.48, 1.35, 2.3), throneMat, true);
+    arm.position.set(sx * 1.55, 1.25, 0.05);
+  }
+  dungeonGroup.add(throne);
+
+  // Hạt bụi ánh sáng xanh–tím trôi lơ lửng (giảm một nửa trên đồ họa Thấp!)
+  const moteCount = GRAPHICS[currentQuality].useStandardMaterial ? 140 : 65;
+  const motePos = new Float32Array(moteCount * 3);
+  const moteVel = new Float32Array(moteCount);
+  for (let i = 0; i < moteCount; i++) {
+    motePos[i * 3] = (Math.random() - 0.5) * (H.width - 3);
+    motePos[i * 3 + 1] = 1.0 + Math.random() * 14.0;
+    motePos[i * 3 + 2] = (Math.random() - 0.5) * (H.length - 6);
+    moteVel[i] = 0.25 + Math.random() * 0.5;
+  }
+  const moteGeo = trackDungeonGeo(new THREE.BufferGeometry());
+  moteGeo.setAttribute('position', new THREE.BufferAttribute(motePos, 3));
+  const moteMat = new THREE.PointsMaterial({ color: 0x7aa2ff, size: 0.22, transparent: true, opacity: 0.72, depthWrite: false, blending: THREE.AdditiveBlending });
+  dungeonDisposables.materials.push(moteMat);
+  igrisMotes = new THREE.Points(moteGeo, moteMat);
+  igrisMoteVel = moteVel;
+  dungeonGroup.add(igrisMotes);
+}
+
+function enterIgrisCorridor() {
+  sound.unlock();
+  disposeDungeonFloor();
+  inDungeon = true;
+  dungeonMode = 'igris';
+  igrisZone = 'corridor';
+  dungeonFloor = 1;
+  dungeonSubState = 'igris_corridor';
+  ariseAttemptsDone = 0;
+  ariseBusy = false;
+  pendingOutcome = null;
+  lastOutcome = null;
+  lockOn = false;
+  syncLockOnUI();
+  lockReticleEl.hidden = true;
+  igrisAlly.setVisible(false);
+  clearAllInputs();
+  clearFloatingNumbers();
+  particles.reset();
+  debris.reset();
+  vfx.reset();
+  combat.reset();
+  bossBarTrackEl.classList.remove('is-phase2');
+
+  applyIgrisLighting('corridor');
+  player.setStageContext(STAGES[stageIndex].id, progress.activeBlessing, false);
+  player.setEquippedFruit(progress.equippedFruit);
+  player.setEquippedSword(progress.equippedSword);
+  player.setDemonMoonStyle(progress.hasDemonMoonStyle);
+  player.setEquippedSkin(progress.equippedSkin);
+  player.reset();
+  player.x = 0;
+  player.z = IGRIS.corridor.spawnZ;
+  player.yaw = Math.PI;
+  player.group.position.set(0, 0, player.z);
+  player.camPos.set(CAMERA.shoulderOffset, CAMERA.heightOffset + 0.6, player.z + CAMERA.distance);
+  player.camLook.set(0, CAMERA.lookHeight, player.z - 10);
+  player.setBoundsHandlers(igrisCorridorClampBounds, igrisCorridorCameraPull);
+  buildIgrisCorridor();
+  playerHpLag = player.maxHp;
+  applyGraphicsQuality(currentQuality);
+  syncFruitAndWeaponHUD();
+
+  gameState = 'playing';
+  document.body.dataset.state = 'playing';
+  screenEnd.hidden = true;
+  if (npcDialogueModal) npcDialogueModal.hidden = true;
+  syncSoundAmbience();
+  showCallout('HÀNH LANG CẤM VỰC', false, 1.5);
+  updateHud(0.016);
+}
+
+function enterIgrisThroneHall() {
+  sound.unlock();
+  disposeDungeonFloor();
+  inDungeon = true;
+  dungeonMode = 'igris';
+  igrisZone = 'hall';
+  dungeonFloor = 2;
+  dungeonSubState = 'igris_boss';
+  ariseAttemptsDone = 0;
+  ariseBusy = false;
+  pendingOutcome = null;
+  lastOutcome = null;
+  lockOn = false;
+  syncLockOnUI();
+  lockReticleEl.hidden = true;
+  igrisAlly.setVisible(false);
+  clearAllInputs();
+  clearFloatingNumbers();
+  particles.reset();
+  debris.reset();
+  vfx.reset();
+  combat.reset();
+  bossBarTrackEl.classList.remove('is-phase2');
+  document.body.dataset.bossPhase = '1';
+
+  applyIgrisLighting('hall');
+  player.setStageContext(STAGES[stageIndex].id, progress.activeBlessing, false);
+  player.setEquippedFruit(progress.equippedFruit);
+  player.setEquippedSword(progress.equippedSword);
+  player.setDemonMoonStyle(progress.hasDemonMoonStyle);
+  player.setEquippedSkin(progress.equippedSkin);
+  player.reset();
+  player.x = 0;
+  player.z = IGRIS.hall.spawnZ;
+  player.yaw = Math.PI;
+  player.group.position.set(0, 0, player.z);
+  player.camPos.set(CAMERA.shoulderOffset, CAMERA.heightOffset + 0.8, player.z + CAMERA.distance);
+  player.camLook.set(0, 2.2, IGRIS.hall.throneZ);
+  player.setBoundsHandlers(igrisHallClampBounds, igrisHallCameraPull);
+
+  buildIgrisThroneHall();
+  const igris = new IgrisBoss(scene, { progress, playerMaxHp: player.maxHp });
+  dungeonEnemies.push(igris);
+  bossHpLag = igris.maxHp;
+  playerHpLag = player.maxHp;
+  applyGraphicsQuality(currentQuality);
+  syncFruitAndWeaponHUD();
+
+  gameState = 'playing';
+  document.body.dataset.state = 'playing';
+  screenEnd.hidden = true;
+  if (npcDialogueModal) npcDialogueModal.hidden = true;
+  syncSoundAmbience();
+  showCallout('ĐẠI SẢNH NGAI VÀNG · IGRIS', true, 1.65);
+  updateHud(0.016);
+}
+
+function exitIgrisCastleToStage15() {
+  disposeDungeonFloor();
+  inDungeon = false;
+  dungeonMode = 'demon_moon';
+  igrisZone = 'none';
+  dungeonFloor = 0;
+  dungeonSubState = 'none';
+  ariseAttemptsDone = 0;
+  ariseBusy = false;
+  if (ariseHudWrap) ariseHudWrap.hidden = true;
+  restoreIslandLightingAndSky();
+  startStage(14, true, false);
+}
+
+function triggerAriseAttempt() {
+  if (ariseBusy || dungeonMode !== 'igris' || dungeonSubState !== 'igris_kneeling') return;
+  const igris = dungeonEnemies[0];
+  if (!igris) return;
+  const step = IGRIS.arise.attempts[ariseAttemptsDone];
+  if (!step) return;
+
+  ariseAttemptsDone++;
+  if (ariseFeedbackText) {
+    ariseFeedbackText.textContent = step.text;
+    ariseFeedbackText.hidden = false;
+    ariseFeedbackTimer = 3.2;
+  }
+
+  if (step.chance < 100) {
+    igris.playAriseFailEffect(ariseAttemptsDone, particles, sound, (s) => combat.addShake(s));
+    const nextStep = IGRIS.arise.attempts[ariseAttemptsDone];
+    if (nextStep && ariseActionLabel) {
+      ariseActionLabel.textContent = nextStep.label;
+    }
+    showCallout(`THẤT BẠI (${ariseAttemptsDone}/3)`, false, 1.35);
+    triggerHaptic(26);
+  } else {
+    ariseBusy = true;
+    if (ariseHudWrap) ariseHudWrap.hidden = true;
+    igris.playAriseSuccessTransform(particles, sound, (s) => combat.addShake(s));
+    showCallout('THẦN PHỤC THÀNH CÔNG!', true, 1.8);
+    triggerHaptic([35, 30, 50]);
+    window.setTimeout(() => {
+      if (dungeonMode === 'igris' && dungeonSubState === 'igris_kneeling') {
+        openIgrisOathDialogue();
+      }
+    }, 1550);
+  }
+}
+
+function openIgrisOathDialogue() {
+  npcPostVictoryMode = false;
+  npcMode = 'igris_oath';
+  if (npcDialogueCard) npcDialogueCard.classList.add('is-igris-theme');
+  if (npcDialogueKicker) npcDialogueKicker.textContent = 'BÓNG CHỈ HUY · LỜI THỀ VĨNH CỬU';
+  if (npcDialogueTitle) npcDialogueTitle.textContent = 'IGRIS · HỒNG HUYẾT CHỈ HUY';
+  if (npcDialogueText) {
+    npcDialogueText.innerHTML = '';
+    const p = document.createElement('p');
+    p.textContent = `"${IGRIS.arise.attempts[2].text}"`;
+    npcDialogueText.appendChild(p);
+  }
+  if (npcBtnLater) npcBtnLater.hidden = true;
+  if (npcBtnEnterDungeon) npcBtnEnterDungeon.hidden = true;
+  if (npcBtnEnterIgris) npcBtnEnterIgris.hidden = true;
+  if (npcBtnClaimUnlock) npcBtnClaimUnlock.hidden = true;
+  if (npcBtnIgrisReturn) npcBtnIgrisReturn.hidden = false;
+  openModal('npc');
+}
+
+function completeIgrisShadowUnlock() {
+  progress.hasIgrisShadow = true;
+  saveProgress(progress);
+  if (npcDialogueModal) npcDialogueModal.hidden = true;
+  if (npcDialogueCard) npcDialogueCard.classList.remove('is-igris-theme');
+  activeModal = null;
+  pausedFromState = null;
+  exitIgrisCastleToStage15();
+  sound.playFruitPurchase();
+  showCallout('ĐÃ TRIỆU HỒI IGRIS — BÓNG CHỈ HUY!', true, 1.9);
 }
 
 function updateDungeonPlaying(simDt, rawDt) {
@@ -4626,14 +6053,30 @@ function updateDungeonPlaying(simDt, rawDt) {
     const b = dungeonBanners[i];
     b.mesh.rotation.z = Math.sin(tNow * 2.2 + b.phase) * 0.08;
   }
-  for (let i = 0; i < dungeonTorchFlames.length; i++) {
-    const f = dungeonTorchFlames[i];
-    const s = 0.86 + Math.sin(tNow * 14.0 + f.phase) * 0.16;
-    f.mesh.scale.set(1, s, 1);
+  if (dungeonTorchFlames.length > 0) {
+    for (let i = 0; i < dungeonTorchFlames.length; i++) {
+      const f = dungeonTorchFlames[i];
+      const s = 0.86 + Math.sin(tNow * 14.0 + f.phase) * 0.16;
+      f.mesh.scale.set(1, s, 1);
+    }
+  }
+  if (igrisMotes && igrisMoteVel) {
+    const pos = igrisMotes.geometry.attributes.position.array;
+    for (let i = 0; i < igrisMoteVel.length; i++) {
+      pos[i * 3 + 1] += igrisMoteVel[i] * rawDt;
+      if (pos[i * 3 + 1] > 16.0) pos[i * 3 + 1] = 1.0;
+    }
+    igrisMotes.geometry.attributes.position.needsUpdate = true;
   }
   if (dungeonPortalObj && dungeonPortalObj.active) {
     dungeonPortalObj.arch.rotation.z += rawDt * 1.4;
     dungeonPortalObj.pad.rotation.z -= rawDt * 0.9;
+  }
+  if (ariseFeedbackTimer > 0) {
+    ariseFeedbackTimer -= rawDt;
+    if (ariseFeedbackTimer <= 0 && ariseFeedbackText && dungeonSubState !== 'igris_kneeling') {
+      ariseFeedbackText.hidden = true;
+    }
   }
 
   const targets = dungeonEnemies;
@@ -4647,7 +6090,11 @@ function updateDungeonPlaying(simDt, rawDt) {
     moveInput,
     targets,
     sound,
-    () => (dungeonFloor >= 2 && dungeonSubState !== 'master_kneeling' && dungeonSubState !== 'floor_clear' ? combat.tryTriggerPerfectDodge(player, targets) : false),
+    () => (
+      dungeonMode === 'igris'
+        ? (igrisZone === 'hall' && dungeonSubState === 'igris_boss' ? combat.tryTriggerPerfectDodge(player, targets) : false)
+        : (dungeonFloor >= 2 && dungeonSubState !== 'master_kneeling' && dungeonSubState !== 'floor_clear' ? combat.tryTriggerPerfectDodge(player, targets) : false)
+    ),
     joystickState.sprinting ||
       keysHeld.has('ControlLeft') ||
       keysHeld.has('ControlRight') ||
@@ -4656,6 +6103,68 @@ function updateDungeonPlaying(simDt, rawDt) {
     null,
     lockOn,
   );
+
+  // Chế độ Lâu Đài Cấm Vực (Màn 15 — Hành Lang Cấm Vực & Đại Sảnh Ngai Vàng)
+  if (dungeonMode === 'igris') {
+    if (igrisZone === 'corridor') {
+      if (dungeonPortalObj && Math.hypot(player.x - dungeonPortalObj.x, player.z - dungeonPortalObj.z) <= dungeonPortalObj.radius) {
+        sound.playDungeonGate();
+        enterIgrisThroneHall();
+        return;
+      }
+    } else if (igrisZone === 'hall') {
+      const igris = targets[0];
+      if (igris) {
+        igris.update(
+          simDt,
+          rawDt,
+          player,
+          sound,
+          particles,
+          (s) => combat.addShake(s),
+          null,
+          spawnDamageNumber,
+          () => {
+            showCallout('PHA 2 · HUYẾT ẢNH BỘ', true, 1.45);
+            bossBarTrackEl.classList.add('is-phase2');
+            document.body.dataset.bossPhase = '2';
+            triggerBloomPulse(0.36, 0.2);
+          },
+        );
+        if (dungeonSubState === 'igris_boss') {
+          combat.updateFruitEffects(simDt, player, targets, null);
+          combat.resolveCombat(player, targets, null);
+          if (igris.state === 'KNEELING') {
+            dungeonSubState = 'igris_kneeling';
+            ariseAttemptsDone = 0;
+            ariseBusy = false;
+            lockOn = false;
+            syncLockOnUI();
+            if (ariseHudWrap) ariseHudWrap.hidden = false;
+            if (ariseActionLabel) ariseActionLabel.textContent = IGRIS.arise.attempts[0].label;
+            if (ariseFeedbackText) ariseFeedbackText.hidden = true;
+            sound.playStageClear();
+            syncSoundAmbience();
+            showCallout('IGRIS QUỲ GỐI · THẦN PHỤC!', true, 1.75);
+          }
+        }
+      }
+      if (!pendingOutcome && player.state === 'dead' && dungeonSubState !== 'igris_kneeling') {
+        pendingOutcome = 'defeat';
+        endBeatTimer = JUICE.endBeatDuration;
+        lockOn = false;
+        syncLockOnUI();
+        sound.playDefeat();
+      }
+    }
+    return;
+  }
+
+  // Cho phép Bóng Igris đồng hành trong Hầm Ngục Quỷ Nguyệt (nếu đã mở)
+  if (progress.hasIgrisShadow && dungeonMode === 'demon_moon') {
+    igrisAlly.setVisible(true);
+    igrisAlly.update(simDt, rawDt, player, targets, lockOn ? getActivePrimaryTarget() : null, dungeonSubState === 'master_kneeling' || dungeonSubState === 'floor_clear' || dungeonFloor === 1, sound, particles, spawnDamageNumber);
+  }
 
   if (dungeonFloor === 1) {
     if (dungeonPortalObj && Math.hypot(player.x - dungeonPortalObj.x, player.z - dungeonPortalObj.z) <= dungeonPortalObj.radius) {
@@ -4795,22 +6304,62 @@ function updateDungeonPlaying(simDt, rawDt) {
   }
 }
 
-function canInteractWithNpc() {
-  if (inDungeon || gameState !== 'playing' || stageIndex !== 9 || progress.hasDemonMoonStyle || !sanctuaryNpc) {
-    return false;
-  }
-  return Math.hypot(player.x - sanctuaryNpc.x, player.z - sanctuaryNpc.z) <= 3.9;
-}
-
+let npcMode = 'demon_moon'; // 'demon_moon' | 'herald_5' | 'herald_15' | 'igris_oath'
 let npcPostVictoryMode = false;
 
+function canInteractWithNpc() {
+  if (inDungeon || gameState !== 'playing') return false;
+  if (stageIndex === 9 && !progress.hasDemonMoonStyle && sanctuaryNpc) {
+    return Math.hypot(player.x - sanctuaryNpc.x, player.z - sanctuaryNpc.z) <= 3.9;
+  }
+  if ((stageIndex === 4 || stageIndex === 14) && !progress.hasIgrisShadow && heraldNpc) {
+    return Math.hypot(player.x - heraldNpc.x, player.z - heraldNpc.z) <= 4.1;
+  }
+  return false;
+}
+
 function openNpcDialogue(isPostVictory = false) {
+  if (!isPostVictory && (stageIndex === 4 || stageIndex === 14) && !progress.hasIgrisShadow && heraldNpc) {
+    const is15 = stageIndex === 14;
+    npcPostVictoryMode = false;
+    npcMode = is15 ? 'herald_15' : 'herald_5';
+    if (npcDialogueCard) npcDialogueCard.classList.add('is-igris-theme');
+    if (npcDialogueKicker) npcDialogueKicker.textContent = is15 ? IGRIS.herald.stage15Kicker : IGRIS.herald.stage5Kicker;
+    if (npcDialogueTitle) npcDialogueTitle.textContent = IGRIS.herald.name.toUpperCase();
+    if (npcDialogueText) {
+      const lines = is15
+        ? (progress.metIgrisHeraldStage5 ? IGRIS.herald.stage15Dialogue : IGRIS.herald.stage15DialogueReturning)
+        : IGRIS.herald.stage5Dialogue;
+      npcDialogueText.innerHTML = '';
+      for (const line of lines) {
+        const p = document.createElement('p');
+        p.textContent = line;
+        npcDialogueText.appendChild(p);
+      }
+    }
+    if (!is15) {
+      progress.metIgrisHeraldStage5 = true;
+      saveProgress(progress);
+    }
+    if (npcBtnLater) npcBtnLater.hidden = false;
+    if (npcBtnLater) npcBtnLater.textContent = is15 ? 'Để sau' : 'Đóng';
+    if (npcBtnEnterDungeon) npcBtnEnterDungeon.hidden = true;
+    if (npcBtnEnterIgris) npcBtnEnterIgris.hidden = !is15;
+    if (npcBtnClaimUnlock) npcBtnClaimUnlock.hidden = true;
+    if (npcBtnIgrisReturn) npcBtnIgrisReturn.hidden = true;
+    openModal('npc');
+    return;
+  }
+
+  npcMode = 'demon_moon';
   npcPostVictoryMode = Boolean(isPostVictory);
+  if (npcDialogueCard) npcDialogueCard.classList.remove('is-igris-theme');
   if (npcDialogueKicker) {
     npcDialogueKicker.textContent = npcPostVictoryMode
       ? 'TẦNG 3 · ĐỈNH NGUYỆT ẢNH'
       : 'BÍ CẢNH MÀN 10 · CẦU ĐÁ PHƯƠNG ĐÔNG';
   }
+  if (npcDialogueTitle) npcDialogueTitle.textContent = 'TÔNG SƯ QUỶ NGUYỆT';
   if (npcDialogueText) {
     const rawDialogue = npcPostVictoryMode ? DUNGEON.npcVictoryDialogue : DUNGEON.npcGreeting;
     const lines = Array.isArray(rawDialogue) ? rawDialogue : [rawDialogue];
@@ -4821,13 +6370,21 @@ function openNpcDialogue(isPostVictory = false) {
       npcDialogueText.appendChild(p);
     }
   }
-  if (npcBtnLater) npcBtnLater.hidden = npcPostVictoryMode;
+  if (npcBtnLater) {
+    npcBtnLater.hidden = npcPostVictoryMode;
+    npcBtnLater.textContent = 'Để sau';
+  }
   if (npcBtnEnterDungeon) npcBtnEnterDungeon.hidden = npcPostVictoryMode;
+  if (npcBtnEnterIgris) npcBtnEnterIgris.hidden = true;
   if (npcBtnClaimUnlock) npcBtnClaimUnlock.hidden = !npcPostVictoryMode;
+  if (npcBtnIgrisReturn) npcBtnIgrisReturn.hidden = true;
   openModal('npc');
 }
 
 function openDemonUnlockModal() {
+  if (demonUnlockIconWrap) {
+    mountDemonMoonIconImg(demonUnlockIconWrap, 48, '');
+  }
   if (demonUnlockSkills) {
     const curStageId = STAGES[stageIndex].id;
     const c1 = computeDemonMoonComboDamage(0, curStageId);
@@ -4873,19 +6430,30 @@ function syncSoundAmbience() {
   let bossAlive = false;
   if (inActivePlay) {
     if (inDungeon) {
-      bossAlive = Boolean(
-        (dungeonFloor === 3 && dungeonSubState === 'boss') ||
-          (dungeonFloor === 2 && dungeonSubState === 'boss' && dungeonEnemies[0]?.state !== 'DEAD'),
-      );
+      if (dungeonMode === 'igris') {
+        bossAlive = igrisZone === 'hall' && dungeonSubState === 'igris_boss';
+      } else {
+        bossAlive = Boolean(
+          (dungeonFloor === 3 && dungeonSubState === 'boss') ||
+            (dungeonFloor === 2 && dungeonSubState === 'boss' && dungeonEnemies[0]?.state !== 'DEAD'),
+        );
+      }
     } else {
       bossAlive = Boolean(waveIndex >= 4 && boss && boss.state !== 'DEAD' && !boss.dissolving);
     }
   }
+  const bgmEnabled =
+    inActivePlay ||
+    gameState === 'intro' ||
+    gameState === 'stage_clear' ||
+    (gameState === 'paused' && pausedFromState === 'stage_clear');
   sound.setAmbienceState({
     active: inActivePlay,
     bossActive: bossAlive,
     ducked: gameState !== 'playing',
   });
+  const stId = STAGES[stageIndex]?.id || 1;
+  sound.setBgmContext(stId, inDungeon, bgmEnabled);
 }
 
 function openModal(kind) {
@@ -4929,6 +6497,10 @@ function closeActiveModal() {
       completeDemonMoonUnlock();
       return;
     }
+    if (activeModal === 'npc' && npcMode === 'igris_oath') {
+      completeIgrisShadowUnlock();
+      return;
+    }
     if (activeModal === 'npc' && npcPostVictoryMode) {
       openDemonUnlockModal();
       return;
@@ -4967,7 +6539,8 @@ function closeActiveModal() {
   if (gameState === 'gameover') {
     screenEnd.hidden = true;
     if (inDungeon) {
-      exitDungeonToStage10();
+      if (dungeonMode === 'igris') exitIgrisCastleToStage15();
+      else exitDungeonToStage10();
       return;
     }
     if (lastOutcome === 'victory') {
@@ -4997,6 +6570,8 @@ function startStage(idx, fromGesture = true, resetRunTotals = false) {
   if (inDungeon) {
     disposeDungeonFloor();
     inDungeon = false;
+    dungeonMode = 'demon_moon';
+    igrisZone = 'none';
     dungeonFloor = 0;
     dungeonSubState = 'none';
     restoreIslandLightingAndSky();
@@ -5032,7 +6607,14 @@ function startStage(idx, fromGesture = true, resetRunTotals = false) {
   player.setEquippedFruit(progress.equippedFruit);
   player.setEquippedSword(progress.equippedSword);
   player.setDemonMoonStyle(progress.hasDemonMoonStyle);
+  player.setEquippedSkin(progress.equippedSkin);
   player.reset();
+  if (progress.hasIgrisShadow) {
+    igrisAlly.spawnBehindPlayer(player);
+    igrisAlly.setVisible(true);
+  } else {
+    igrisAlly.setVisible(false);
+  }
   syncStage10BoundsHandler();
   syncFruitAndWeaponHUD();
   syncBlessingHud();
@@ -5109,12 +6691,14 @@ function startGameWithIntro(fromGesture = true) {
 
   gameState = 'intro';
   document.body.dataset.state = 'intro';
+  syncSoundAmbience();
 
   // Chuẩn bị sẵn đấu trường nắng trưa phía sau lớp intro
   applyStageTheme(0);
   player.setStageContext(1, progress.activeBlessing, false);
   player.setEquippedFruit(progress.equippedFruit);
   player.setEquippedSword(progress.equippedSword);
+  player.setEquippedSkin(progress.equippedSkin);
   player.setEquippedSlot('sword');
   player.reset();
   syncFruitAndWeaponHUD();
@@ -5195,6 +6779,13 @@ function showEndScreen(outcome) {
   if (btnDungeonRetryFloor) btnDungeonRetryFloor.hidden = !isDungeonDefeat;
   if (btnDungeonExit) btnDungeonExit.hidden = !isDungeonDefeat;
 
+  if (btnDungeonRetryFloor) {
+    btnDungeonRetryFloor.textContent = dungeonMode === 'igris' ? 'Thử lại trận Igris' : 'Thử lại tầng này';
+  }
+  if (btnDungeonExit) {
+    btnDungeonExit.textContent = dungeonMode === 'igris' ? 'Rời lâu đài' : 'Rời hầm ngục';
+  }
+
   if (isWin) {
     endSub.textContent = `CHINH PHỤC ${STAGES.length}/${STAGES.length} MÀN · THÁI DƯƠNG THẦN ĐIỆN`;
     endTitle.textContent = 'PHÁ ĐẢO TÀN TÍCH HỘ THẦN';
@@ -5211,7 +6802,7 @@ function showEndScreen(outcome) {
     btnRetry.textContent = 'Chơi lại';
   } else {
     endSub.textContent = isDungeonDefeat
-      ? `HẦM NGỤC QUỶ NGUYỆT · TẦNG ${dungeonFloor}/3`
+      ? (dungeonMode === 'igris' ? 'LÂU ĐÀI CẤM VỰC · ĐẠI SẢNH NGAI VÀNG' : `HẦM NGỤC QUỶ NGUYỆT · TẦNG ${dungeonFloor}/3`)
       : `MÀN ${st.id} · ${st.name.toUpperCase()}`;
     endTitle.textContent = 'GỤC NGÃ';
     endTitle.classList.add('is-defeat');
@@ -5259,16 +6850,37 @@ function updateHud(rawDt) {
   let isBossWave = waveIndex >= 4;
   let isSummoning = wavePhase === 'summoning';
 
+  const isDungeonCorridor = inDungeon && ((dungeonMode === 'igris' && igrisZone === 'corridor') || (dungeonMode === 'demon_moon' && dungeonFloor === 1));
   bossHudEl.classList.toggle('is-dungeon', inDungeon);
+  bossHudEl.classList.toggle('is-corridor', isDungeonCorridor);
   if (inDungeon) {
-    if (dungeonFloor === 1) {
+    if (dungeonMode === 'igris') {
+      if (igrisZone === 'corridor') {
+        isBossWave = true;
+        isSummoning = false;
+        stageProgressPillEl.textContent = 'LÂU ĐÀI CẤM VỰC · HÀNH LANG CẤM VỰC · Tiến tới cửa cổ ngữ';
+        bossNameEl.textContent = '';
+        barHp = 1;
+        barMaxHp = 1;
+        bossHpNumEl.textContent = '';
+      } else {
+        const ig = dungeonEnemies[0];
+        isBossWave = true;
+        isSummoning = false;
+        barHp = ig ? ig.hp : 0;
+        barMaxHp = ig ? ig.maxHp : 1;
+        stageProgressPillEl.textContent = 'LÂU ĐÀI CẤM VỰC · ĐẠI SẢNH NGAI VÀNG';
+        bossNameEl.textContent = IGRIS.boss.name;
+        bossHpNumEl.textContent = ig?.state === 'KNEELING' ? 'Quỳ phục' : `${Math.ceil(barHp)} / ${barMaxHp}`;
+      }
+    } else if (dungeonFloor === 1) {
       isBossWave = true;
       isSummoning = false;
-      stageProgressPillEl.textContent = 'HẦM NGỤC QUỶ NGUYỆT · TẦNG 1/3';
-      bossNameEl.textContent = 'HÀNH LANG HUYỀN BÍ';
+      stageProgressPillEl.textContent = 'HẦM NGỤC QUỶ NGUYỆT · TẦNG 1/3 · Tìm Cổng Tầng 2';
+      bossNameEl.textContent = '';
       barHp = 1;
       barMaxHp = 1;
-      bossHpNumEl.textContent = 'Tìm Cổng Tầng 2';
+      bossHpNumEl.textContent = '';
     } else if (dungeonFloor === 2) {
       if (dungeonSubState === 'wave1' || dungeonSubState === 'wave2') {
         isBossWave = false;
@@ -5337,6 +6949,11 @@ function updateHud(rawDt) {
 
   if (npcInteractBtn) {
     npcInteractBtn.hidden = !canInteractWithNpc();
+    if (!npcInteractBtn.hidden && npcInteractLabel) {
+      npcInteractLabel.textContent = (stageIndex === 4 || stageIndex === 14)
+        ? `Nói chuyện · ${IGRIS.herald.name}`
+        : 'Nói chuyện · Tông Sư Quỷ Nguyệt';
+    }
   }
 
   const lagK = 1 - Math.exp(-3.2 * rawDt);
@@ -5472,25 +7089,58 @@ function tick(now) {
       sanctuaryNpc.group.position.y = Math.sin(tSec * 2.2) * 0.04;
       sanctuaryNpc.sealMesh.rotation.z += rawDt * 0.45;
     }
+    if (heraldNpc) {
+      heraldNpc.group.position.y = Math.sin(tSec * 2.0 + 1.0) * 0.06;
+      heraldNpc.sealMesh.rotation.z -= rawDt * 0.35;
+      heraldNpc.auraRing.rotation.z += rawDt * 0.4;
+    }
     updateOceanAndWind(rawDt, now * 0.001);
 
-    if (skyUniforms) {
+    if (activeSkyMode === 'stage25') {
+      if (mysticSkyMesh) {
+        mysticSkyMesh.rotation.y += rawDt * 0.022;
+      }
+      if (mysticStars) {
+        mysticStars.rotation.y -= rawDt * 0.012;
+        if (mysticStarMat) {
+          mysticStarMat.opacity = 0.72 + 0.2 * Math.sin(tSec * 2.6);
+        }
+      }
+      const highKey = currentQuality === 'HIGH';
+      keyLight.intensity = highKey ? 1.48 : 1.56;
+    } else if (skyUniforms) {
       skyUniforms.uTime.value = now * 0.001;
       const stormTarget = boss.phase === 2 ? 1 : 0;
       skyStormBlend += (stormTarget - skyStormBlend) * (1 - Math.exp(-1.4 * rawDt));
       skyUniforms.uStorm.value = skyStormBlend;
-      skyUniforms.topColor.value.copy(SKY_P1.top).lerp(SKY_P2.top, skyStormBlend);
-      skyUniforms.midColor.value.copy(SKY_P1.mid).lerp(SKY_P2.mid, skyStormBlend);
-      skyUniforms.horizonColor.value.copy(SKY_P1.horizon).lerp(SKY_P2.horizon, skyStormBlend);
-      skyUniforms.bottomColor.value.copy(SKY_P1.bottom).lerp(SKY_P2.bottom, skyStormBlend);
-      skyUniforms.cloudColor.value.copy(SKY_P1.cloud).lerp(SKY_P2.cloud, skyStormBlend);
-      _tmpColor.copy(SKY_P1.fog).lerp(SKY_P2.fog, skyStormBlend);
+      const targetP2 = activeSkyMode === 'stage10' ? SAND_SKY_P2 : SKY_P2;
+      skyUniforms.topColor.value.copy(SKY_P1.top).lerp(targetP2.top, skyStormBlend);
+      skyUniforms.midColor.value.copy(SKY_P1.mid).lerp(targetP2.mid, skyStormBlend);
+      skyUniforms.horizonColor.value.copy(SKY_P1.horizon).lerp(targetP2.horizon, skyStormBlend);
+      skyUniforms.bottomColor.value.copy(SKY_P1.bottom).lerp(targetP2.bottom, skyStormBlend);
+      skyUniforms.cloudColor.value.copy(SKY_P1.cloud).lerp(targetP2.cloud, skyStormBlend);
+      _tmpColor.copy(SKY_P1.fog).lerp(targetP2.fog, skyStormBlend);
       fog.color.copy(_tmpColor);
-      scene.background.copy(SKY_P1.bg).lerp(SKY_P2.bg, skyStormBlend);
+      scene.background.copy(SKY_P1.bg).lerp(targetP2.bg, skyStormBlend);
 
       const highKey = currentQuality === 'HIGH';
       const baseKey = highKey ? 1.62 : 1.65;
       keyLight.intensity = baseKey - skyStormBlend * (highKey ? 0.36 : 0.25);
+    }
+
+    if (activeSkyMode === 'stage10' && sandPoints && sandVelocities) {
+      const posArr = sandPoints.geometry.attributes.position.array;
+      const spread = ARENA.radius + 11;
+      for (let i = 0; i < sandVelocities.length; i += 3) {
+        posArr[i] += sandVelocities[i] * rawDt;
+        posArr[i + 1] += sandVelocities[i + 1] * rawDt + Math.sin(tSec * 2.2 + i) * 0.008;
+        posArr[i + 2] += sandVelocities[i + 2] * rawDt;
+        if (posArr[i] > spread) posArr[i] = -spread;
+        if (posArr[i + 2] > spread) posArr[i + 2] = -spread;
+        if (posArr[i + 1] < 0.3) posArr[i + 1] = 8.4;
+        else if (posArr[i + 1] > 9.0) posArr[i + 1] = 0.6;
+      }
+      sandPoints.geometry.attributes.position.needsUpdate = true;
     }
 
     if (currentQuality === 'HIGH') {
@@ -5552,7 +7202,9 @@ function tick(now) {
       boss.updateVisualShake(rawDt);
 
       if (simDt > 0) {
-        const npcSafePause = stageIndex === 9 && !progress.hasDemonMoonStyle && player.x > 16.0;
+        const npcSafePause =
+          (stageIndex === 9 && !progress.hasDemonMoonStyle && player.x > 16.0) ||
+          ((stageIndex === 4 || stageIndex === 14) && !progress.hasIgrisShadow && player.x < IGRIS.herald.safePauseX);
         player.update(
           simDt,
           rawDt,
@@ -5586,8 +7238,16 @@ function tick(now) {
               boss.x = 15.8;
               boss.group.position.x = 15.8;
             }
+            if ((stageIndex === 4 || stageIndex === 14) && !progress.hasIgrisShadow && boss.x < -15.8) {
+              boss.x = -15.8;
+              boss.group.position.x = -15.8;
+            }
             combat.updateFruitEffects(simDt, player, boss, pillars);
             combat.resolveCombat(player, boss, pillars);
+          }
+          if (progress.hasIgrisShadow) {
+            igrisAlly.setVisible(true);
+            igrisAlly.update(simDt, rawDt, player, boss, lockOn ? boss : null, npcSafePause || wavePhase !== 'fighting', sound, particles, spawnDamageNumber);
           }
 
           if (!pendingOutcome) {

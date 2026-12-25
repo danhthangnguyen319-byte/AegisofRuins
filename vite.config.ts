@@ -14,12 +14,29 @@ const STATIC_GAME_FILES = new Map<string, string>([
   ['/sw.js', 'application/javascript; charset=utf-8'],
 ]);
 
+const THREE_CDN = 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+const THREE_ADDONS_CDN = 'https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/';
+
 export default defineConfig(() => {
   return {
     base: './',
     plugins: [
       {
         name: 'serve-zero-build-static-game',
+        apply: 'serve',
+        enforce: 'pre',
+        resolveId(id) {
+          if (id === 'three') {
+            return {id: THREE_CDN, external: true};
+          }
+          if (id.startsWith('three/addons/')) {
+            return {
+              id: THREE_ADDONS_CDN + id.slice('three/addons/'.length),
+              external: true,
+            };
+          }
+          return null;
+        },
         configureServer(server) {
           server.middlewares.use((req, res, next) => {
             const rawUrl = (req.url || '/').split('?')[0];
@@ -37,7 +54,6 @@ export default defineConfig(() => {
             fs.createReadStream(filePath).pipe(res);
           });
         },
-        apply: 'serve',
       },
       {
         name: 'copy-zero-build-static-game',
@@ -58,6 +74,9 @@ export default defineConfig(() => {
         },
       },
     ],
+    optimizeDeps: {
+      exclude: ['three'],
+    },
     build: {
       rollupOptions: {
         external: ['three', /^three\//],

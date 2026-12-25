@@ -5,10 +5,12 @@ import {
   DEMON_MOON,
   DUNGEON,
   ENCOUNTER_FX,
+  IGRIS,
   JUICE,
   MINIONS,
   PLAYER,
   STAGES,
+  computeIgrisBossStats,
   computeScaledBossStats,
   getBossEvolutionSpec,
   getBossRewardCoins,
@@ -4258,3 +4260,1837 @@ export class DemonMoonMasterBoss extends DungeonBaseEnemy {
     }
   }
 }
+
+// ===== IGRIS — Hồng Huyết Chỉ Huy & Bóng Chỉ Huy (Non-voxel sleek gothic knight) =====
+
+function createIgrisTelegraphTexture(mode) {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, 256, 256);
+
+  if (mode === 'lane') {
+    const grad = ctx.createLinearGradient(0, 0, 0, 256);
+    grad.addColorStop(0, 'rgba(255, 42, 74, 0.05)');
+    grad.addColorStop(0.2, 'rgba(255, 28, 62, 0.42)');
+    grad.addColorStop(1, 'rgba(220, 18, 48, 0.78)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(18, 6, 220, 244);
+    ctx.strokeStyle = 'rgba(255, 195, 210, 0.96)';
+    ctx.lineWidth = 7;
+    ctx.strokeRect(20, 8, 216, 240);
+    // Chevron guides
+    ctx.strokeStyle = 'rgba(255, 120, 145, 0.72)';
+    ctx.lineWidth = 5;
+    for (let y = 52; y < 220; y += 52) {
+      ctx.beginPath();
+      ctx.moveTo(64, y + 18);
+      ctx.lineTo(128, y - 10);
+      ctx.lineTo(192, y + 18);
+      ctx.stroke();
+    }
+  } else if (mode === 'circle') {
+    const grad = ctx.createRadialGradient(128, 128, 10, 128, 128, 122);
+    grad.addColorStop(0, 'rgba(180, 48, 255, 0.66)');
+    grad.addColorStop(0.68, 'rgba(255, 24, 62, 0.42)');
+    grad.addColorStop(0.92, 'rgba(255, 92, 130, 0.92)');
+    grad.addColorStop(1, 'rgba(255, 92, 130, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(128, 128, 122, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(244, 214, 255, 0.95)';
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.arc(128, 128, 114, 0, Math.PI * 2);
+    ctx.stroke();
+  } else if (mode === 'fan') {
+    ctx.save();
+    ctx.translate(128, 236);
+    const r = 216;
+    const half = (82 * Math.PI) / 180;
+    const grad = ctx.createRadialGradient(0, 0, 16, 0, 0, r);
+    grad.addColorStop(0, 'rgba(255, 42, 74, 0.8)');
+    grad.addColorStop(0.65, 'rgba(162, 32, 240, 0.48)');
+    grad.addColorStop(1, 'rgba(255, 92, 130, 0.08)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.arc(0, 0, r, -Math.PI / 2 - half, -Math.PI / 2 + half);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 206, 230, 0.96)';
+    ctx.lineWidth = 6;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createLongswordOfTheKing(trackGeo, mats) {
+  const sword = new THREE.Group();
+
+  // Grip & ruby pommel
+  const grip = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.036, 0.044, 0.62, 10)), mats.under);
+  grip.position.y = -0.32;
+  sword.add(grip);
+
+  for (let i = 0; i < 4; i++) {
+    const ring = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.044, 0.009, 6, 12)), mats.armor);
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = -0.14 - i * 0.13;
+    sword.add(ring);
+  }
+
+  const pommel = new THREE.Mesh(trackGeo(new THREE.OctahedronGeometry(0.085, 0)), mats.armor);
+  pommel.scale.set(0.9, 1.3, 0.62);
+  pommel.position.y = -0.68;
+  sword.add(pommel);
+
+  const pommelCore = new THREE.Mesh(trackGeo(new THREE.OctahedronGeometry(0.042, 0)), mats.edgeGlow);
+  pommelCore.position.set(0, -0.68, 0.03);
+  sword.add(pommelCore);
+
+  // Swept winged gothic crossguard
+  const guardShape = new THREE.Shape();
+  guardShape.moveTo(0, -0.14);
+  guardShape.quadraticCurveTo(0.18, -0.02, 0.48, 0.16);
+  guardShape.quadraticCurveTo(0.32, 0.18, 0.22, 0.06);
+  guardShape.lineTo(0.12, 0.16);
+  guardShape.lineTo(0, 0.24);
+  guardShape.lineTo(-0.12, 0.16);
+  guardShape.lineTo(-0.22, 0.06);
+  guardShape.quadraticCurveTo(-0.32, 0.18, -0.48, 0.16);
+  guardShape.quadraticCurveTo(-0.18, -0.02, 0, -0.14);
+  const guardGeo = trackGeo(new THREE.ExtrudeGeometry(guardShape, {
+    depth: 0.075,
+    bevelEnabled: true,
+    bevelThickness: 0.02,
+    bevelSize: 0.018,
+    bevelSegments: 2,
+  }));
+  guardGeo.translate(0, 0, -0.0375);
+  const guard = new THREE.Mesh(guardGeo, mats.armor);
+  guard.position.y = 0.02;
+  sword.add(guard);
+
+  const guardGem = new THREE.Mesh(trackGeo(new THREE.OctahedronGeometry(0.055, 0)), mats.edgeGlow);
+  guardGem.scale.set(0.85, 1.35, 0.7);
+  guardGem.position.set(0, 0.05, 0);
+  sword.add(guardGem);
+
+  // Sleek beveled gothic greatsword blade (~2.85m blade length)
+  const bladeShape = new THREE.Shape();
+  bladeShape.moveTo(0, 2.86);
+  bladeShape.lineTo(0.115, 2.24);
+  bladeShape.lineTo(0.165, 1.15);
+  bladeShape.lineTo(0.195, 0.36);
+  bladeShape.lineTo(0.135, 0.2);
+  bladeShape.lineTo(0.185, 0.08);
+  bladeShape.lineTo(-0.185, 0.08);
+  bladeShape.lineTo(-0.135, 0.2);
+  bladeShape.lineTo(-0.195, 0.36);
+  bladeShape.lineTo(-0.165, 1.15);
+  bladeShape.lineTo(-0.115, 2.24);
+  bladeShape.closePath();
+
+  const bladeGeo = trackGeo(new THREE.ExtrudeGeometry(bladeShape, {
+    depth: 0.038,
+    bevelEnabled: true,
+    bevelThickness: 0.014,
+    bevelSize: 0.014,
+    bevelSegments: 2,
+  }));
+  bladeGeo.translate(0, 0, -0.019);
+  const bladeMesh = new THREE.Mesh(bladeGeo, mats.under);
+  bladeMesh.position.y = 0.0;
+  sword.add(bladeMesh);
+
+  // Full-length glowing outer crimson/violet energy edge
+  const edgeShape = new THREE.Shape();
+  edgeShape.moveTo(0, 2.94);
+  edgeShape.lineTo(0.145, 2.24);
+  edgeShape.lineTo(0.195, 1.15);
+  edgeShape.lineTo(0.228, 0.35);
+  edgeShape.lineTo(0.195, 0.07);
+  edgeShape.lineTo(0.142, 0.07);
+  edgeShape.lineTo(0.165, 0.35);
+  edgeShape.lineTo(0.135, 1.15);
+  edgeShape.lineTo(0.088, 2.24);
+  edgeShape.lineTo(0, 2.74);
+  edgeShape.lineTo(-0.088, 2.24);
+  edgeShape.lineTo(-0.135, 1.15);
+  edgeShape.lineTo(-0.165, 0.35);
+  edgeShape.lineTo(-0.142, 0.07);
+  edgeShape.lineTo(-0.195, 0.07);
+  edgeShape.lineTo(-0.228, 0.35);
+  edgeShape.lineTo(-0.195, 1.15);
+  edgeShape.lineTo(-0.145, 2.24);
+  edgeShape.closePath();
+
+  const edgeGeo = trackGeo(new THREE.ExtrudeGeometry(edgeShape, {
+    depth: 0.016,
+    bevelEnabled: false,
+  }));
+  edgeGeo.translate(0, 0, -0.008);
+  const edgeMesh = new THREE.Mesh(edgeGeo, mats.bladeEdge);
+  sword.add(edgeMesh);
+
+  // Center raised crimson fuller spine running full blade length
+  const spineGeo = trackGeo(new THREE.CylinderGeometry(0.006, 0.024, 2.66, 6));
+  const spine = new THREE.Mesh(spineGeo, mats.armor);
+  spine.position.set(0, 1.44, 0.028);
+  const spineBack = new THREE.Mesh(spineGeo, mats.armor);
+  spineBack.position.set(0, 1.44, -0.028);
+  sword.add(spine, spineBack);
+
+  return sword;
+}
+
+function createChevronPlateGeo(trackGeo, width, height, dip, depth = 0.06) {
+  const s = new THREE.Shape();
+  s.moveTo(0, -dip);
+  s.lineTo(width, height * 0.55);
+  s.lineTo(width * 0.82, height * 0.85);
+  s.lineTo(0, height * 0.25);
+  s.lineTo(-width * 0.82, height * 0.85);
+  s.lineTo(-width, height * 0.55);
+  s.closePath();
+  const geo = trackGeo(new THREE.ExtrudeGeometry(s, {
+    depth,
+    bevelEnabled: true,
+    bevelThickness: 0.018,
+    bevelSize: 0.014,
+    bevelSegments: 2,
+  }));
+  geo.translate(0, 0, -depth * 0.5);
+  return geo;
+}
+
+function buildIgrisVisualRig(owner, isShadowInit = false) {
+  const P = IGRIS.palette;
+  const trackGeo = (g) => {
+    owner.ownedDisposables.push(g);
+    return g;
+  };
+  const trackMat = (m) => {
+    owner.ownedDisposables.push(m);
+    return m;
+  };
+
+  // Smooth metallic crimson/shadow armor materials
+  const armorMat = trackMat(new THREE.MeshStandardMaterial({
+    color: isShadowInit ? P.shadowArmor : P.crimsonArmor,
+    metalness: isShadowInit ? 0.86 : 0.78,
+    roughness: isShadowInit ? 0.19 : 0.24,
+    emissive: isShadowInit ? P.shadowViolet : 0x5c0510,
+    emissiveIntensity: isShadowInit ? 0.42 : 0.55,
+  }));
+  const armorLowMat = trackMat(new THREE.MeshLambertMaterial({
+    color: isShadowInit ? 0x161128 : 0xe01c2e,
+    emissive: isShadowInit ? 0x3b1a7a : 0x5a0612,
+    emissiveIntensity: isShadowInit ? 0.55 : 0.48,
+  }));
+  const underMat = trackMat(new THREE.MeshStandardMaterial({
+    color: P.obsidianJoint,
+    metalness: 0.35,
+    roughness: 0.62,
+  }));
+  const edgeGlowMat = trackMat(new THREE.MeshBasicMaterial({
+    color: isShadowInit ? P.shadowVioletGlow : P.crimsonBright,
+    toneMapped: false,
+  }));
+  const bladeEdgeMat = trackMat(new THREE.MeshBasicMaterial({
+    color: isShadowInit ? 0xc084fc : 0xff2238,
+    toneMapped: false,
+  }));
+  const visorMat = trackMat(new THREE.MeshBasicMaterial({
+    color: isShadowInit ? 0xd8b4fe : P.visorWhiteViolet,
+    toneMapped: false,
+  }));
+  // Mào lông ngựa đỏ tươi — LUÔN GIỮ MÀU ĐỎ ngay cả khi thành Bóng!
+  const plumeMat = trackMat(new THREE.MeshStandardMaterial({
+    color: 0xf51630,
+    emissive: 0xaa081e,
+    emissiveIntensity: 0.72,
+    roughness: 0.42,
+    metalness: 0.14,
+    side: THREE.DoubleSide,
+  }));
+  const cloakMat = trackMat(new THREE.MeshStandardMaterial({
+    color: isShadowInit ? 0x0f0b1d : 0x990e20,
+    emissive: isShadowInit ? 0x2f1568 : 0x36040b,
+    emissiveIntensity: isShadowInit ? 0.48 : 0.32,
+    roughness: 0.72,
+    metalness: 0.08,
+    side: THREE.DoubleSide,
+  }));
+
+  const matEntries = [
+    { std: armorMat, low: armorLowMat, baseColor: new THREE.Color(armorMat.color), baseEmissive: new THREE.Color(armorMat.emissive), baseEmissiveIntensity: armorMat.emissiveIntensity },
+  ];
+
+  const armorMesh = (geo) => {
+    const m = new THREE.Mesh(geo, armorMat);
+    m.castShadow = true;
+    m.receiveShadow = true;
+    m.userData.igrisArmor = true;
+    return m;
+  };
+
+  const body = new THREE.Group();
+  const pelvisY = 1.62;
+
+  // Pelvis / hip joint
+  const pelvis = new THREE.Group();
+  pelvis.position.y = pelvisY;
+  body.add(pelvis);
+
+  const pelvisCore = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.24, 0.2, 0.26, 12)), underMat);
+  pelvis.add(pelvisCore);
+  const pelvisPlate = armorMesh(createChevronPlateGeo(trackGeo, 0.3, 0.26, 0.18, 0.08));
+  pelvisPlate.position.set(0, -0.02, 0.16);
+  pelvis.add(pelvisPlate);
+
+  // Armored hip tassets (4 sharp flaring skirts around hips)
+  const tassetShape = new THREE.Shape();
+  tassetShape.moveTo(-0.14, 0.14);
+  tassetShape.lineTo(0.14, 0.14);
+  tassetShape.lineTo(0.24, -0.62);
+  tassetShape.lineTo(0.02, -0.82);
+  tassetShape.lineTo(-0.18, -0.45);
+  tassetShape.closePath();
+  const tassetGeo = trackGeo(new THREE.ExtrudeGeometry(tassetShape, {
+    depth: 0.036,
+    bevelEnabled: true,
+    bevelThickness: 0.012,
+    bevelSize: 0.01,
+    bevelSegments: 1,
+  }));
+  for (const sx of [-1, 1]) {
+    const t = armorMesh(tassetGeo);
+    t.position.set(sx * 0.24, -0.02, 0.06);
+    t.rotation.set(-0.08, sx * 1.15, sx * 0.26);
+    pelvis.add(t);
+
+    const tBack = armorMesh(tassetGeo);
+    tBack.position.set(sx * 0.18, -0.04, -0.14);
+    tBack.scale.set(0.9, 1.05, 1);
+    tBack.rotation.set(0.24, sx * 2.55, sx * 0.16);
+    pelvis.add(tBack);
+  }
+
+  // Torso (V-tapered chevron waist & broad heroic chest)
+  const torso = new THREE.Group();
+  torso.position.y = 0.1;
+  pelvis.add(torso);
+
+  const absCore = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.29, 0.21, 0.62, 12)), underMat);
+  absCore.position.y = 0.29;
+  absCore.scale.set(1.16, 1, 0.78);
+  torso.add(absCore);
+
+  // 3 stacked V-chevron waist plates
+  for (let i = 0; i < 3; i++) {
+    const chev = armorMesh(createChevronPlateGeo(trackGeo, 0.25 + i * 0.045, 0.16, 0.12, 0.06));
+    chev.position.set(0, 0.14 + i * 0.14, 0.18 + i * 0.012);
+    torso.add(chev);
+  }
+
+  // Broad heroic chest cuirass
+  const chestPts = [
+    new THREE.Vector2(0.01, 0),
+    new THREE.Vector2(0.27, 0.05),
+    new THREE.Vector2(0.38, 0.26),
+    new THREE.Vector2(0.45, 0.56),
+    new THREE.Vector2(0.34, 0.72),
+    new THREE.Vector2(0.14, 0.78),
+    new THREE.Vector2(0.01, 0.78),
+  ];
+  const chestGeo = trackGeo(new THREE.LatheGeometry(chestPts, 14));
+  chestGeo.scale(1.22, 1.0, 0.76);
+  const chestMesh = armorMesh(chestGeo);
+  chestMesh.position.y = 0.44;
+  torso.add(chestMesh);
+
+  // 3 layered sharp chest chevrons echoing Solo Leveling Igris plate design
+  for (let i = 0; i < 3; i++) {
+    const p = armorMesh(createChevronPlateGeo(trackGeo, 0.36 + i * 0.085, 0.22, 0.17, 0.07));
+    p.position.set(0, 0.58 + i * 0.16, 0.26 + i * 0.02);
+    p.rotation.x = -0.14;
+    torso.add(p);
+  }
+  // Glowing thin collar core accent
+  const chestTrim = new THREE.Mesh(trackGeo(createChevronPlateGeo(trackGeo, 0.34, 0.05, 0.1, 0.025)), edgeGlowMat);
+  chestTrim.position.set(0, 1.08, 0.31);
+  torso.add(chestTrim);
+
+  // Winged / Horned Gothic Helmet
+  const head = new THREE.Group();
+  head.position.set(0, 1.32, 0.04);
+  torso.add(head);
+
+  const neck = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.11, 0.14, 0.22, 10)), underMat);
+  neck.position.y = -0.05;
+  head.add(neck);
+
+  const helmPts = [
+    new THREE.Vector2(0.01, 0.0),
+    new THREE.Vector2(0.13, 0.05),
+    new THREE.Vector2(0.19, 0.2),
+    new THREE.Vector2(0.20, 0.38),
+    new THREE.Vector2(0.14, 0.52),
+    new THREE.Vector2(0.05, 0.62),
+    new THREE.Vector2(0.01, 0.66),
+  ];
+  const helmGeo = trackGeo(new THREE.LatheGeometry(helmPts, 14));
+  helmGeo.scale(0.86, 1.0, 1.08);
+  const helm = armorMesh(helmGeo);
+  helm.position.y = -0.02;
+  head.add(helm);
+
+  // Vertical sharp faceplate ridge
+  const maskRidge = armorMesh(new THREE.ConeGeometry(0.06, 0.42, 4));
+  maskRidge.rotation.x = Math.PI;
+  maskRidge.position.set(0, 0.18, 0.22);
+  head.add(maskRidge);
+
+  // Sweeping twin gothic horns/wings flanking helmet
+  const hornShape = new THREE.Shape();
+  hornShape.moveTo(0, 0);
+  hornShape.quadraticCurveTo(0.12, 0.16, 0.14, 0.44);
+  hornShape.lineTo(0.04, 0.58);
+  hornShape.quadraticCurveTo(0.02, 0.28, -0.06, 0.12);
+  hornShape.closePath();
+  const hornGeo = trackGeo(new THREE.ExtrudeGeometry(hornShape, { depth: 0.032, bevelEnabled: true, bevelThickness: 0.01, bevelSize: 0.008, bevelSegments: 1 }));
+  for (const sx of [-1, 1]) {
+    const h = armorMesh(hornGeo);
+    h.position.set(sx * 0.15, 0.22, 0.03);
+    h.rotation.set(-0.22, sx * 0.34, sx * -0.28);
+    head.add(h);
+  }
+
+  // Glowing white-violet Y-shaped visor
+  const visorBarGeo = trackGeo(new THREE.BoxGeometry(0.026, 0.16, 0.024));
+  const vLeft = new THREE.Mesh(visorBarGeo, visorMat);
+  vLeft.position.set(-0.048, 0.27, 0.228);
+  vLeft.rotation.z = 0.62;
+  const vRight = new THREE.Mesh(visorBarGeo, visorMat);
+  vRight.position.set(0.048, 0.27, 0.228);
+  vRight.rotation.z = -0.62;
+  const vStem = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.024, 0.11, 0.024)), visorMat);
+  vStem.position.set(0, 0.18, 0.232);
+  head.add(vLeft, vRight, vStem);
+
+  // Massive sweeping curved crimson horsehair plume (9 layered TubeGeometry strands!)
+  const plumeGroup = new THREE.Group();
+  plumeGroup.position.set(0, 0.54, -0.08);
+  head.add(plumeGroup);
+  const plumeClasp = armorMesh(new THREE.CylinderGeometry(0.075, 0.06, 0.14, 10));
+  plumeClasp.rotation.x = -0.35;
+  plumeGroup.add(plumeClasp);
+
+  const plumeStrands = [];
+  for (let i = 0; i < 9; i++) {
+    const fanX = ((i - 4) / 4) * 0.36;
+    const lenScale = 1.0 - Math.abs(i - 4) * 0.08;
+    const dropY = 0.25 + (i % 3) * 0.24;
+    const curve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(fanX * 0.08, 0.0, 0.0),
+      new THREE.Vector3(fanX * 0.3, 0.42 * lenScale, -0.34),
+      new THREE.Vector3(fanX * 0.72, 0.24 * lenScale, -0.96),
+      new THREE.Vector3(fanX * 1.15, -dropY * lenScale, -1.52 * lenScale),
+      new THREE.Vector3(fanX * 1.4, (-dropY - 0.65) * lenScale, -1.85 * lenScale),
+    ]);
+    const radius = i === 4 ? 0.13 : 0.075 + (1 - Math.abs(i - 4) / 5) * 0.04;
+    const geo = trackGeo(new THREE.TubeGeometry(curve, 14, radius, 6, false));
+    // Taper tip smoothly
+    const pos = geo.attributes.position;
+    for (let k = 0; k < pos.count; k++) {
+      const z = pos.getZ(k);
+      const t = THREE.MathUtils.clamp(-z / 1.8, 0, 1);
+      const shrink = 1 - t * 0.78;
+      if (t > 0.12) {
+        pos.setY(k, pos.getY(k) + (1 - shrink) * 0.02);
+      }
+    }
+    const strand = new THREE.Mesh(geo, plumeMat);
+    plumeGroup.add(strand);
+    plumeStrands.push({ mesh: strand, phase: i * 0.72 });
+  }
+
+  // Broad sharp layered pauldrons + sleek arms
+  const buildArm = (sx) => {
+    const arm = new THREE.Group();
+    arm.position.set(sx * 0.56, 1.06, 0);
+    torso.add(arm);
+
+    const shoulderJoint = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.16, 10, 8)), underMat);
+    arm.add(shoulderJoint);
+
+    // Multi-tiered flared gothic pauldron
+    const pShape = new THREE.Shape();
+    pShape.moveTo(0, 0.18);
+    pShape.quadraticCurveTo(0.28, 0.28, 0.44, 0.42);
+    pShape.lineTo(0.32, 0.08);
+    pShape.lineTo(0.46, -0.06);
+    pShape.lineTo(0.16, -0.22);
+    pShape.lineTo(-0.08, -0.06);
+    pShape.closePath();
+    const pGeo = trackGeo(new THREE.ExtrudeGeometry(pShape, {
+      depth: 0.34,
+      bevelEnabled: true,
+      bevelThickness: 0.022,
+      bevelSize: 0.018,
+      bevelSegments: 2,
+    }));
+    pGeo.translate(0, 0, -0.17);
+    const pMain = armorMesh(pGeo);
+    pMain.scale.set(sx, 1, 1);
+    pMain.position.set(sx * 0.04, 0.05, 0);
+    pMain.rotation.z = sx * -0.12;
+    arm.add(pMain);
+
+    const pAccent = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(0.055, 0.38, 4)), edgeGlowMat);
+    pAccent.position.set(sx * 0.38, 0.28, 0);
+    pAccent.rotation.z = sx * -0.82;
+    arm.add(pAccent);
+
+    // Upper arm
+    const upper = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.11, 0.085, 0.56, 10)), underMat);
+    upper.position.y = -0.32;
+    arm.add(upper);
+
+    const upperGuard = armorMesh(new THREE.CylinderGeometry(0.128, 0.105, 0.36, 8));
+    upperGuard.position.set(sx * 0.02, -0.28, 0.02);
+    arm.add(upperGuard);
+
+    // Forearm & sharp elbow spike
+    const elbow = new THREE.Group();
+    elbow.position.y = -0.6;
+    arm.add(elbow);
+
+    const elbowSpike = armorMesh(new THREE.ConeGeometry(0.075, 0.32, 4));
+    elbowSpike.position.set(sx * 0.08, 0.04, -0.12);
+    elbowSpike.rotation.x = -0.85;
+    elbow.add(elbowSpike);
+
+    const vambracePts = [
+      new THREE.Vector2(0.075, -0.58),
+      new THREE.Vector2(0.095, -0.36),
+      new THREE.Vector2(0.118, -0.1),
+      new THREE.Vector2(0.1, 0.02),
+    ];
+    const vambrace = armorMesh(trackGeo(new THREE.LatheGeometry(vambracePts, 10)));
+    elbow.add(vambrace);
+
+    const hand = new THREE.Group();
+    hand.position.y = -0.62;
+    elbow.add(hand);
+    const gauntlet = armorMesh(new THREE.SphereGeometry(0.1, 10, 8));
+    gauntlet.scale.set(0.92, 1.2, 0.85);
+    hand.add(gauntlet);
+
+    return { arm, elbow, hand };
+  };
+
+  const leftArmRig = buildArm(-1);
+  const rightArmRig = buildArm(1);
+
+  // Longsword of the King in right hand
+  const handSword = createLongswordOfTheKing(trackGeo, {
+    armor: armorMat,
+    under: underMat,
+    edgeGlow: edgeGlowMat,
+    bladeEdge: bladeEdgeMat,
+  });
+  handSword.position.set(0, -0.05, 0.12);
+  handSword.rotation.set(Math.PI * 0.42, 0, 0);
+  rightArmRig.hand.add(handSword);
+
+  // Tattered multi-strip crimson cloak (7 flaring jagged strips)
+  const cloakGroup = new THREE.Group();
+  cloakGroup.position.set(0, 1.12, -0.26);
+  torso.add(cloakGroup);
+
+  const cloakStrips = [];
+  for (let i = 0; i < 7; i++) {
+    const t = (i - 3) / 3;
+    const wTop = 0.24 + (1 - Math.abs(t)) * 0.09;
+    const len = 2.65 + (1 - Math.abs(t)) * 0.35 + (i % 2) * 0.18;
+    const geo = trackGeo(new THREE.PlaneGeometry(wTop, len, 2, 6));
+    geo.translate(0, -len * 0.5, 0);
+    const pos = geo.attributes.position;
+    for (let k = 0; k < pos.count; k++) {
+      const y = pos.getY(k);
+      const frac = THREE.MathUtils.clamp(-y / len, 0, 1);
+      // Flare wider and tatters jagged at tip
+      pos.setX(k, pos.getX(k) * (1 + frac * 1.45) + t * frac * 0.22);
+      if (frac > 0.86) {
+        const jag = Math.abs(Math.sin(i * 2.1 + k * 1.7)) * 0.38;
+        pos.setY(k, y + jag);
+      }
+      pos.setZ(k, -frac * frac * 0.65);
+    }
+    geo.computeVertexNormals();
+    const strip = new THREE.Mesh(geo, cloakMat);
+    strip.position.set(t * 0.38, 0, -Math.abs(t) * 0.06);
+    strip.rotation.y = -t * 0.28;
+    cloakGroup.add(strip);
+    cloakStrips.push({ mesh: strip, baseRotX: 0.16 + Math.abs(t) * 0.06, phase: i * 0.9 });
+  }
+
+  // Elongated sleek armored legs with pointed sabatons
+  const buildLeg = (sx) => {
+    const leg = new THREE.Group();
+    leg.position.set(sx * 0.22, -0.02, 0);
+    pelvis.add(leg);
+
+    const thigh = armorMesh(trackGeo(new THREE.CylinderGeometry(0.145, 0.105, 0.78, 10)));
+    thigh.position.y = -0.38;
+    leg.add(thigh);
+
+    const kneeJoint = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.105, 10, 8)), underMat);
+    kneeJoint.position.y = -0.78;
+    leg.add(kneeJoint);
+
+    const kneePole = armorMesh(new THREE.ConeGeometry(0.085, 0.26, 4));
+    kneePole.position.set(0, -0.74, 0.12);
+    kneePole.rotation.x = 0.55;
+    leg.add(kneePole);
+
+    const shinGroup = new THREE.Group();
+    shinGroup.position.y = -0.78;
+    leg.add(shinGroup);
+
+    const greavePts = [
+      new THREE.Vector2(0.078, -0.82),
+      new THREE.Vector2(0.095, -0.52),
+      new THREE.Vector2(0.122, -0.18),
+      new THREE.Vector2(0.1, 0.0),
+    ];
+    const greave = armorMesh(trackGeo(new THREE.LatheGeometry(greavePts, 10)));
+    shinGroup.add(greave);
+
+    const sabaton = armorMesh(new THREE.ConeGeometry(0.095, 0.44, 6));
+    sabaton.rotation.x = Math.PI * 0.5;
+    sabaton.scale.set(1.0, 1.0, 0.65);
+    sabaton.position.set(0, -0.82, 0.16);
+    shinGroup.add(sabaton);
+
+    return { leg, shinGroup };
+  };
+
+  const leftLegRig = buildLeg(-1);
+  const rightLegRig = buildLeg(1);
+
+  const applyShadowTransform = (toShadow = true) => {
+    if (toShadow) {
+      armorMat.color.setHex(P.shadowArmor);
+      armorMat.emissive.setHex(P.shadowViolet);
+      armorMat.emissiveIntensity = 0.44;
+      armorMat.roughness = 0.18;
+      armorLowMat.color.setHex(0x18102c);
+      armorLowMat.emissive.setHex(0x4c1d95);
+      armorLowMat.emissiveIntensity = 0.6;
+      edgeGlowMat.color.setHex(P.shadowVioletGlow);
+      bladeEdgeMat.color.setHex(0xc084fc);
+      visorMat.color.setHex(0xd8b4fe);
+      cloakMat.color.setHex(0x0f0b1d);
+      cloakMat.emissive.setHex(0x2f1568);
+      cloakMat.emissiveIntensity = 0.5;
+      // Giữ nguyên màu đỏ tươi cho mào lông ngựa (plumeMat) theo đúng Solo Leveling!
+      plumeMat.color.setHex(0xf51630);
+      plumeMat.emissive.setHex(0xb30920);
+      plumeMat.emissiveIntensity = 0.78;
+      matEntries[0].baseColor.copy(armorMat.color);
+      matEntries[0].baseEmissive.copy(armorMat.emissive);
+      matEntries[0].baseEmissiveIntensity = armorMat.emissiveIntensity;
+    }
+  };
+
+  const setQuality = (useStandard) => {
+    body.traverse((obj) => {
+      if (obj.isMesh && obj.userData.igrisArmor) {
+        obj.material = useStandard ? armorMat : armorLowMat;
+        obj.castShadow = useStandard;
+      }
+    });
+  };
+
+  return {
+    root: body,
+    pelvis,
+    torso,
+    head,
+    leftArm: leftArmRig.arm,
+    leftElbow: leftArmRig.elbow,
+    rightArm: rightArmRig.arm,
+    rightElbow: rightArmRig.elbow,
+    rightHand: rightArmRig.hand,
+    leftLeg: leftLegRig.leg,
+    leftShin: leftLegRig.shinGroup,
+    rightLeg: rightLegRig.leg,
+    rightShin: rightLegRig.shinGroup,
+    handSword,
+    cloakGroup,
+    cloakStrips,
+    plumeGroup,
+    plumeStrands,
+    mats: { armorMat, armorLowMat, underMat, edgeGlowMat, bladeEdgeMat, visorMat, plumeMat, cloakMat },
+    matEntries,
+    applyShadowTransform,
+    setQuality,
+  };
+}
+
+export class IgrisBoss extends DungeonBaseEnemy {
+  constructor(scene, scalingState = null) {
+    const stats = computeIgrisBossStats(scalingState);
+    const hall = IGRIS.hall;
+    super(scene, {
+      name: IGRIS.boss.name,
+      isBoss: true,
+      maxHp: stats.maxHp,
+      hitRadius: IGRIS.boss.hitRadius,
+      chestHeight: IGRIS.boss.chestHeight,
+      rewardCoins: IGRIS.boss.rewardCoins,
+      arenaRadius: 34,
+      nonLethalOnZeroHp: true,
+      x: 0,
+      z: hall.throneZ + 1.6,
+      yaw: 0,
+    });
+    this.stats = stats;
+    this.lightDmg = stats.lightDmg;
+    this.heavyDmg = stats.heavyDmg;
+    this.isShadowForm = false;
+
+    this.rig = buildIgrisVisualRig(this, false);
+    this.bodyGroup.add(this.rig.root);
+    this.materialEntries = this.rig.matEntries;
+
+    // Seated high on the throne dais initially
+    this.state = 'INTRO_SEATED';
+    this.group.position.set(0, 1.68, hall.throneZ + 1.6);
+    this.introStartZ = hall.throneZ + 1.6;
+    this.introEndZ = hall.daisZ + 5.8;
+
+    this.attackOrder = ['pierce', 'throwSword', 'tempest', 'lightning', 'shadowStep'];
+    this.attackIdx = 0;
+    this.dashStart = { x: 0, z: 0 };
+    this.dashEnd = { x: 0, z: 0 };
+    this.afterimageCooldown = 0;
+
+    // Thrown spinning Longsword (Thao Túng Kiếm)
+    this.thrownSword = {
+      active: false,
+      phase: 'out',
+      x: 0,
+      z: 0,
+      dx: 0,
+      dz: 0,
+      traveled: 0,
+      maxDist: 17.5,
+      hitOut: false,
+      hitBack: false,
+      pauseTimer: 0,
+      mesh: null,
+    };
+
+    // Tempest / Shockwave / Lightning hazards
+    this.tempestSlamDone = false;
+    this.tempestHitsDone = 0;
+    this.shockRingActive = false;
+    this.shockRingRadius = 0;
+    this.shockRingHit = false;
+    this.lightningMarks = [];
+    this.lightningBolts = [];
+    this.afterimages = [];
+    this.shadowPillar = null;
+    this.kneelMist = null;
+    this.ariseGlowLight = null;
+
+    this._buildTelegraphsAndHazards();
+    this._animateSeated();
+  }
+
+  _clampHall(x, z) {
+    const hw = IGRIS.hall.width * 0.5 - 1.5;
+    const minZ = -IGRIS.hall.length * 0.5 + 9.2;
+    const maxZ = IGRIS.hall.length * 0.5 - 2.0;
+    return {
+      x: THREE.MathUtils.clamp(x, -hw, hw),
+      z: THREE.MathUtils.clamp(z, minZ, maxZ),
+    };
+  }
+
+  applyKnockback(dx, dz, distance) {
+    if (this.state === 'DEAD' || this.state === 'KNEELING' || this.state === 'INTRO_SEATED' || this.state === 'INTRO_RISE') return;
+    const len = Math.hypot(dx, dz);
+    if (len < 1e-4) return;
+    const kDist = distance * 0.25;
+    const clamped = this._clampHall(this.x + (dx / len) * kDist, this.z + (dz / len) * kDist);
+    this.x = clamped.x;
+    this.z = clamped.z;
+    this.group.position.x = this.x;
+    this.group.position.z = this.z;
+  }
+
+  setGraphicsQuality(preset) {
+    this.useStandard = Boolean(preset.useStandardMaterial);
+    this.rig.setQuality(this.useStandard);
+    if (this.ariseGlowLight) this.ariseGlowLight.visible = this.useStandard && this.state === 'KNEELING';
+  }
+
+  _buildTelegraphsAndHazards() {
+    const laneTex = createIgrisTelegraphTexture('lane');
+    const circleTex = createIgrisTelegraphTexture('circle');
+    const fanTex = createIgrisTelegraphTexture('fan');
+    this.ownedDisposables.push(laneTex, circleTex, fanTex);
+
+    const laneGeo = this._trackGeo(new THREE.PlaneGeometry(3.4, 18.0));
+    laneGeo.rotateX(-Math.PI / 2);
+    laneGeo.translate(0, 0.09, 9.0);
+    const laneMat = new THREE.MeshBasicMaterial({ map: laneTex, transparent: true, opacity: 0.88, depthWrite: false, side: THREE.DoubleSide });
+    this.ownedDisposables.push(laneMat);
+    this.laneTele = new THREE.Mesh(laneGeo, laneMat);
+    this.telegraphRoot.add(this.laneTele);
+
+    const circleGeo = this._trackGeo(new THREE.CircleGeometry(6.8, 36));
+    circleGeo.rotateX(-Math.PI / 2);
+    circleGeo.translate(0, 0.09, 0);
+    const circleMat = new THREE.MeshBasicMaterial({ map: circleTex, transparent: true, opacity: 0.86, depthWrite: false, side: THREE.DoubleSide });
+    this.ownedDisposables.push(circleMat);
+    this.circleTele = new THREE.Mesh(circleGeo, circleMat);
+    this.telegraphRoot.add(this.circleTele);
+
+    const fanGeo = this._trackGeo(new THREE.PlaneGeometry(11.6, 8.8));
+    fanGeo.rotateX(-Math.PI / 2);
+    fanGeo.translate(0, 0.09, 3.8);
+    const fanMat = new THREE.MeshBasicMaterial({ map: fanTex, transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide });
+    this.ownedDisposables.push(fanMat);
+    this.fanTele = new THREE.Mesh(fanGeo, fanMat);
+    this.telegraphRoot.add(this.fanTele);
+
+    // Thrown Longsword mesh
+    const throwGroup = createLongswordOfTheKing((g) => this._trackGeo(g), {
+      armor: this.rig.mats.armorMat,
+      under: this.rig.mats.underMat,
+      edgeGlow: this.rig.mats.edgeGlowMat,
+      bladeEdge: this.rig.mats.bladeEdgeMat,
+    });
+    throwGroup.rotation.x = Math.PI * 0.5;
+    throwGroup.visible = false;
+    this.hazardRoot.add(throwGroup);
+    this.thrownSword.mesh = throwGroup;
+
+    // Expanding shockwave ring (tempest slam / lightning / intro)
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: 0xff2244,
+      transparent: true,
+      opacity: 0.9,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    this.ownedDisposables.push(ringMat);
+    this.shockRingMesh = new THREE.Mesh(this._trackGeo(new THREE.RingGeometry(0.78, 1.0, 40)), ringMat);
+    this.shockRingMesh.rotation.x = -Math.PI / 2;
+    this.shockRingMesh.position.y = 0.16;
+    this.shockRingMesh.visible = false;
+    this.hazardRoot.add(this.shockRingMesh);
+
+    // Tempest swirling crimson-black vortex rings
+    const vortexGeo = this._trackGeo(new THREE.TorusGeometry(3.2, 0.14, 6, 32, Math.PI * 1.45));
+    this.vortexRings = [];
+    for (let i = 0; i < 3; i++) {
+      const vm = new THREE.MeshBasicMaterial({
+        color: i === 1 ? 0x1a0924 : 0xff1e3a,
+        transparent: true,
+        opacity: 0.84,
+        toneMapped: false,
+      });
+      this.ownedDisposables.push(vm);
+      const mesh = new THREE.Mesh(vortexGeo, vm);
+      mesh.rotation.x = Math.PI * 0.5;
+      mesh.visible = false;
+      this.hazardRoot.add(mesh);
+      this.vortexRings.push(mesh);
+    }
+
+    // 6 lightning telegraph discs + jagged bolts
+    const markGeo = this._trackGeo(new THREE.CircleGeometry(2.35, 24));
+    markGeo.rotateX(-Math.PI / 2);
+    const boltGeo = this._trackGeo(new THREE.CylinderGeometry(0.18, 0.52, 22, 6));
+    for (let i = 0; i < 6; i++) {
+      const mm = new THREE.MeshBasicMaterial({ map: circleTex, transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide });
+      const bm = new THREE.MeshBasicMaterial({ color: 0xe68aff, transparent: true, opacity: 0.95, toneMapped: false });
+      this.ownedDisposables.push(mm, bm);
+      const mark = new THREE.Mesh(markGeo, mm);
+      mark.visible = false;
+      const bolt = new THREE.Mesh(boltGeo, bm);
+      bolt.visible = false;
+      this.hazardRoot.add(mark, bolt);
+      this.lightningMarks.push({ mesh: mark, mat: mm, bolt, boltMat: bm, x: 0, z: 0, active: false, struck: false, hitApplied: false, timer: 0 });
+    }
+
+    // Afterimages for Crimson Pierce
+    const aiGeo = this._trackGeo(new THREE.ConeGeometry(0.85, 3.2, 8));
+    for (let i = 0; i < 4; i++) {
+      const am = new THREE.MeshBasicMaterial({
+        color: 0xff1c36,
+        transparent: true,
+        opacity: 0.0,
+        depthWrite: false,
+        toneMapped: false,
+      });
+      this.ownedDisposables.push(am);
+      const mesh = new THREE.Mesh(aiGeo, am);
+      mesh.visible = false;
+      this.hazardRoot.add(mesh);
+      this.afterimages.push({ mesh, mat: am, life: 0 });
+    }
+
+    // Dark-violet kneeling mist pool + ARISE eruption smoke pillar
+    const mistMat = new THREE.MeshBasicMaterial({
+      color: 0x5c20cc,
+      transparent: true,
+      opacity: 0.45,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    this.ownedDisposables.push(mistMat);
+    this.kneelMist = new THREE.Mesh(this._trackGeo(new THREE.CircleGeometry(4.2, 32)), mistMat);
+    this.kneelMist.rotation.x = -Math.PI / 2;
+    this.kneelMist.position.y = 0.07;
+    this.kneelMist.visible = false;
+    this.hazardRoot.add(this.kneelMist);
+
+    const pillarMat = new THREE.MeshBasicMaterial({
+      color: 0x9b5cff,
+      transparent: true,
+      opacity: 0.0,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    this.ownedDisposables.push(pillarMat);
+    this.shadowPillar = new THREE.Mesh(this._trackGeo(new THREE.CylinderGeometry(2.0, 2.8, 28, 16, 1, true)), pillarMat);
+    this.shadowPillar.visible = false;
+    this.hazardRoot.add(this.shadowPillar);
+
+    this.ariseGlowLight = new THREE.PointLight(0x8c52ff, 0, 14, 1.5);
+    this.ariseGlowLight.visible = false;
+    this.hazardRoot.add(this.ariseGlowLight);
+  }
+
+  _showTelegraph(atk, x, z, yaw) {
+    this.telegraphRoot.position.set(x, 0, z);
+    this.telegraphRoot.rotation.y = yaw;
+    this.telegraphRoot.visible = true;
+    this.laneTele.visible = atk === 'pierce' || atk === 'throwSword';
+    this.circleTele.visible = atk === 'tempest' || atk === 'lightning';
+    this.fanTele.visible = atk === 'shadowStep';
+  }
+
+  onEnterKneeling() {
+    this.state = 'KNEELING';
+    this.stateTimer = 0;
+    this.telegraphRoot.visible = false;
+    this.thrownSword.active = false;
+    this.thrownSword.mesh.visible = false;
+    this.rig.handSword.visible = true;
+    this.shockRingActive = false;
+    this.shockRingMesh.visible = false;
+    for (const vr of this.vortexRings) vr.visible = false;
+    for (const lm of this.lightningMarks) {
+      lm.active = false;
+      lm.mesh.visible = false;
+      lm.bolt.visible = false;
+    }
+    this.hazardRoot.visible = true;
+    this.kneelMist.position.set(this.x, 0.07, this.z);
+    this.kneelMist.visible = true;
+    if (this.ariseGlowLight) {
+      this.ariseGlowLight.position.set(this.x, 2.0, this.z);
+      this.ariseGlowLight.intensity = 4.2;
+      this.ariseGlowLight.visible = this.useStandard;
+    }
+    this.group.position.set(this.x, 0, this.z);
+    this._animateKneeling();
+  }
+
+  playAriseFailEffect(attemptIdx, particles, sound, onShake) {
+    this.hazardRoot.visible = true;
+    this.kneelMist.material.opacity = attemptIdx === 2 ? 0.72 : 0.56;
+    if (this.ariseGlowLight) {
+      this.ariseGlowLight.intensity = attemptIdx === 2 ? 9.0 : 6.0;
+    }
+    particles?.spawnSparks(this.x, 1.5, this.z, attemptIdx === 2 ? 22 : 12, 0xb388ff);
+    if (attemptIdx === 2) {
+      // Brief lightning flicker around planted sword on attempt 2
+      const lm = this.lightningMarks[0];
+      lm.bolt.position.set(this.x + 0.5, 11, this.z + 0.8);
+      lm.bolt.visible = true;
+      lm.boltMat.opacity = 0.85;
+      lm.timer = 0.42;
+      lm.active = true;
+      lm.struck = true;
+      lm.hitApplied = true;
+    }
+    sound?.playBossTelegraph?.('slam');
+    onShake?.(attemptIdx === 2 ? 0.48 : 0.28);
+  }
+
+  playAriseSuccessTransform(particles, sound, onShake) {
+    this.isShadowForm = true;
+    this.rig.applyShadowTransform(true);
+    this.hazardRoot.visible = true;
+    this.shadowPillar.position.set(this.x, 14, this.z);
+    this.shadowPillar.material.opacity = 0.88;
+    this.shadowPillar.visible = true;
+    this.kneelMist.material.color.setHex(0x7c4dff);
+    this.kneelMist.material.opacity = 0.85;
+    if (this.ariseGlowLight) {
+      this.ariseGlowLight.intensity = 14.0;
+      this.ariseGlowLight.color.setHex(0xc084fc);
+    }
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + 0.3;
+      const lm = this.lightningMarks[i];
+      lm.bolt.position.set(this.x + Math.cos(a) * 2.2, 11, this.z + Math.sin(a) * 2.2);
+      lm.bolt.visible = true;
+      lm.boltMat.opacity = 0.95;
+      lm.timer = 0.85;
+      lm.active = true;
+      lm.struck = true;
+      lm.hitApplied = true;
+    }
+    this.shockRingActive = true;
+    this.shockRingRadius = 1.0;
+    this.shockRingHit = true;
+    this.shockRingMesh.material.color.setHex(0x9b5cff);
+    this.shockRingMesh.position.set(this.x, 0.16, this.z);
+    this.shockRingMesh.visible = true;
+    particles?.spawnSparks(this.x, 1.8, this.z, 34, 0xc084fc);
+    particles?.spawnDust(this.x, this.z, 22);
+    sound?.playDemonExplosion?.(0.84, 0.98);
+    onShake?.(0.82);
+  }
+
+  getCurrentAttackSpec() {
+    const heavy = this.currentAttack === 'tempest' || this.currentAttack === 'lightning' || this.currentAttack === 'shadowStep';
+    return { damage: heavy ? this.heavyDmg : this.lightDmg, shake: heavy ? 0.56 : 0.38 };
+  }
+
+  isPlayerInDangerWindow() {
+    return this.state === 'ATTACK' || (this.state === 'TELEGRAPH' && this.stateTimer >= 0.32);
+  }
+
+  checkActiveAttackHit(px, pz, pad) {
+    if (this.state !== 'ATTACK') return null;
+    if (this.currentAttack === 'pierce' && !this.attackHitApplied && this.stateTimer <= 0.44) {
+      if (pointInOrientedBox(px, pz, this.x, this.z, this.telegraphYaw, 3.2, 2.8, pad)) {
+        return { damage: this.lightDmg };
+      }
+    } else if (this.currentAttack === 'shadowStep' && !this.attackHitApplied && this.stateTimer >= 0.04 && this.stateTimer <= 0.24) {
+      if (pointInSector(px, pz, this.x, this.z, this.telegraphYaw, 6.2 + pad, 162)) {
+        return { damage: this.heavyDmg };
+      }
+    }
+    return null;
+  }
+
+  checkHazardDanger(px, pz, pad) {
+    if (!this.hazardRoot.visible || this.state === 'KNEELING' || this.state === 'DEAD') return null;
+    if (this.thrownSword.active) {
+      const hitFlag = this.thrownSword.phase === 'out' ? this.thrownSword.hitOut : this.thrownSword.hitBack;
+      if (!hitFlag && Math.hypot(px - this.thrownSword.x, pz - this.thrownSword.z) <= 1.75 + pad) {
+        return { tag: `sword_${this.thrownSword.phase}`, damage: this.lightDmg, shake: 0.42 };
+      }
+    }
+    if (this.state === 'ATTACK' && this.currentAttack === 'tempest') {
+      if (this.tempestHitsDone < 3 && this.stateTimer >= 0.14 + this.tempestHitsDone * 0.22) {
+        if (Math.hypot(px - this.x, pz - this.z) <= 4.3 + pad) {
+          return { tag: `tempest_${this.tempestHitsDone}`, damage: Math.round(this.lightDmg * 0.72), shake: 0.32 };
+        }
+      }
+    }
+    if (this.shockRingActive && !this.shockRingHit) {
+      if (pointOnExpandingRing(px, pz, this.shockRingMesh.position.x, this.shockRingMesh.position.z, this.shockRingRadius, 1.5, pad)) {
+        return { tag: 'shockRing', damage: this.heavyDmg, shake: 0.56 };
+      }
+    }
+    for (let i = 0; i < this.lightningMarks.length; i++) {
+      const lm = this.lightningMarks[i];
+      if (!lm.active || !lm.struck || lm.hitApplied) continue;
+      if (Math.hypot(px - lm.x, pz - lm.z) <= 2.35 + pad * 0.5) {
+        return { tag: `bolt_${i}`, damage: this.heavyDmg, shake: 0.5 };
+      }
+    }
+    return null;
+  }
+
+  consumeHazardHit(tag) {
+    if (tag === 'sword_out') this.thrownSword.hitOut = true;
+    else if (tag === 'sword_back') this.thrownSword.hitBack = true;
+    else if (tag === 'shockRing') this.shockRingHit = true;
+    else if (tag && tag.startsWith('tempest_')) this.tempestHitsDone++;
+    else if (tag && tag.startsWith('bolt_')) {
+      const idx = Number(tag.slice(5));
+      if (this.lightningMarks[idx]) this.lightningMarks[idx].hitApplied = true;
+    }
+  }
+
+  triggerIntroRise(sound, onShake) {
+    if (this.state !== 'INTRO_SEATED') return;
+    this.state = 'INTRO_RISE';
+    this.stateTimer = 0;
+    sound?.playBossSpawnRoar?.(14);
+    onShake?.(0.45);
+  }
+
+  takeDamage(amount) {
+    if (this.state === 'INTRO_SEATED') {
+      this.triggerIntroRise(null, null);
+      return false;
+    }
+    if (this.state === 'INTRO_RISE' || this.state === 'KNEELING' || this.state === 'DEAD') {
+      return false;
+    }
+    return super.takeDamage(amount);
+  }
+
+  update(simDt, rawDt, playerPos, sound, particles, onImpactShake, _pillars, spawnDamageNumber, onPhase2) {
+    this._tickCommon(simDt, rawDt, spawnDamageNumber);
+    const tNow = performance.now() * 0.001;
+
+    // Gentle living plume & cloak animation always runs
+    for (let i = 0; i < this.rig.plumeStrands.length; i++) {
+      const s = this.rig.plumeStrands[i];
+      s.mesh.rotation.y = Math.sin(tNow * 3.8 + s.phase) * 0.07;
+      s.mesh.rotation.x = Math.cos(tNow * 3.1 + s.phase) * 0.05;
+    }
+    for (let i = 0; i < this.rig.cloakStrips.length; i++) {
+      const cs = this.rig.cloakStrips[i];
+      cs.mesh.rotation.x = cs.baseRotX + Math.sin(tNow * 2.9 + cs.phase) * 0.09 + (this.state === 'ATTACK' ? 0.35 : 0);
+    }
+
+    // Update afterimages
+    let anyHazard = this.kneelMist.visible || this.shadowPillar.visible;
+    for (let i = 0; i < this.afterimages.length; i++) {
+      const ai = this.afterimages[i];
+      if (ai.life > 0) {
+        ai.life = Math.max(0, ai.life - rawDt);
+        ai.mat.opacity = ai.life * 1.4;
+        if (ai.life === 0) ai.mesh.visible = false;
+        else anyHazard = true;
+      }
+    }
+
+    // Update shadow pillar fade
+    if (this.shadowPillar.visible) {
+      this.shadowPillar.material.opacity = Math.max(0, this.shadowPillar.material.opacity - rawDt * 0.42);
+      this.shadowPillar.rotation.y += rawDt * 2.4;
+      if (this.shadowPillar.material.opacity <= 0.01) this.shadowPillar.visible = false;
+    }
+
+    // Update shockwave ring
+    if (this.shockRingActive) {
+      anyHazard = true;
+      this.shockRingRadius += 19.0 * rawDt;
+      this.shockRingMesh.scale.set(this.shockRingRadius, this.shockRingRadius, 1);
+      this.shockRingMesh.material.opacity = Math.max(0, 1 - this.shockRingRadius / 13.5);
+      if (this.shockRingRadius >= 13.5) {
+        this.shockRingActive = false;
+        this.shockRingMesh.visible = false;
+      }
+    }
+
+    // Update lightning marks & bolts
+    for (let i = 0; i < this.lightningMarks.length; i++) {
+      const lm = this.lightningMarks[i];
+      if (!lm.active) continue;
+      anyHazard = true;
+      lm.timer -= rawDt;
+      if (!lm.struck) {
+        lm.mat.opacity = 0.55 + Math.sin(tNow * 24) * 0.28;
+        if (lm.timer <= 0) {
+          lm.struck = true;
+          lm.timer = 0.34;
+          lm.bolt.position.set(lm.x, 11, lm.z);
+          lm.bolt.visible = true;
+          lm.boltMat.opacity = 1.0;
+          particles?.spawnSparks(lm.x, 1.0, lm.z, 10, 0xe08cff);
+          sound?.playDemonExplosion?.(1.18, 0.72);
+          onImpactShake?.(0.32);
+        }
+      } else {
+        lm.boltMat.opacity = Math.max(0, lm.timer / 0.34);
+        lm.mat.opacity = Math.max(0, lm.timer / 0.34) * 0.6;
+        if (lm.timer <= 0) {
+          lm.active = false;
+          lm.mesh.visible = false;
+          lm.bolt.visible = false;
+        }
+      }
+    }
+
+    // Update thrown spinning greatsword (Thao Túng Kiếm)
+    if (this.thrownSword.active) {
+      anyHazard = true;
+      const ts = this.thrownSword;
+      ts.mesh.rotation.z += rawDt * 18.0;
+      if (ts.phase === 'out') {
+        const step = 23.0 * simDt;
+        ts.x += ts.dx * step;
+        ts.z += ts.dz * step;
+        ts.traveled += step;
+        const c = this._clampHall(ts.x, ts.z);
+        ts.x = c.x;
+        ts.z = c.z;
+        if (ts.traveled >= ts.maxDist) {
+          ts.phase = 'pause';
+          ts.pauseTimer = 0.28;
+        }
+      } else if (ts.phase === 'pause') {
+        ts.pauseTimer -= simDt;
+        if (ts.pauseTimer <= 0) ts.phase = 'back';
+      } else {
+        const rdx = this.x - ts.x;
+        const rdz = this.z - ts.z;
+        const rdist = Math.hypot(rdx, rdz);
+        const step = 27.0 * simDt;
+        if (rdist <= Math.max(1.25, step)) {
+          ts.active = false;
+          ts.mesh.visible = false;
+          this.rig.handSword.visible = true;
+          sound?.playParrySuccess?.();
+        } else {
+          ts.x += (rdx / rdist) * step;
+          ts.z += (rdz / rdist) * step;
+        }
+      }
+      ts.mesh.position.set(ts.x, 1.55, ts.z);
+    }
+
+    this.hazardRoot.visible = anyHazard;
+
+    if (this.state === 'INTRO_SEATED') {
+      this._animateSeated();
+      if (playerPos.z <= IGRIS.hall.introTriggerZ) {
+        this.triggerIntroRise(sound, onImpactShake);
+      }
+      return;
+    }
+
+    if (this.state === 'INTRO_RISE') {
+      this.stateTimer += rawDt;
+      const p = Math.min(1, this.stateTimer / 1.45);
+      const ease = 1 - Math.pow(1 - p, 2);
+      this.z = THREE.MathUtils.lerp(this.introStartZ, this.introEndZ, ease);
+      const py = THREE.MathUtils.lerp(1.68, 0.0, ease);
+      this.group.position.set(0, py, this.z);
+      this._animateCombatPose('APPROACH', ease * 6);
+      if (p >= 1) {
+        this.state = 'IDLE';
+        this.stateTimer = 0.25;
+        this.shockRingActive = true;
+        this.shockRingRadius = 1.0;
+        this.shockRingHit = true; // visual only intro shockwave
+        this.shockRingMesh.material.color.setHex(0xff2244);
+        this.shockRingMesh.position.set(this.x, 0.16, this.z);
+        this.shockRingMesh.visible = true;
+        this.hazardRoot.visible = true;
+        onImpactShake?.(0.55);
+      }
+      return;
+    }
+
+    if (this.state === 'KNEELING') {
+      this._animateKneeling();
+      return;
+    }
+    if (this.state === 'DEAD') return;
+
+    // Phase 2 trigger at <50% HP
+    if (this.phase === 1 && this.hp <= this.maxHp * IGRIS.boss.phase2Threshold) {
+      this.phase = 2;
+      this.rig.mats.edgeGlowMat.color.setHex(0xc084fc);
+      onPhase2?.();
+    }
+
+    this.stateTimer += simDt;
+    const dx = playerPos.x - this.x;
+    const dz = playerPos.z - this.z;
+    const dist = Math.hypot(dx, dz);
+    const angToPlayer = Math.atan2(dx, dz);
+    const spdMul = (this.phase === 2 ? 1.18 : 1.0) * (1 - this.slowFactor * 0.45);
+
+    if (this.state === 'STUNNED') {
+      this.stunTimer -= simDt;
+      this._animateCombatPose('STUNNED', this.stateTimer * 10);
+      if (this.stunTimer <= 0) {
+        this.state = 'IDLE';
+        this.stateTimer = 0;
+      }
+    } else if (this.state === 'IDLE' || this.state === 'APPROACH') {
+      this.yaw = dampAngle(this.yaw, angToPlayer, 7.0, simDt);
+      if (dist <= 13.5 && this.stateTimer >= 0.35 && !this.thrownSword.active) {
+        const seq = this.phase === 2
+          ? ['pierce', 'shadowStep', 'throwSword', 'tempest', 'lightning', 'shadowStep']
+          : this.attackOrder;
+        this.currentAttack = seq[this.attackIdx % seq.length];
+        this.attackIdx++;
+        this.state = 'TELEGRAPH';
+        this.stateTimer = 0;
+        this.attackHitApplied = false;
+        this.tempestHitsDone = 0;
+        this.tempestSlamDone = false;
+
+        if (this.currentAttack === 'shadowStep') {
+          // Dissolve and blink right behind player!
+          particles?.spawnSparks(this.x, 1.8, this.z, 14, 0xc084fc);
+          const behindX = playerPos.x - Math.sin(playerPos.yaw || 0) * 3.1;
+          const behindZ = playerPos.z - Math.cos(playerPos.yaw || 0) * 3.1;
+          const clamped = this._clampHall(behindX, behindZ);
+          this.x = clamped.x;
+          this.z = clamped.z;
+          this.telegraphYaw = Math.atan2(playerPos.x - this.x, playerPos.z - this.z);
+          this.yaw = this.telegraphYaw;
+          particles?.spawnSparks(this.x, 1.8, this.z, 16, 0xff2244);
+        } else {
+          this.telegraphYaw = angToPlayer;
+        }
+        this._showTelegraph(this.currentAttack, this.x, this.z, this.telegraphYaw);
+        sound?.playBossTelegraph?.(this.currentAttack === 'lightning' ? 'slam' : 'charge');
+      } else {
+        this.state = 'APPROACH';
+        const spd = IGRIS.boss.moveSpeed * spdMul;
+        const c = this._clampHall(this.x + Math.sin(this.yaw) * spd * simDt, this.z + Math.cos(this.yaw) * spd * simDt);
+        this.x = c.x;
+        this.z = c.z;
+        this.stepPhase += spd * simDt * 1.4;
+      }
+      this._animateCombatPose(this.state, this.stepPhase);
+    } else if (this.state === 'TELEGRAPH') {
+      const tDur = IGRIS.boss.telegraph[this.currentAttack] || 0.7;
+      if (this.stateTimer >= tDur) {
+        this.telegraphRoot.visible = false;
+        this.state = 'ATTACK';
+        this.stateTimer = 0;
+        this.yaw = this.telegraphYaw;
+
+        if (this.currentAttack === 'pierce') {
+          this.dashStart.x = this.x;
+          this.dashStart.z = this.z;
+          const end = this._clampHall(this.x + Math.sin(this.telegraphYaw) * 16.5, this.z + Math.cos(this.telegraphYaw) * 16.5);
+          this.dashEnd = end;
+          this.afterimageCooldown = 0;
+          sound?.playBossCharge?.();
+        } else if (this.currentAttack === 'throwSword') {
+          const ts = this.thrownSword;
+          ts.active = true;
+          ts.phase = 'out';
+          ts.hitOut = false;
+          ts.hitBack = false;
+          ts.traveled = 0;
+          ts.x = this.x + Math.sin(this.telegraphYaw) * 1.6;
+          ts.z = this.z + Math.cos(this.telegraphYaw) * 1.6;
+          ts.dx = Math.sin(this.telegraphYaw);
+          ts.dz = Math.cos(this.telegraphYaw);
+          ts.mesh.visible = true;
+          this.rig.handSword.visible = false;
+          this.hazardRoot.visible = true;
+          sound?.playBossSweep?.();
+        } else if (this.currentAttack === 'tempest') {
+          this.hazardRoot.visible = true;
+          for (let i = 0; i < this.vortexRings.length; i++) {
+            this.vortexRings[i].visible = true;
+            this.vortexRings[i].position.set(this.x, 1.1 + i * 0.55, this.z);
+          }
+          sound?.playBossSweep?.();
+        } else if (this.currentAttack === 'lightning') {
+          this.hazardRoot.visible = true;
+          this.shockRingActive = true;
+          this.shockRingRadius = 1.0;
+          this.shockRingHit = false;
+          this.shockRingMesh.material.color.setHex(0xb05cff);
+          this.shockRingMesh.position.set(this.x, 0.16, this.z);
+          this.shockRingMesh.visible = true;
+          const count = this.phase === 2 ? 6 : 4;
+          for (let i = 0; i < count; i++) {
+            const lm = this.lightningMarks[i];
+            const ang = (i / count) * Math.PI * 2 + Math.random() * 0.4;
+            const r = i === 0 ? 0.5 : 4.0 + Math.random() * 4.5;
+            const target = this._clampHall(playerPos.x + Math.cos(ang) * r, playerPos.z + Math.sin(ang) * r);
+            lm.x = target.x;
+            lm.z = target.z;
+            lm.mesh.position.set(lm.x, 0.1, lm.z);
+            lm.mesh.visible = true;
+            lm.bolt.visible = false;
+            lm.active = true;
+            lm.struck = false;
+            lm.hitApplied = false;
+            lm.timer = 0.68 + i * 0.08;
+          }
+          sound?.playDemonExplosion?.(0.88, 0.86);
+          onImpactShake?.(0.55);
+        } else if (this.currentAttack === 'shadowStep') {
+          sound?.playBossSweep?.();
+          particles?.spawnSparks(this.x + Math.sin(this.telegraphYaw) * 2.5, 1.6, this.z + Math.cos(this.telegraphYaw) * 2.5, 18, 0xff2244);
+          onImpactShake?.(0.46);
+        }
+      }
+      this._animateCombatPose('TELEGRAPH', this.stateTimer);
+    } else if (this.state === 'ATTACK') {
+      if (this.currentAttack === 'pierce') {
+        const p = Math.min(1, this.stateTimer / 0.36);
+        const eased = 1 - Math.pow(1 - p, 2);
+        this.x = THREE.MathUtils.lerp(this.dashStart.x, this.dashEnd.x, eased);
+        this.z = THREE.MathUtils.lerp(this.dashStart.z, this.dashEnd.z, eased);
+        this.afterimageCooldown -= simDt;
+        if (this.afterimageCooldown <= 0) {
+          this.afterimageCooldown = 0.075;
+          const slot = this.afterimages.find((a) => a.life <= 0);
+          if (slot) {
+            slot.mesh.position.set(this.x, 1.6, this.z);
+            slot.mesh.visible = true;
+            slot.life = 0.35;
+          }
+        }
+        if (this.stateTimer >= 0.48) {
+          this.state = 'RECOVER';
+          this.stateTimer = 0;
+        }
+      } else if (this.currentAttack === 'tempest') {
+        const p = Math.min(1, this.stateTimer / 0.92);
+        this.yaw += simDt * 18.0;
+        for (let i = 0; i < this.vortexRings.length; i++) {
+          const vr = this.vortexRings[i];
+          vr.position.set(this.x, 0.95 + i * 0.55, this.z);
+          vr.rotation.z += simDt * (16 - i * 4);
+        }
+        if (p >= 0.72 && !this.tempestSlamDone) {
+          this.tempestSlamDone = true;
+          for (const vr of this.vortexRings) vr.visible = false;
+          this.shockRingActive = true;
+          this.shockRingRadius = 1.0;
+          this.shockRingHit = false;
+          this.shockRingMesh.material.color.setHex(0xff2244);
+          this.shockRingMesh.position.set(this.x, 0.16, this.z);
+          this.shockRingMesh.visible = true;
+          sound?.playDemonExplosion?.(0.95, 0.88);
+          onImpactShake?.(0.58);
+        }
+        if (this.stateTimer >= 0.98) {
+          for (const vr of this.vortexRings) vr.visible = false;
+          this.state = 'RECOVER';
+          this.stateTimer = 0;
+        }
+      } else if (this.currentAttack === 'throwSword' && this.stateTimer >= 0.42) {
+        this.state = 'RECOVER';
+        this.stateTimer = 0;
+      } else if (this.currentAttack === 'lightning' && this.stateTimer >= 0.52) {
+        this.state = 'RECOVER';
+        this.stateTimer = 0;
+      } else if (this.currentAttack === 'shadowStep' && this.stateTimer >= 0.36) {
+        this.state = 'RECOVER';
+        this.stateTimer = 0;
+      }
+      this._animateCombatPose('ATTACK', this.stateTimer);
+    } else if (this.state === 'RECOVER') {
+      const recDur = IGRIS.boss.recovery[this.currentAttack] || 1.15;
+      this._animateCombatPose('IDLE', tNow);
+      if (this.stateTimer >= recDur) {
+        this.state = 'IDLE';
+        this.stateTimer = 0;
+      }
+    }
+
+    this.group.position.set(this.x, 0, this.z);
+    this.group.rotation.y = this.yaw;
+  }
+
+  _animateSeated() {
+    const r = this.rig;
+    r.pelvis.position.y = 1.1;
+    r.torso.rotation.set(0.08, 0, 0);
+    r.head.rotation.set(0.24, 0, 0);
+    r.leftLeg.rotation.x = -1.35;
+    r.leftShin.rotation.x = 1.3;
+    r.rightLeg.rotation.x = -1.35;
+    r.rightShin.rotation.x = 1.3;
+    r.rightArm.rotation.set(-0.65, 0, -0.25);
+    r.rightElbow.rotation.x = -0.3;
+    r.leftArm.rotation.set(-0.85, 0.25, 0.22);
+    r.handSword.rotation.set(Math.PI * 0.85, 0, 0);
+    this.group.rotation.y = 0;
+  }
+
+  _animateKneeling() {
+    const r = this.rig;
+    r.pelvis.position.y = 0.94;
+    r.torso.rotation.set(0.38, 0, 0);
+    r.head.rotation.set(0.35, 0, 0);
+    r.leftLeg.rotation.x = -1.32;
+    r.leftShin.rotation.x = 1.25;
+    r.rightLeg.rotation.x = 0.65;
+    r.rightShin.rotation.x = 1.25;
+    // Right arm plunges Longsword of the King vertically straight into the stone floor!
+    r.rightArm.rotation.set(-0.92, 0, -0.14);
+    r.rightElbow.rotation.x = -0.12;
+    r.handSword.rotation.set(Math.PI * 1.1, 0, 0);
+    r.leftArm.rotation.set(-0.35, 0.25, 0.2);
+  }
+
+  _animateCombatPose(mode, phase) {
+    const r = this.rig;
+    r.pelvis.position.y = 1.62;
+    r.leftShin.rotation.x = 0;
+    r.rightShin.rotation.x = 0;
+    r.handSword.rotation.set(Math.PI * 0.42, 0, 0);
+    if (mode === 'APPROACH') {
+      const sw = Math.sin(phase) * 0.48;
+      r.leftLeg.rotation.x = sw;
+      r.rightLeg.rotation.x = -sw;
+      r.torso.rotation.set(0.16, sw * 0.12, 0);
+      r.head.rotation.set(-0.08, 0, 0);
+      r.rightArm.rotation.set(-0.42 + sw * 0.3, 0, -0.22);
+      r.leftArm.rotation.set(0.18 - sw * 0.3, 0, 0.24);
+    } else if (mode === 'TELEGRAPH') {
+      r.leftLeg.rotation.x = 0.24;
+      r.rightLeg.rotation.x = -0.24;
+      r.torso.rotation.set(0.2, -0.45, 0);
+      r.head.rotation.set(-0.1, 0.25, 0);
+      r.rightArm.rotation.set(0.85, 0.2, -0.42);
+      r.leftArm.rotation.set(-0.5, 0, 0.3);
+    } else if (mode === 'ATTACK') {
+      r.leftLeg.rotation.x = -0.42;
+      r.rightLeg.rotation.x = 0.42;
+      r.torso.rotation.set(0.32, 0.55, 0);
+      r.head.rotation.set(-0.12, -0.2, 0);
+      r.rightArm.rotation.set(-1.35, -0.15, -0.28);
+      r.leftArm.rotation.set(0.22, 0, 0.36);
+    } else if (mode === 'STUNNED') {
+      const w = Math.sin(phase) * 0.18;
+      r.torso.rotation.set(0.32, w, w * 0.5);
+      r.head.rotation.set(0.25, 0, 0);
+      r.rightArm.rotation.set(0.3, 0, -0.32);
+      r.leftArm.rotation.set(0.3, 0, 0.32);
+    } else {
+      const b = Math.sin(phase * 2.2) * 0.04;
+      r.leftLeg.rotation.x = 0.05;
+      r.rightLeg.rotation.x = -0.05;
+      r.torso.rotation.set(0.06, -0.14, 0);
+      r.head.rotation.set(0.02 + b, 0.06, 0);
+      r.rightArm.rotation.set(-0.32 + b, 0, -0.22);
+      r.leftArm.rotation.set(0.14 + b, 0, 0.22);
+    }
+  }
+}
+
+export class IgrisShadowAlly {
+  constructor(scene) {
+    this.scene = scene;
+    this.ownedDisposables = [];
+    this.group = new THREE.Group();
+    this.group.scale.setScalar(0.84);
+    this.rig = buildIgrisVisualRig(this, true);
+    this.group.add(this.rig.root);
+    this.scene.add(this.group);
+
+    this.x = -2.8;
+    this.z = 2.0;
+    this.yaw = 0;
+    this.visible = false;
+    this.group.visible = false;
+    this.useStandard = true;
+
+    this.guardMode = false;
+    this.reviveTimer = 0;
+    this.attackCooldown = 0.6;
+    this.skillCycle = 0;
+    this.attackAnimTimer = 0;
+    this.stepPhase = 0;
+
+    // Shadow ally boomerang sword + violet lightning bolt
+    const poolMat = new THREE.MeshBasicMaterial({
+      color: 0x7c4dff,
+      transparent: true,
+      opacity: 0.72,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    this.ownedDisposables.push(poolMat);
+    const poolGeo = new THREE.CircleGeometry(1.75, 24);
+    poolGeo.rotateX(-Math.PI / 2);
+    this.ownedDisposables.push(poolGeo);
+    this.poolMesh = new THREE.Mesh(poolGeo, poolMat);
+    this.poolMesh.visible = false;
+    this.poolTimer = 0;
+    this.scene.add(this.poolMesh);
+
+    const boltGeo = new THREE.CylinderGeometry(0.14, 0.42, 16, 6);
+    this.ownedDisposables.push(boltGeo);
+    const boltMat = new THREE.MeshBasicMaterial({
+      color: 0xc084fc,
+      transparent: true,
+      opacity: 0.9,
+      toneMapped: false,
+    });
+    this.ownedDisposables.push(boltMat);
+    this.boltMesh = new THREE.Mesh(boltGeo, boltMat);
+    this.boltMesh.visible = false;
+    this.boltTimer = 0;
+    this.scene.add(this.boltMesh);
+
+    this.thrownSword = createLongswordOfTheKing((g) => {
+      this.ownedDisposables.push(g);
+      return g;
+    }, {
+      armor: this.rig.mats.armorMat,
+      under: this.rig.mats.underMat,
+      edgeGlow: this.rig.mats.edgeGlowMat,
+      bladeEdge: this.rig.mats.bladeEdgeMat,
+    });
+    this.thrownSword.rotation.x = Math.PI * 0.5;
+    this.thrownSword.visible = false;
+    this.scene.add(this.thrownSword);
+    this.throwState = { active: false, t: 0, sx: 0, sz: 0, tx: 0, tz: 0, target: null, hit: false };
+  }
+
+  setVisible(v) {
+    this.visible = Boolean(v);
+    this.group.visible = this.visible && this.reviveTimer <= 0;
+    if (!this.visible) {
+      this.poolMesh.visible = false;
+      this.boltMesh.visible = false;
+      this.thrownSword.visible = false;
+      this.throwState.active = false;
+    }
+  }
+
+  setGraphicsQuality(preset) {
+    this.useStandard = Boolean(preset.useStandardMaterial);
+    this.rig.setQuality(this.useStandard);
+  }
+
+  spawnBehindPlayer(player) {
+    const yaw = player.yaw || 0;
+    this.x = player.x - Math.sin(yaw) * 2.8 - Math.cos(yaw) * 1.4;
+    this.z = player.z - Math.cos(yaw) * 2.8 + Math.sin(yaw) * 1.4;
+    this.yaw = yaw;
+    this.group.position.set(this.x, 0, this.z);
+    this.group.rotation.y = this.yaw;
+    this.poolMesh.position.set(this.x, 0.06, this.z);
+    this.poolMesh.visible = true;
+    this.poolTimer = 0.55;
+  }
+
+  onBossHitNearby(damageRatio) {
+    if (!this.visible || this.reviveTimer > 0) return;
+    if (damageRatio >= 0.45) {
+      this.reviveTimer = IGRIS.ally.reviveSeconds;
+      this.group.visible = false;
+      this.poolMesh.position.set(this.x, 0.06, this.z);
+      this.poolMesh.visible = true;
+      this.poolTimer = 0.6;
+    }
+  }
+
+  update(simDt, rawDt, player, targets, lockedTarget, safePause, sound, particles, spawnDamageNumber) {
+    if (!this.visible) return;
+    const tNow = performance.now() * 0.001;
+
+    if (this.poolTimer > 0) {
+      this.poolTimer = Math.max(0, this.poolTimer - rawDt);
+      this.poolMesh.material.opacity = (this.poolTimer / 0.6) * 0.72;
+      if (this.poolTimer === 0) this.poolMesh.visible = false;
+    }
+    if (this.boltTimer > 0) {
+      this.boltTimer = Math.max(0, this.boltTimer - rawDt);
+      this.boltMesh.material.opacity = (this.boltTimer / 0.34) * 0.92;
+      if (this.boltTimer === 0) this.boltMesh.visible = false;
+    }
+
+    if (this.reviveTimer > 0) {
+      this.reviveTimer -= rawDt;
+      if (this.reviveTimer <= 0) {
+        this.reviveTimer = 0;
+        this.spawnBehindPlayer(player);
+        this.group.visible = true;
+        particles?.spawnSparks(this.x, 1.4, this.z, this.useStandard ? 14 : 6, 0xc084fc);
+      }
+      return;
+    }
+
+    // Update ally boomerang sword
+    if (this.throwState.active) {
+      const ts = this.throwState;
+      ts.t += simDt * 2.2;
+      this.thrownSword.rotation.z += rawDt * 18;
+      if (ts.t < 0.5) {
+        const u = ts.t * 2;
+        this.thrownSword.position.set(THREE.MathUtils.lerp(ts.sx, ts.tx, u), 1.4, THREE.MathUtils.lerp(ts.sz, ts.tz, u));
+      } else {
+        if (!ts.hit && ts.target && ts.target.state !== 'DEAD' && ts.target.state !== 'KNEELING') {
+          ts.hit = true;
+          const dmg = Math.max(12, Math.round(24 * (player.stageDamageMul || 1) * 0.72));
+          ts.target.takeDamage?.(dmg, sound);
+          spawnDamageNumber?.(ts.target.x, (ts.target.chestHeight || 2.2) + 0.4, ts.target.z, dmg, 'normal');
+          particles?.spawnSparks(ts.target.x, 1.5, ts.target.z, this.useStandard ? 10 : 4, 0xc084fc);
+        }
+        const u = Math.min(1, (ts.t - 0.5) * 2);
+        this.thrownSword.position.set(THREE.MathUtils.lerp(ts.tx, this.x, u), 1.4, THREE.MathUtils.lerp(ts.tz, this.z, u));
+        if (ts.t >= 1.0) {
+          ts.active = false;
+          this.thrownSword.visible = false;
+          this.rig.handSword.visible = true;
+        }
+      }
+    }
+
+    // Dissolve & teleport behind player if > 13m away
+    const dp = Math.hypot(this.x - player.x, this.z - player.z);
+    if (dp > IGRIS.ally.teleportDist) {
+      this.spawnBehindPlayer(player);
+      particles?.spawnSparks(this.x, 1.5, this.z, this.useStandard ? 12 : 5, 0x9b5cff);
+    }
+
+    // Gentle cape & crimson plume sway
+    for (let i = 0; i < this.rig.plumeStrands.length; i++) {
+      this.rig.plumeStrands[i].mesh.rotation.y = Math.sin(tNow * 3.8 + i) * 0.06;
+    }
+    for (let i = 0; i < this.rig.cloakStrips.length; i++) {
+      this.rig.cloakStrips[i].mesh.rotation.x = this.rig.cloakStrips[i].baseRotX + Math.sin(tNow * 2.8 + i) * 0.08;
+    }
+
+    // Find prioritized target
+    const arr = Array.isArray(targets) ? targets : (targets ? [targets] : []);
+    let target = null;
+    if (!safePause) {
+      if (lockedTarget && lockedTarget.state !== 'DEAD' && lockedTarget.state !== 'KNEELING' && !lockedTarget.dissolving) {
+        target = lockedTarget;
+      } else {
+        let bestD = Infinity;
+        for (let i = 0; i < arr.length; i++) {
+          const e = arr[i];
+          if (!e || e.state === 'DEAD' || e.state === 'KNEELING' || e.dissolving) continue;
+          const d = Math.hypot(e.x - this.x, e.z - this.z);
+          if (d < bestD) {
+            bestD = d;
+            target = e;
+          }
+        }
+      }
+    }
+
+    if (this.attackCooldown > 0) this.attackCooldown -= simDt;
+    if (this.attackAnimTimer > 0) this.attackAnimTimer -= simDt;
+
+    if (!target || safePause) {
+      // Follow politely behind/beside player (kneel during safe NPC talk)
+      const fy = player.yaw || 0;
+      const goalX = player.x - Math.sin(fy) * 2.5 - Math.cos(fy) * 1.45;
+      const goalZ = player.z - Math.cos(fy) * 2.5 + Math.sin(fy) * 1.45;
+      const gd = Math.hypot(goalX - this.x, goalZ - this.z);
+      if (gd > 0.35) {
+        const spd = Math.min(8.5, gd * 4.2);
+        this.x += ((goalX - this.x) / gd) * spd * simDt;
+        this.z += ((goalZ - this.z) / gd) * spd * simDt;
+        this.yaw = dampAngle(this.yaw, Math.atan2(goalX - this.x, goalZ - this.z), 8.5, simDt);
+        this.stepPhase += spd * simDt * 1.8;
+        this.rig.pelvis.position.y = 1.62;
+        const sw = Math.sin(this.stepPhase) * 0.45;
+        this.rig.leftLeg.rotation.x = sw;
+        this.rig.rightLeg.rotation.x = -sw;
+        this.rig.torso.rotation.set(0.1, 0, 0);
+        this.rig.rightArm.rotation.set(-0.3, 0, -0.2);
+      } else {
+        this.yaw = dampAngle(this.yaw, fy, 6.0, simDt);
+        if (safePause) {
+          this.rig.pelvis.position.y = 0.96;
+          this.rig.leftLeg.rotation.x = -1.25;
+          this.rig.rightLeg.rotation.x = 0.65;
+          this.rig.torso.rotation.set(0.32, 0, 0);
+        } else {
+          this.rig.pelvis.position.y = 1.62;
+          this.rig.leftLeg.rotation.x = 0;
+          this.rig.rightLeg.rotation.x = 0;
+          this.rig.torso.rotation.set(0.05, 0, 0);
+        }
+      }
+    } else {
+      const dx = target.x - this.x;
+      const dz = target.z - this.z;
+      const dist = Math.hypot(dx, dz);
+      this.yaw = dampAngle(this.yaw, Math.atan2(dx, dz), 10.5, simDt);
+      if (dist > 3.6) {
+        const spd = 8.8;
+        this.x += (dx / dist) * spd * simDt;
+        this.z += (dz / dist) * spd * simDt;
+        this.stepPhase += spd * simDt * 1.9;
+        this.rig.pelvis.position.y = 1.62;
+        const sw = Math.sin(this.stepPhase) * 0.52;
+        this.rig.leftLeg.rotation.x = sw;
+        this.rig.rightLeg.rotation.x = -sw;
+        this.rig.torso.rotation.set(0.16, 0, 0);
+      } else if (this.attackCooldown <= 0) {
+        this.skillCycle = (this.skillCycle + 1) % 3;
+        this.attackCooldown = 1.95;
+        this.attackAnimTimer = 0.34;
+        const baseDmg = Math.max(12, Math.round(24 * (player.stageDamageMul || 1) * 0.58));
+        if (this.skillCycle === 0) {
+          // Dark-violet sword slash
+          target.takeDamage?.(baseDmg, sound);
+          spawnDamageNumber?.(target.x, (target.chestHeight || 2.2) + 0.35, target.z, baseDmg, 'normal');
+          particles?.spawnSparks(target.x, 1.4, target.z, this.useStandard ? 9 : 4, 0xc084fc);
+        } else if (this.skillCycle === 1 && !this.throwState.active) {
+          // Thao Túng Kiếm
+          this.throwState = { active: true, t: 0, sx: this.x, sz: this.z, tx: target.x, tz: target.z, target, hit: false };
+          this.thrownSword.visible = true;
+          this.rig.handSword.visible = false;
+        } else {
+          // Lôi Trảm Tím
+          const lDmg = Math.round(baseDmg * 1.3);
+          this.boltMesh.position.set(target.x, 8, target.z);
+          this.boltMesh.visible = true;
+          this.boltTimer = 0.34;
+          target.takeDamage?.(lDmg, sound);
+          spawnDamageNumber?.(target.x, (target.chestHeight || 2.2) + 0.55, target.z, lDmg, 'crit');
+          particles?.spawnSparks(target.x, 1.5, target.z, this.useStandard ? 14 : 6, 0xd8b4fe);
+        }
+      }
+      if (this.attackAnimTimer > 0) {
+        this.rig.rightArm.rotation.set(-1.35, 0, -0.25);
+        this.rig.torso.rotation.set(0.28, 0.35, 0);
+      } else if (dist <= 3.6) {
+        this.rig.rightArm.rotation.set(-0.35, 0, -0.2);
+        this.rig.torso.rotation.set(0.08, -0.1, 0);
+      }
+    }
+
+    this.group.position.set(this.x, 0, this.z);
+    this.group.rotation.y = this.yaw;
+  }
+
+  dispose() {
+    this.scene.remove(this.group);
+    this.scene.remove(this.poolMesh);
+    this.scene.remove(this.boltMesh);
+    this.scene.remove(this.thrownSword);
+    for (let i = 0; i < this.ownedDisposables.length; i++) {
+      this.ownedDisposables[i]?.dispose?.();
+    }
+    this.ownedDisposables.length = 0;
+  }
+}
+

@@ -4,9 +4,11 @@ import {
   BOSS,
   CAMERA,
   DEMON_MOON,
+  DEV_SWORD,
   FRUIT_BY_ID,
   GRAPHICS,
   PLAYER,
+  SKIN_BY_ID,
   SWORD_BY_ID,
   computeBlessingEffects,
   computeDemonMoonComboDamage,
@@ -54,16 +56,21 @@ function createBladeAuraTexture() {
   canvas.width = 64;
   canvas.height = 128;
   const ctx = canvas.getContext('2d');
+  // Canvas Y=128 là v=0 (sát trên tsuba/habaki), Y=0 là v=1 (mũi kiếm)
+  // Giữ sáng đều xuyên suốt 100% chiều dài lưỡi kiếm, chỉ vuốt mềm nhẹ ở sát gốc và chóp mũi
   const g = ctx.createLinearGradient(0, 128, 0, 0);
   g.addColorStop(0.0, 'rgba(255, 255, 255, 0.0)');
-  g.addColorStop(0.14, 'rgba(255, 255, 255, 0.72)');
-  g.addColorStop(0.58, 'rgba(255, 255, 255, 0.96)');
-  g.addColorStop(0.92, 'rgba(255, 255, 255, 0.85)');
+  g.addColorStop(0.05, 'rgba(255, 255, 255, 0.88)');
+  g.addColorStop(0.18, 'rgba(255, 255, 255, 0.98)');
+  g.addColorStop(0.84, 'rgba(255, 255, 255, 0.98)');
+  g.addColorStop(0.95, 'rgba(255, 255, 255, 0.86)');
   g.addColorStop(1.0, 'rgba(255, 255, 255, 0.0)');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, 64, 128);
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
   tex.needsUpdate = true;
   return tex;
 }
@@ -156,10 +163,10 @@ function createCurvedKatanaBladeGeometry(length = 1.98, width = 0.145, curve = 0
 
 function createCurvedKatanaEdgeGeometry(length = 1.95, width = 0.145, curve = 0.18, depth = 0.032) {
   const shape = new THREE.Shape();
-  shape.moveTo(width * 0.18, 0.04);
+  shape.moveTo(width * 0.18, 0.025);
   shape.quadraticCurveTo(width * 0.34 + curve * 0.46, length * 0.53, curve + width * 0.02, length * 0.93);
-  shape.lineTo(curve + width * 0.12, length + 0.13);
-  shape.quadraticCurveTo(width * 0.58 + curve * 0.48, length * 0.54, width * 0.5, 0.04);
+  shape.lineTo(curve + width * 0.12, length + 0.14);
+  shape.quadraticCurveTo(width * 0.58 + curve * 0.48, length * 0.54, width * 0.5, 0.025);
   shape.closePath();
   const geo = new THREE.ExtrudeGeometry(shape, {
     depth,
@@ -170,6 +177,71 @@ function createCurvedKatanaEdgeGeometry(length = 1.95, width = 0.145, curve = 0.
     curveSegments: 10,
   });
   geo.translate(0, 0, -depth / 2);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function normalizeAuraGeometryUVs(geo, yMin, yMax) {
+  const pos = geo.getAttribute('position');
+  const uv = geo.getAttribute('uv');
+  if (!pos || !uv) return geo;
+  geo.computeBoundingBox();
+  const box = geo.boundingBox;
+  const minY = yMin !== undefined ? yMin : box.min.y;
+  const maxY = yMax !== undefined ? yMax : box.max.y;
+  const spanY = Math.max(1e-4, maxY - minY);
+  const spanZ = Math.max(1e-4, box.max.z - box.min.z);
+  for (let i = 0; i < pos.count; i++) {
+    const v = Math.max(0, Math.min(1, (pos.getY(i) - minY) / spanY));
+    const u = Math.max(0, Math.min(1, (pos.getZ(i) - box.min.z) / spanZ));
+    uv.setXY(i, u, v);
+  }
+  uv.needsUpdate = true;
+  return geo;
+}
+
+function createCurvedKatanaAuraGeometry(
+  length = 1.98,
+  width = 0.145,
+  curve = 0.18,
+  depth = 0.024,
+  widthPad = 0.055,
+  depthPad = 0.028,
+  yBase = 0.025,
+  tipPad = 0.025,
+) {
+  // Mở rộng đều quanh đúng đường cong tâm lưỡi kiếm để không bị lệch trục khi scale
+  const shape = new THREE.Shape();
+  shape.moveTo(-width * 0.46 - widthPad * 0.85, yBase);
+  shape.quadraticCurveTo(
+    -width * 0.42 + curve * 0.46 - widthPad * 0.78,
+    length * 0.52,
+    curve - width * 0.2 - widthPad * 0.65,
+    length * 0.9,
+  );
+  shape.lineTo(curve + width * 0.12 + widthPad * 0.18, length + 0.14 + tipPad);
+  shape.quadraticCurveTo(
+    width * 0.56 + curve * 0.48 + widthPad * 0.92,
+    length * 0.54,
+    width * 0.48 + widthPad * 0.92,
+    yBase,
+  );
+  shape.closePath();
+
+  const auraDepth = depth + depthPad * 2;
+  const bevel = 0.012 + depthPad * 0.35;
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: auraDepth,
+    bevelEnabled: true,
+    bevelSize: bevel,
+    bevelThickness: bevel,
+    bevelSegments: 2,
+    curveSegments: 10,
+  });
+  geo.translate(0, 0, -auraDepth / 2);
+  geo.rotateY(Math.PI / 2);
+  geo.computeBoundingBox();
+  normalizeAuraGeometryUVs(geo, geo.boundingBox.min.y, geo.boundingBox.max.y);
   geo.computeVertexNormals();
   return geo;
 }
@@ -226,11 +298,26 @@ export class Player {
     this.brawlerDamage = baseStats.brawlerDamage;
     this.skillDamage = baseStats.skillDamage;
     this.parryDamage = baseStats.parryDamage;
-    this.equippedSlot = 'sword'; // 'sword' | 'brawler' | 'fruit'
-    this.lastWeaponSlot = 'sword'; // 'sword' | 'brawler'
+    this.equippedSlot = 'sword'; // 'sword' | 'brawler' | 'fruit' | 'dev_sword'
+    this.lastWeaponSlot = 'sword'; // 'sword' | 'brawler' | 'dev_sword'
+    this.lastRealWeaponSlot = 'sword'; // 'sword' | 'brawler'
+    this.devMode = false;
     this.equippedSwordId = 'rune';
     this.equippedFruitId = null;
     this.hasDemonMoonStyle = false;
+    this.equippedSkinId = 'knight';
+    this.skinSpec = SKIN_BY_ID.knight;
+    this.knightMeshes = [];
+    this._collectingKnightMeshes = false;
+    this.skinMeshes = [];
+    this.skinGeos = [];
+    this.skinMats = [];
+    this.skinTexs = [];
+    this.skinMatEntries = [];
+    this.skinSwayParts = [];
+    this.skinAuraPool = [];
+    this.skinAuraGroup = new THREE.Group();
+    this.group.add(this.skinAuraGroup);
     this.vfx = null;
     this.particles = null;
     this.combat = null;
@@ -289,6 +376,8 @@ export class Player {
     // Juice
     this.flashTimer = 0;
     this.walkPhase = 0;
+    this.locomotionBlend = 0;
+    this.swordIdleBaseX = Math.PI / 2 - 0.12;
     this.dashReadyFlash = 0;
 
     // Camera state (camYaw = 0 đặt camera qua vai phải sau lưng người chơi nhìn về phía boss ở -Z)
@@ -329,10 +418,14 @@ export class Player {
     mesh.receiveShadow = receiveShadow;
     mesh.userData.matEntry = matEntry;
     parent.add(mesh);
+    if (this._collectingKnightMeshes) {
+      this.knightMeshes.push(mesh);
+    }
     return mesh;
   }
 
   _buildModel() {
+    this._collectingKnightMeshes = true;
     // Giáp hiệp sĩ vát cạnh sắc nét dưới nắng trưa (tuyệt đối không dùng BoxGeometry)
     const steel = this._regMat(
       { color: 0xa2adbc, roughness: 0.28, metalness: 0.82, envMapIntensity: 0.65 },
@@ -659,6 +752,7 @@ export class Player {
     this.parts.leftArm = buildArm(-1);
     const rightArm = buildArm(1);
     this.parts.rightArm = rightArm;
+    this._collectingKnightMeshes = false;
 
     // Katana cong vát cạnh + chuôi tiện tròn + 5 chắn tsuba hoán đổi + vỏ bao kiếm đeo hông
     const swordPivot = new THREE.Group();
@@ -728,26 +822,66 @@ export class Player {
     }
     this.swordTsubas.enma = tEnma;
 
-    // Lưỡi katana cong vát cạnh & sống mép phát sáng
-    const katanaBladeGeo = createCurvedKatanaBladeGeometry(1.98, 0.145, 0.18, 0.024);
-    katanaBladeGeo.rotateY(Math.PI / 2);
-    const bladeBody = this._addMesh(swordPivot, katanaBladeGeo, bladeSteel);
-    bladeBody.position.y = 0.17;
+    // Lưỡi katana cong vát cạnh & sống mép phát sáng (khớp 100% từ trên habaki/tsuba tới mũi kiếm)
+    const bladeBaseY = 0.17;
+    const bladeLengthParam = 1.98;
+    const bladeWidthParam = 0.145;
+    const bladeCurveParam = 0.18;
+    const bladeDepthParam = 0.024;
+    const habakiTopLocalY = 0.025; // habaki ở y=0.16 cao 0.07 (đỉnh 0.195) => 0.195 - 0.17 = 0.025
 
-    const katanaEdgeGeo = createCurvedKatanaEdgeGeometry(1.95, 0.145, 0.18, 0.032);
+    const katanaBladeGeo = createCurvedKatanaBladeGeometry(bladeLengthParam, bladeWidthParam, bladeCurveParam, bladeDepthParam);
+    katanaBladeGeo.rotateY(Math.PI / 2);
+    katanaBladeGeo.computeBoundingBox();
+    const bladeBox = katanaBladeGeo.boundingBox;
+    const bladeSpanLen = bladeBox.max.y - Math.max(bladeBox.min.y, habakiTopLocalY);
+    this.swordBladeMetrics = {
+      baseY: bladeBaseY,
+      startLocalY: Math.max(bladeBox.min.y, habakiTopLocalY),
+      endLocalY: bladeBox.max.y,
+      length: bladeSpanLen,
+      centerOffsetY: Math.max(bladeBox.min.y, habakiTopLocalY) + bladeSpanLen * 0.5,
+    };
+    const bladeBody = this._addMesh(swordPivot, katanaBladeGeo, bladeSteel);
+    bladeBody.position.y = bladeBaseY;
+    this.bladeMesh = bladeBody;
+
+    const katanaEdgeGeo = createCurvedKatanaEdgeGeometry(bladeLengthParam, bladeWidthParam, bladeCurveParam, 0.032);
     katanaEdgeGeo.rotateY(Math.PI / 2);
     const runeCore = this._addMesh(swordPivot, katanaEdgeGeo, bladeEdge, false, false);
-    runeCore.position.y = 0.17;
+    runeCore.position.y = bladeBaseY;
+    this.bladeEdgeMesh = runeCore;
 
-    // Vỏ hào quang 2 lớp ôm dọc lưỡi kiếm khi đứng yên & di chuyển
+    // Vỏ hào quang 2 lớp dựng theo đúng đường cong & chiều dài thật của lưỡi kiếm (UV chuẩn hóa [0,1] toàn thân)
     const bladeAuraTex = createBladeAuraTexture();
+    const auraOuterGeo = createCurvedKatanaAuraGeometry(
+      bladeLengthParam,
+      bladeWidthParam,
+      bladeCurveParam,
+      bladeDepthParam,
+      0.068,
+      0.032,
+      habakiTopLocalY,
+      0.032,
+    );
+    const auraInnerGeo = createCurvedKatanaAuraGeometry(
+      bladeLengthParam,
+      bladeWidthParam,
+      bladeCurveParam,
+      bladeDepthParam,
+      0.026,
+      0.015,
+      habakiTopLocalY,
+      0.014,
+    );
+
     this.bladeAuraGroup = new THREE.Group();
-    this.bladeAuraGroup.position.y = 0.17;
+    this.bladeAuraGroup.position.y = bladeBaseY;
     this.bladeAuraOuterMat = new THREE.MeshBasicMaterial({
       map: bladeAuraTex,
       color: 0x0d9488,
       transparent: true,
-      opacity: 0.42,
+      opacity: 0.44,
       depthWrite: false,
       side: THREE.DoubleSide,
       blending: THREE.NormalBlending,
@@ -762,10 +896,8 @@ export class Player {
       blending: THREE.AdditiveBlending,
       toneMapped: false,
     });
-    this.bladeAuraOuter = new THREE.Mesh(katanaBladeGeo, this.bladeAuraOuterMat);
-    this.bladeAuraOuter.scale.set(1.48, 1.03, 2.35);
-    this.bladeAuraInner = new THREE.Mesh(katanaBladeGeo, this.bladeAuraInnerMat);
-    this.bladeAuraInner.scale.set(1.22, 1.015, 1.48);
+    this.bladeAuraOuter = new THREE.Mesh(auraOuterGeo, this.bladeAuraOuterMat);
+    this.bladeAuraInner = new THREE.Mesh(auraInnerGeo, this.bladeAuraInnerMat);
     this.bladeAuraGroup.add(this.bladeAuraOuter, this.bladeAuraInner);
     swordPivot.add(this.bladeAuraGroup);
 
@@ -1055,14 +1187,16 @@ export class Player {
     this.onBloomPulse = cb || null;
   }
 
-  _getSwordSpec() {
+  _getRealSwordSpec() {
     return SWORD_BY_ID[this.equippedSwordId] || SWORD_BY_ID.rune;
   }
 
-  setEquippedSword(swordId) {
-    const id = swordId && SWORD_BY_ID[swordId] ? swordId : 'rune';
-    this.equippedSwordId = id;
-    const spec = SWORD_BY_ID[id];
+  _getSwordSpec() {
+    return this._activeWeaponKind() === 'dev_sword' ? DEV_SWORD : this._getRealSwordSpec();
+  }
+
+  _applySwordVisuals(spec) {
+    if (!spec) return;
     const applyPairColor = (entry, colorHex, emissiveHex = null, emissiveIntensity = null) => {
       if (!entry) return;
       entry.baseColor.setHex(colorHex);
@@ -1080,7 +1214,7 @@ export class Player {
       }
     };
     applyPairColor(this.bladeBodyMat, spec.bladeColor);
-    applyPairColor(this.bladeEdgeMat, spec.edgeColor, spec.edgeEmissive, 1.55);
+    applyPairColor(this.bladeEdgeMat, spec.edgeColor, spec.edgeEmissive, spec.id === 'dev_sword' ? 1.85 : 1.55);
     applyPairColor(this.swordTrimMat, spec.tsubaColor);
     applyPairColor(this.scabbardMat, spec.scabbardColor);
 
@@ -1091,8 +1225,26 @@ export class Player {
       this.bladeAuraInnerMat.color.setHex(spec.auraInnerColor || 0xffffff).multiplyScalar(1.32);
     }
 
+    const tsubaKey = spec.id === 'dev_sword' ? 'enma' : spec.id;
     for (const [key, grp] of Object.entries(this.swordTsubas)) {
-      if (grp) grp.visible = key === id;
+      if (grp) grp.visible = key === tsubaKey;
+    }
+  }
+
+  setEquippedSword(swordId) {
+    const id = swordId && SWORD_BY_ID[swordId] ? swordId : 'rune';
+    this.equippedSwordId = id;
+    if (this._activeWeaponKind() !== 'dev_sword') {
+      this._applySwordVisuals(SWORD_BY_ID[id]);
+    }
+  }
+
+  setDevMode(active) {
+    this.devMode = Boolean(active);
+    if (this.devMode) {
+      this.hp = this.maxHp;
+    } else if (this.equippedSlot === 'dev_sword') {
+      this.setEquippedSlot(this.lastRealWeaponSlot || 'sword');
     }
   }
 
@@ -1146,13 +1298,760 @@ export class Player {
     return best;
   }
 
+  _disposeSkin() {
+    for (let i = 0; i < this.skinMeshes.length; i++) {
+      const m = this.skinMeshes[i];
+      if (m.parent) m.parent.remove(m);
+    }
+    for (let i = 0; i < this.skinGeos.length; i++) this.skinGeos[i].dispose();
+    for (let i = 0; i < this.skinMats.length; i++) this.skinMats[i].dispose();
+    for (let i = 0; i < this.skinTexs.length; i++) this.skinTexs[i].dispose();
+    this.skinMeshes = [];
+    this.skinGeos = [];
+    this.skinMats = [];
+    this.skinTexs = [];
+    this.skinMatEntries = [];
+    this.skinSwayParts = [];
+    this.skinAuraPool = [];
+    while (this.skinAuraGroup.children.length > 0) {
+      this.skinAuraGroup.remove(this.skinAuraGroup.children[0]);
+    }
+  }
+
+  _trackSkinGeo(geo) {
+    this.skinGeos.push(geo);
+    return geo;
+  }
+
+  _trackSkinTex(canvas) {
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    this.skinTexs.push(tex);
+    return tex;
+  }
+
+  _trackSkinMat(stdOpts, lowOpts = null) {
+    const fallbackLow = stdOpts.side !== undefined ? { color: stdOpts.color, side: stdOpts.side } : { color: stdOpts.color };
+    const entry = createMatPair(stdOpts, lowOpts || fallbackLow);
+    this.skinMats.push(entry.std, entry.low);
+    this.skinMatEntries.push(entry);
+    return entry;
+  }
+
+  _addSkinMesh(parent, geo, matEntry, castShadow = true, receiveShadow = true) {
+    const mesh = new THREE.Mesh(geo, this.useStandard ? matEntry.std : matEntry.low);
+    mesh.castShadow = castShadow;
+    mesh.receiveShadow = receiveShadow;
+    mesh.userData.matEntry = matEntry;
+    mesh.userData.isSkinMesh = true;
+    parent.add(mesh);
+    this.skinMeshes.push(mesh);
+    return mesh;
+  }
+
+  _addSkinBasicMesh(parent, geo, mat, castShadow = false) {
+    this.skinMats.push(mat);
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.castShadow = castShadow;
+    mesh.userData.isSkinMesh = true;
+    parent.add(mesh);
+    this.skinMeshes.push(mesh);
+    return mesh;
+  }
+
+  _createLuffyTextures() {
+    // 1. Gương mặt voxel Luffy: mắt to quyết tâm, miệng cười tự tin, sẹo nhỏ dưới mắt trái
+    const fCanvas = document.createElement('canvas');
+    fCanvas.width = 256;
+    fCanvas.height = 256;
+    const fc = fCanvas.getContext('2d');
+    fc.fillStyle = '#f2be90';
+    fc.fillRect(0, 0, 256, 256);
+    fc.fillStyle = 'rgba(218, 146, 98, 0.25)';
+    fc.fillRect(0, 0, 256, 42);
+    // Lông mày
+    fc.strokeStyle = '#18141a';
+    fc.lineWidth = 10;
+    fc.lineCap = 'round';
+    fc.beginPath();
+    fc.moveTo(42, 74);
+    fc.lineTo(106, 96);
+    fc.moveTo(214, 74);
+    fc.lineTo(150, 96);
+    fc.stroke();
+    // Mắt
+    for (const ex of [78, 178]) {
+      fc.fillStyle = '#ffffff';
+      fc.beginPath();
+      fc.arc(ex, 118, 28, 0, Math.PI * 2);
+      fc.fill();
+      fc.lineWidth = 6;
+      fc.strokeStyle = '#161218';
+      fc.stroke();
+      fc.fillStyle = '#161218';
+      fc.beginPath();
+      fc.arc(ex, 120, 12, 0, Math.PI * 2);
+      fc.fill();
+      fc.fillStyle = '#ffffff';
+      fc.beginPath();
+      fc.arc(ex - 4, 114, 4.5, 0, Math.PI * 2);
+      fc.fill();
+    }
+    // Vết sẹo nhỏ dưới mắt trái (bên phải người nhìn)
+    fc.strokeStyle = '#6b2820';
+    fc.lineWidth = 4;
+    fc.beginPath();
+    fc.arc(178, 152, 22, 0.15, Math.PI - 0.15);
+    fc.stroke();
+    fc.lineWidth = 3;
+    fc.beginPath();
+    fc.moveTo(166, 162);
+    fc.lineTo(166, 176);
+    fc.moveTo(190, 162);
+    fc.lineTo(190, 176);
+    fc.stroke();
+    // Mũi nhẹ
+    fc.strokeStyle = 'rgba(130, 74, 44, 0.65)';
+    fc.lineWidth = 4;
+    fc.beginPath();
+    fc.moveTo(128, 134);
+    fc.lineTo(122, 156);
+    fc.lineTo(132, 156);
+    fc.stroke();
+    // Nụ cười tự tin rạng rỡ
+    fc.fillStyle = '#ffffff';
+    fc.beginPath();
+    fc.moveTo(56, 178);
+    fc.quadraticCurveTo(128, 198, 200, 178);
+    fc.quadraticCurveTo(188, 232, 128, 234);
+    fc.quadraticCurveTo(68, 232, 56, 178);
+    fc.closePath();
+    fc.fill();
+    fc.lineWidth = 6;
+    fc.strokeStyle = '#18141a';
+    fc.stroke();
+    fc.lineWidth = 3;
+    fc.beginPath();
+    fc.moveTo(64, 204);
+    fc.quadraticCurveTo(128, 218, 192, 204);
+    fc.stroke();
+    for (const tx of [92, 116, 140, 164]) {
+      fc.beginPath();
+      fc.moveTo(tx, 186);
+      fc.lineTo(tx, 224);
+      fc.stroke();
+    }
+
+    // 2. Ngực trần với vết sẹo chữ X lớn & đường cơ bụng stylized
+    const cCanvas = document.createElement('canvas');
+    cCanvas.width = 256;
+    cCanvas.height = 256;
+    const cc = cCanvas.getContext('2d');
+    const sg = cc.createLinearGradient(0, 0, 0, 256);
+    sg.addColorStop(0, '#f3c195');
+    sg.addColorStop(1, '#e1a472');
+    cc.fillStyle = sg;
+    cc.fillRect(0, 0, 256, 256);
+    // Đường cơ ngực & cơ bụng
+    cc.strokeStyle = 'rgba(138, 78, 44, 0.55)';
+    cc.lineWidth = 5;
+    cc.lineCap = 'round';
+    cc.beginPath();
+    cc.moveTo(46, 98);
+    cc.quadraticCurveTo(88, 114, 126, 98);
+    cc.quadraticCurveTo(168, 114, 210, 98);
+    cc.moveTo(128, 48);
+    cc.lineTo(128, 238);
+    cc.moveTo(92, 142);
+    cc.lineTo(164, 142);
+    cc.moveTo(94, 180);
+    cc.lineTo(162, 180);
+    cc.moveTo(96, 216);
+    cc.lineTo(160, 216);
+    cc.stroke();
+    // Vết sẹo chữ X lớn giữa ngực
+    cc.lineCap = 'round';
+    cc.strokeStyle = '#9c4c42';
+    cc.lineWidth = 26;
+    cc.beginPath();
+    cc.moveTo(76, 36);
+    cc.lineTo(180, 140);
+    cc.moveTo(180, 36);
+    cc.lineTo(76, 140);
+    cc.stroke();
+    cc.strokeStyle = '#c47468';
+    cc.lineWidth = 14;
+    cc.beginPath();
+    cc.moveTo(76, 36);
+    cc.lineTo(180, 140);
+    cc.moveTo(180, 36);
+    cc.lineTo(76, 140);
+    cc.stroke();
+
+    // 3. Kết cấu đan rơm vàng nổi cho nón rơm
+    const hCanvas = document.createElement('canvas');
+    hCanvas.width = 256;
+    hCanvas.height = 256;
+    const hc = hCanvas.getContext('2d');
+    hc.fillStyle = '#f5cb46';
+    hc.fillRect(0, 0, 256, 256);
+    for (let y = 0; y < 256; y += 8) {
+      hc.fillStyle = y % 16 === 0 ? 'rgba(186, 122, 18, 0.34)' : 'rgba(255, 236, 138, 0.38)';
+      hc.fillRect(0, y, 256, 4);
+    }
+    hc.strokeStyle = 'rgba(164, 102, 16, 0.32)';
+    hc.lineWidth = 2;
+    for (let x = 0; x < 256; x += 10) {
+      hc.beginPath();
+      hc.moveTo(x, 0);
+      hc.lineTo(x + (x % 20 === 0 ? 6 : -6), 256);
+      hc.stroke();
+    }
+
+    return {
+      face: this._trackSkinTex(fCanvas),
+      chest: this._trackSkinTex(cCanvas),
+      straw: this._trackSkinTex(hCanvas),
+    };
+  }
+
+  _buildLuffySkin() {
+    const tex = this._createLuffyTextures();
+    const skinMat = this._trackSkinMat({ color: 0xf1bc8d, roughness: 0.72, metalness: 0.0 });
+    const faceMat = this._trackSkinMat(
+      { map: tex.face, color: 0xffffff, roughness: 0.72, metalness: 0.0 },
+      { map: tex.face, color: 0xffffff },
+    );
+    const chestTexMat = this._trackSkinMat(
+      { map: tex.chest, color: 0xffffff, roughness: 0.7, metalness: 0.0 },
+      { map: tex.chest, color: 0xffffff },
+    );
+    const hairMat = this._trackSkinMat({ color: 0x16161d, roughness: 0.8, metalness: 0.05 });
+    const strawMat = this._trackSkinMat(
+      { map: tex.straw, color: 0xffffff, roughness: 0.78, metalness: 0.04, side: THREE.DoubleSide },
+      { map: tex.straw, color: 0xffffff, side: THREE.DoubleSide },
+    );
+    const redMat = this._trackSkinMat({ color: 0xd92323, roughness: 0.68, metalness: 0.04, side: THREE.DoubleSide });
+    const goldBtnMat = this._trackSkinMat({ color: 0xfbbf24, roughness: 0.25, metalness: 0.86 });
+    const sashMat = this._trackSkinMat({ color: 0xf5c41a, roughness: 0.75, metalness: 0.02, side: THREE.DoubleSide });
+    const navyMat = this._trackSkinMat({ color: 0x1f335c, roughness: 0.82, metalness: 0.02 });
+    const furMat = this._trackSkinMat({ color: 0xf4f6fa, roughness: 0.94, metalness: 0.0 });
+    const sandalMat = this._trackSkinMat({ color: 0x6b3f20, roughness: 0.85, metalness: 0.0 });
+    const soleMat = this._trackSkinMat({ color: 0x9b6b43, roughness: 0.88, metalness: 0.0 });
+
+    const { head, torso, leftArm, rightArm, leftLeg, rightLeg } = this.parts;
+
+    // 1. Đầu + tóc nhọn + mũ rơm vàng ruy băng đỏ
+    const headGeo = this._trackSkinGeo(new THREE.BoxGeometry(0.42, 0.39, 0.38));
+    const headMats = [
+      this.useStandard ? skinMat.std : skinMat.low,
+      this.useStandard ? skinMat.std : skinMat.low,
+      this.useStandard ? skinMat.std : skinMat.low,
+      this.useStandard ? skinMat.std : skinMat.low,
+      this.useStandard ? faceMat.std : faceMat.low,
+      this.useStandard ? hairMat.std : hairMat.low,
+    ];
+    const headMesh = new THREE.Mesh(headGeo, headMats);
+    headMesh.castShadow = this.useStandard;
+    headMesh.userData.isSkinMesh = true;
+    headMesh.userData.faceMatArr = { skinMat, faceMat, hairMat };
+    head.add(headMesh);
+    this.skinMeshes.push(headMesh);
+
+    // Tóc đen nhọn nhiều lớp quanh thái dương & gáy
+    const spikeGeo = this._trackSkinGeo(new THREE.ConeGeometry(0.085, 0.24, 5));
+    const hairCrown = this._addSkinMesh(head, this._trackSkinGeo(new THREE.BoxGeometry(0.45, 0.14, 0.42)), hairMat);
+    hairCrown.position.set(0, 0.14, -0.02);
+    const spikeCfg = [
+      [-0.22, 0.06, 0.08, 0.4, 0, 1.15],
+      [0.22, 0.06, 0.08, 0.4, 0, -1.15],
+      [-0.23, -0.04, -0.08, 0.2, 0, 1.35],
+      [0.23, -0.04, -0.08, 0.2, 0, -1.35],
+      [-0.14, -0.1, -0.2, -1.1, 0, 0.3],
+      [0.14, -0.1, -0.2, -1.1, 0, -0.3],
+      [0, -0.08, -0.22, -1.25, 0, 0],
+      [-0.12, 0.14, 0.2, 2.4, 0, 0.2],
+      [0, 0.15, 0.21, 2.55, 0, 0],
+      [0.12, 0.14, 0.2, 2.4, 0, -0.2],
+    ];
+    for (const [x, y, z, rx, ry, rz] of spikeCfg) {
+      const sp = this._addSkinMesh(head, spikeGeo, hairMat);
+      sp.position.set(x, y, z);
+      sp.rotation.set(rx, ry, rz);
+    }
+
+    // Mũ rơm vành rộng + ruy băng đỏ tươi
+    const hatGrp = new THREE.Group();
+    hatGrp.position.set(0, 0.21, -0.02);
+    hatGrp.rotation.x = -0.12;
+    head.add(hatGrp);
+    this.skinMeshes.push(hatGrp);
+
+    const brimGeo = this._trackSkinGeo(new THREE.CylinderGeometry(0.56, 0.61, 0.032, 22));
+    this._addSkinMesh(hatGrp, brimGeo, strawMat);
+    const domeGeo = this._trackSkinGeo(new THREE.SphereGeometry(0.285, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.56));
+    const dome = this._addSkinMesh(hatGrp, domeGeo, strawMat);
+    dome.scale.set(1.04, 0.86, 1.0);
+    dome.position.y = 0.008;
+    const ribbonGeo = this._trackSkinGeo(new THREE.CylinderGeometry(0.288, 0.295, 0.072, 20, 1, true));
+    const ribbon = this._addSkinMesh(hatGrp, ribbonGeo, redMat, false);
+    ribbon.position.y = 0.044;
+
+    // 2. Thân trên: Ngực trần sẹo X + áo khoác đỏ hở ngực + 4 nút đồng vàng
+    const torsoCoreGeo = this._trackSkinGeo(new THREE.BoxGeometry(0.54, 0.64, 0.31));
+    const torsoCoreMats = [
+      this.useStandard ? redMat.std : redMat.low,
+      this.useStandard ? redMat.std : redMat.low,
+      this.useStandard ? skinMat.std : skinMat.low,
+      this.useStandard ? skinMat.std : skinMat.low,
+      this.useStandard ? chestTexMat.std : chestTexMat.low,
+      this.useStandard ? redMat.std : redMat.low,
+    ];
+    const torsoCore = new THREE.Mesh(torsoCoreGeo, torsoCoreMats);
+    torsoCore.position.set(0, 0.33, 0);
+    torsoCore.castShadow = this.useStandard;
+    torsoCore.userData.isSkinMesh = true;
+    torsoCore.userData.faceMatArr = { skinMat, chestTexMat, redMat };
+    torso.add(torsoCore);
+    this.skinMeshes.push(torsoCore);
+
+    // Hai vạt áo đỏ hở ngực + cổ áo đỏ
+    const panelGeo = this._trackSkinGeo(new THREE.BoxGeometry(0.18, 0.66, 0.34));
+    for (const side of [-1, 1]) {
+      const panel = this._addSkinMesh(torso, panelGeo, redMat);
+      panel.position.set(side * 0.22, 0.33, 0.005);
+      panel.rotation.z = side * -0.05;
+    }
+    const backJacket = this._addSkinMesh(torso, this._trackSkinGeo(new THREE.BoxGeometry(0.62, 0.66, 0.08)), redMat);
+    backJacket.position.set(0, 0.33, -0.155);
+    const neckMesh = this._addSkinMesh(torso, this._trackSkinGeo(new THREE.CylinderGeometry(0.125, 0.145, 0.16, 10)), skinMat);
+    neckMesh.position.y = 0.7;
+
+    // 4 nút đồng vàng bóng dọc vạt áo phải (bên trái người nhìn)
+    const btnGeo = this._trackSkinGeo(new THREE.SphereGeometry(0.032, 8, 6));
+    for (let i = 0; i < 4; i++) {
+      const b = this._addSkinMesh(torso, btnGeo, goldBtnMat, false);
+      b.position.set(-0.145, 0.56 - i * 0.145, 0.182);
+    }
+
+    // 3. Đai lưng vàng rộng + 2 dải đuôi vải vàng bay theo gió/chạy
+    const sashGeo = this._trackSkinGeo(new THREE.CylinderGeometry(0.325, 0.335, 0.17, 14));
+    const sash = this._addSkinMesh(this.bodyGroup, sashGeo, sashMat);
+    sash.scale.set(1.02, 1.0, 0.68);
+    sash.position.set(0, 0.96, 0);
+    const knot = this._addSkinMesh(this.bodyGroup, this._trackSkinGeo(new THREE.SphereGeometry(0.085, 8, 6)), sashMat);
+    knot.position.set(0.12, 0.95, 0.21);
+
+    const tailGeo = this._trackSkinGeo(new THREE.BoxGeometry(0.12, 0.56, 0.024));
+    tailGeo.translate(0, -0.28, 0);
+    for (const cfg of [
+      { x: 0.24, y: 0.94, z: -0.16, rz: -0.45, phase: 0.0 },
+      { x: -0.22, y: 0.94, z: -0.18, rz: 0.38, phase: 1.6 },
+    ]) {
+      const piv = new THREE.Group();
+      piv.position.set(cfg.x, cfg.y, cfg.z);
+      piv.rotation.set(0.28, 0, cfg.rz);
+      const tMesh = this._addSkinMesh(piv, tailGeo, sashMat, false);
+      tMesh.rotation.x = 0.08;
+      this.bodyGroup.add(piv);
+      this.skinMeshes.push(piv);
+      this.skinSwayParts.push({ pivot: piv, baseX: 0.28, baseZ: cfg.rz, amp: 0.32, phase: cfg.phase });
+    }
+
+    // 4. Tay trần + tay áo đỏ ngắn tay gọn gàng ôm bắp tay
+    const sleeveGeo = this._trackSkinGeo(new THREE.CylinderGeometry(0.122, 0.146, 0.25, 10, 1, true));
+    const cuffRimGeo = this._trackSkinGeo(new THREE.TorusGeometry(0.144, 0.022, 6, 12));
+    cuffRimGeo.rotateX(Math.PI / 2);
+    const armSkinGeo = this._trackSkinGeo(new THREE.CylinderGeometry(0.098, 0.088, 0.44, 8));
+    const fistSkinGeo = this._trackSkinGeo(new THREE.BoxGeometry(0.175, 0.165, 0.175));
+    for (const arm of [leftArm, rightArm]) {
+      const slv = this._addSkinMesh(arm, sleeveGeo, redMat);
+      slv.position.y = -0.1;
+      const rim = this._addSkinMesh(arm, cuffRimGeo, redMat);
+      rim.position.y = -0.22;
+      const limb = this._addSkinMesh(arm, armSkinGeo, skinMat);
+      limb.position.y = -0.34;
+      const fist = this._addSkinMesh(arm, fistSkinGeo, skinMat);
+      fist.position.y = -0.57;
+    }
+
+    // 5. Quần short xanh navy + viền bông trắng xù + bắp chân trần + dép quai nâu
+    const shortGeo = this._trackSkinGeo(new THREE.CylinderGeometry(0.15, 0.172, 0.4, 10));
+    const furPuffGeo = this._trackSkinGeo(new THREE.SphereGeometry(0.072, 7, 5));
+    const calfGeo = this._trackSkinGeo(new THREE.CylinderGeometry(0.105, 0.095, 0.36, 8));
+    const soleGeo = this._trackSkinGeo(new THREE.BoxGeometry(0.21, 0.048, 0.34));
+    const footSkinGeo = this._trackSkinGeo(new THREE.BoxGeometry(0.185, 0.095, 0.28));
+    const strapGeo = this._trackSkinGeo(new THREE.BoxGeometry(0.195, 0.028, 0.045));
+    for (const leg of [leftLeg, rightLeg]) {
+      const sh = this._addSkinMesh(leg, shortGeo, navyMat);
+      sh.position.y = -0.18;
+      // Vòng bông trắng xù quanh gấu quần
+      for (let k = 0; k < 8; k++) {
+        const a = (k / 8) * Math.PI * 2;
+        const puff = this._addSkinMesh(leg, furPuffGeo, furMat, false);
+        puff.position.set(Math.cos(a) * 0.165, -0.39, Math.sin(a) * 0.165);
+      }
+      const calf = this._addSkinMesh(leg, calfGeo, skinMat);
+      calf.position.y = -0.56;
+      const sole = this._addSkinMesh(leg, soleGeo, soleMat);
+      sole.position.set(0, -0.785, 0.06);
+      const foot = this._addSkinMesh(leg, footSkinGeo, skinMat);
+      foot.position.set(0, -0.73, 0.06);
+      const strap1 = this._addSkinMesh(leg, strapGeo, sandalMat, false);
+      strap1.position.set(0, -0.68, 0.11);
+      strap1.rotation.y = 0.35;
+      const strap2 = this._addSkinMesh(leg, strapGeo, sandalMat, false);
+      strap2.position.set(0, -0.68, 0.11);
+      strap2.rotation.y = -0.35;
+    }
+
+    // 6. Khí chất hơi nước trắng vàng nhẹ (giảm nửa ở mức Thấp)
+    const wispGeo = this._trackSkinGeo(new THREE.TorusGeometry(0.45, 0.024, 5, 16, Math.PI * 0.95));
+    const wispMat = new THREE.MeshBasicMaterial({
+      color: 0xfff5d6,
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    this.skinMats.push(wispMat);
+    for (let i = 0; i < 4; i++) {
+      const m = new THREE.Mesh(wispGeo, wispMat);
+      m.position.set(0, 1.0 + (i % 2) * 0.45, 0);
+      m.rotation.set(Math.PI * 0.38, i * 1.57, 0.3);
+      m.userData.phase = i * 1.57;
+      m.userData.baseY = 1.0 + (i % 2) * 0.45;
+      m.userData.speed = 1.15 + i * 0.2;
+      this.skinAuraGroup.add(m);
+      this.skinAuraPool.push(m);
+    }
+  }
+
+  _createMoonMasterTextures() {
+    // 1. Nón lá/kasa nan tre sơn đen obsidian
+    const kCanvas = document.createElement('canvas');
+    kCanvas.width = 256;
+    kCanvas.height = 256;
+    const kc = kCanvas.getContext('2d');
+    kc.fillStyle = '#120e17';
+    kc.fillRect(0, 0, 256, 256);
+    for (let x = 0; x < 256; x += 8) {
+      kc.fillStyle = x % 16 === 0 ? '#1f1829' : '#0f0b14';
+      kc.fillRect(x, 0, 4, 256);
+    }
+    for (let y = 0; y < 256; y += 22) {
+      kc.fillStyle = 'rgba(130, 110, 160, 0.18)';
+      kc.fillRect(0, y, 256, 3);
+    }
+
+    // 2. Haori đen than viền ngọn lửa đỏ huyết
+    const hCanvas = document.createElement('canvas');
+    hCanvas.width = 256;
+    hCanvas.height = 256;
+    const hc = hCanvas.getContext('2d');
+    hc.fillStyle = '#141019';
+    hc.fillRect(0, 0, 256, 256);
+    const fg = hc.createLinearGradient(0, 130, 0, 256);
+    fg.addColorStop(0, 'rgba(185, 28, 28, 0.0)');
+    fg.addColorStop(0.55, '#991b1b');
+    fg.addColorStop(1, '#dc2626');
+    hc.fillStyle = fg;
+    hc.beginPath();
+    hc.moveTo(0, 256);
+    for (let x = 0; x <= 256; x += 16) {
+      const peak = 152 + Math.sin(x * 0.16) * 28 + ((x / 16) % 2 === 0 ? -18 : 12);
+      hc.lineTo(x, peak);
+    }
+    hc.lineTo(256, 256);
+    hc.closePath();
+    hc.fill();
+    hc.fillStyle = '#ff4b5e';
+    for (let i = 0; i < 10; i++) {
+      hc.beginPath();
+      hc.arc(16 + i * 24, 210 + (i % 3) * 14, 3 + (i % 2), 0, Math.PI * 2);
+      hc.fill();
+    }
+
+    // 3. Băng vải cẳng tay đỏ-đen xen dải bạc-trắng chéo
+    const bCanvas = document.createElement('canvas');
+    bCanvas.width = 128;
+    bCanvas.height = 128;
+    const bc = bCanvas.getContext('2d');
+    bc.fillStyle = '#1c0b10';
+    bc.fillRect(0, 0, 128, 128);
+    for (let y = 0; y < 128; y += 22) {
+      bc.fillStyle = '#b91c1c';
+      bc.fillRect(0, y, 128, 11);
+    }
+    bc.strokeStyle = '#e5eefb';
+    bc.lineWidth = 8;
+    for (let y = -16; y < 144; y += 28) {
+      bc.beginPath();
+      bc.moveTo(0, y);
+      bc.lineTo(128, y + 22);
+      bc.stroke();
+    }
+
+    return {
+      kasa: this._trackSkinTex(kCanvas),
+      haori: this._trackSkinTex(hCanvas),
+      bandage: this._trackSkinTex(bCanvas),
+    };
+  }
+
+  _buildMoonMasterSkin() {
+    const tex = this._createMoonMasterTextures();
+    const kasaMat = this._trackSkinMat(
+      { map: tex.kasa, color: 0xffffff, roughness: 0.42, metalness: 0.35, side: THREE.DoubleSide },
+      { map: tex.kasa, color: 0xffffff, side: THREE.DoubleSide },
+    );
+    const blackClothMat = this._trackSkinMat({ color: 0x15111b, roughness: 0.85, metalness: 0.06, side: THREE.DoubleSide });
+    const haoriFlameMat = this._trackSkinMat(
+      { map: tex.haori, color: 0xffffff, roughness: 0.72, metalness: 0.08, side: THREE.DoubleSide },
+      { map: tex.haori, color: 0xffffff, side: THREE.DoubleSide },
+    );
+    const crimsonMat = this._trackSkinMat({ color: 0xb91c1c, roughness: 0.42, metalness: 0.25, side: THREE.DoubleSide });
+    const crimsonArmorMat = this._trackSkinMat({ color: 0xc91b22, roughness: 0.26, metalness: 0.55 });
+    const darkBorderMat = this._trackSkinMat({ color: 0x120e17, roughness: 0.5, metalness: 0.45 });
+    const skinMat = this._trackSkinMat({ color: 0xeac0a0, roughness: 0.75, metalness: 0.0 });
+    const hairMat = this._trackSkinMat({ color: 0x0f0b14, roughness: 0.72, metalness: 0.15 });
+    const bandageMat = this._trackSkinMat(
+      { map: tex.bandage, color: 0xffffff, roughness: 0.78, metalness: 0.04 },
+      { map: tex.bandage, color: 0xffffff },
+    );
+    const goldMat = this._trackSkinMat({ color: 0xd9a742, roughness: 0.28, metalness: 0.85 });
+    const eyeGlowMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xff1e3c).multiplyScalar(1.8), toneMapped: false });
+    const moonEmblemMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xeef6ff).multiplyScalar(1.65), side: THREE.DoubleSide, toneMapped: false });
+
+    const { head, torso, leftArm, rightArm, leftLeg, rightLeg } = this.parts;
+
+    // 1. Đầu + mắt đỏ rực phát sáng + tóc đen + nón Kasa ấn trăng khuyết + 2 ruy băng đỏ dài
+    const headBase = this._addSkinMesh(head, this._trackSkinGeo(new THREE.BoxGeometry(0.38, 0.35, 0.35)), skinMat);
+    const shadowMask = this._addSkinMesh(head, this._trackSkinGeo(new THREE.BoxGeometry(0.395, 0.15, 0.06)), hairMat, false);
+    shadowMask.position.set(0, 0.045, 0.16);
+    for (const side of [-1, 1]) {
+      const eye = this._addSkinBasicMesh(head, this._trackSkinGeo(new THREE.BoxGeometry(0.085, 0.036, 0.025)), eyeGlowMat);
+      eye.position.set(side * 0.092, 0.035, 0.188);
+      eye.rotation.z = side * -0.18;
+    }
+
+    const hairSpikeGeo = this._trackSkinGeo(new THREE.ConeGeometry(0.08, 0.23, 5));
+    for (const [x, y, z, rx, rz] of [
+      [-0.2, 0.02, 0.04, 0.35, 1.2],
+      [0.2, 0.02, 0.04, 0.35, -1.2],
+      [-0.14, -0.09, -0.19, -1.1, 0.3],
+      [0.14, -0.09, -0.19, -1.1, -0.3],
+      [0, -0.08, -0.2, -1.2, 0],
+    ]) {
+      const sp = this._addSkinMesh(head, hairSpikeGeo, hairMat);
+      sp.position.set(x, y, z);
+      sp.rotation.set(rx, 0, rz);
+    }
+
+    // Nón lá/kasa đen obsidian
+    const kasaGrp = new THREE.Group();
+    kasaGrp.position.set(0, 0.22, 0.0);
+    kasaGrp.rotation.x = 0.08;
+    head.add(kasaGrp);
+    this.skinMeshes.push(kasaGrp);
+
+    const kasaConeGeo = this._trackSkinGeo(new THREE.ConeGeometry(0.76, 0.33, 20, 1, true));
+    this._addSkinMesh(kasaGrp, kasaConeGeo, kasaMat);
+    const kasaRim = this._addSkinMesh(kasaGrp, this._trackSkinGeo(new THREE.TorusGeometry(0.75, 0.024, 6, 20)), darkBorderMat);
+    kasaRim.rotation.x = Math.PI / 2;
+    kasaRim.position.y = -0.16;
+
+    // Ấn trăng khuyết bạc-trắng phát sáng trước nón
+    const crescentShape = new THREE.Shape();
+    crescentShape.absarc(0, 0, 0.11, 0.35, Math.PI * 2 - 0.35, false);
+    crescentShape.absarc(0.045, 0.015, 0.085, Math.PI * 2 - 0.45, 0.45, true);
+    const crescentGeo = this._trackSkinGeo(new THREE.ShapeGeometry(crescentShape, 14));
+    const crescent = this._addSkinBasicMesh(kasaGrp, crescentGeo, moonEmblemMat);
+    crescent.position.set(0, -0.01, 0.43);
+    crescent.rotation.set(-0.46, 0, -0.45);
+
+    // 2 dải ruy băng đỏ huyết dài phía sau nón
+    const ribGeo = this._trackSkinGeo(new THREE.BoxGeometry(0.075, 0.78, 0.018));
+    ribGeo.translate(0, -0.39, 0);
+    for (const cfg of [
+      { x: -0.12, z: -0.46, rz: 0.26, phase: 0.2 },
+      { x: 0.12, z: -0.46, rz: -0.32, phase: 1.5 },
+    ]) {
+      const rp = new THREE.Group();
+      rp.position.set(cfg.x, -0.08, cfg.z);
+      rp.rotation.set(0.55, 0, cfg.rz);
+      this._addSkinMesh(rp, ribGeo, crimsonMat, false);
+      kasaGrp.add(rp);
+      this.skinSwayParts.push({ pivot: rp, baseX: 0.55, baseZ: cfg.rz, amp: 0.38, phase: cfg.phase });
+    }
+
+    // 2. Khăn choàng cổ đỏ huyết + Giáp vai samurai 3 tầng đỏ viền đen + Haori lửa đỏ
+    const scarf = this._addSkinMesh(torso, this._trackSkinGeo(new THREE.CylinderGeometry(0.24, 0.28, 0.2, 12)), crimsonMat);
+    scarf.scale.set(1.08, 1.0, 0.96);
+    scarf.position.y = 0.7;
+
+    const chest = this._addSkinMesh(torso, this._trackSkinGeo(new THREE.BoxGeometry(0.62, 0.68, 0.36)), blackClothMat);
+    chest.position.set(0, 0.33, 0);
+    // Viền cổ chữ V đỏ huyết
+    const lapelGeo = this._trackSkinGeo(new THREE.BoxGeometry(0.085, 0.68, 0.05));
+    for (const side of [-1, 1]) {
+      const lp = this._addSkinMesh(torso, lapelGeo, crimsonMat);
+      lp.position.set(side * 0.13, 0.35, 0.175);
+      lp.rotation.z = side * -0.22;
+    }
+
+    // Giáp vai samurai (sode) 3 tầng đỏ bóng viền đen mỗi bên vai
+    const sodePlateGeo = this._trackSkinGeo(new THREE.BoxGeometry(0.29, 0.11, 0.36));
+    const sodeTrimGeo = this._trackSkinGeo(new THREE.BoxGeometry(0.31, 0.028, 0.38));
+    for (const side of [-1, 1]) {
+      const sodeGrp = new THREE.Group();
+      sodeGrp.position.set(side * 0.44, 0.59, 0);
+      sodeGrp.rotation.z = side * -0.28;
+      for (let t = 0; t < 3; t++) {
+        const pl = this._addSkinMesh(sodeGrp, sodePlateGeo, crimsonArmorMat);
+        pl.position.set(side * (t * 0.045), -t * 0.115, 0);
+        const tr = this._addSkinMesh(sodeGrp, sodeTrimGeo, darkBorderMat, false);
+        tr.position.set(side * (t * 0.045), -t * 0.115 - 0.052, 0);
+      }
+      torso.add(sodeGrp);
+      this.skinMeshes.push(sodeGrp);
+    }
+
+    // 3 vạt áo Haori dưới họa tiết ngọn lửa đỏ lắc theo nhịp chạy
+    const flapGeo = this._trackSkinGeo(new THREE.BoxGeometry(0.34, 0.68, 0.036));
+    flapGeo.translate(0, -0.34, 0);
+    for (const cfg of [
+      { x: -0.29, z: -0.02, ry: -0.45, bx: 0.18, bz: -0.28, amp: 0.2, phase: 0.4 },
+      { x: 0, z: -0.19, ry: 0, bx: 0.26, bz: 0, amp: 0.25, phase: 1.1 },
+      { x: 0.29, z: -0.02, ry: 0.45, bx: 0.18, bz: 0.28, amp: 0.2, phase: 2.0 },
+    ]) {
+      const fp = new THREE.Group();
+      fp.position.set(cfg.x, 0.05, cfg.z);
+      fp.rotation.set(cfg.bx, cfg.ry, cfg.bz);
+      this._addSkinMesh(fp, flapGeo, haoriFlameMat, false);
+      torso.add(fp);
+      this.skinMeshes.push(fp);
+      this.skinSwayParts.push({ pivot: fp, baseX: cfg.bx, baseZ: cfg.bz, amp: cfg.amp, phase: cfg.phase });
+    }
+
+    // 3. Đai obi đỏ thắt nút + Katana trang trí bên hông trái
+    const obi = this._addSkinMesh(this.bodyGroup, this._trackSkinGeo(new THREE.CylinderGeometry(0.335, 0.345, 0.17, 14)), crimsonMat);
+    obi.scale.set(1.04, 1.0, 0.72);
+    obi.position.set(0, 0.96, 0);
+    const obiTie = this._addSkinMesh(this.bodyGroup, this._trackSkinGeo(new THREE.BoxGeometry(0.08, 0.32, 0.04)), crimsonMat, false);
+    obiTie.position.set(-0.06, 0.81, 0.24);
+    obiTie.rotation.z = -0.22;
+    const obiTie2 = this._addSkinMesh(this.bodyGroup, this._trackSkinGeo(new THREE.BoxGeometry(0.08, 0.28, 0.04)), crimsonMat, false);
+    obiTie2.position.set(0.06, 0.82, 0.24);
+    obiTie2.rotation.z = 0.24;
+
+    // Kiếm katana trang trí (vỏ đen, tsuba đồng vàng, chuôi quấn đỏ-đen)
+    const decoSword = new THREE.Group();
+    decoSword.position.set(-0.32, 0.93, 0.02);
+    decoSword.rotation.set(-0.98, 0.18, 0.22);
+    this.bodyGroup.add(decoSword);
+    this.skinMeshes.push(decoSword);
+    const dSaya = this._addSkinMesh(decoSword, this._trackSkinGeo(new THREE.BoxGeometry(0.055, 1.25, 0.085)), darkBorderMat);
+    dSaya.position.y = -0.45;
+    const dTsuba = this._addSkinMesh(decoSword, this._trackSkinGeo(new THREE.CylinderGeometry(0.115, 0.115, 0.028, 12)), goldMat);
+    dTsuba.position.y = 0.18;
+    const dTsuka = this._addSkinMesh(decoSword, this._trackSkinGeo(new THREE.BoxGeometry(0.052, 0.42, 0.072)), crimsonMat);
+    dTsuka.position.y = 0.4;
+    const dPommel = this._addSkinMesh(decoSword, this._trackSkinGeo(new THREE.BoxGeometry(0.06, 0.06, 0.082)), goldMat);
+    dPommel.position.y = 0.61;
+
+    // 4. Tay áo haori loe đen-đỏ + băng cổ tay đỏ-đen xen dải bạc-trắng
+    const sleeveGeo = this._trackSkinGeo(new THREE.CylinderGeometry(0.135, 0.205, 0.3, 10));
+    const forearmBandGeo = this._trackSkinGeo(new THREE.CylinderGeometry(0.112, 0.102, 0.24, 10));
+    const fistSkinGeo = this._trackSkinGeo(new THREE.BoxGeometry(0.175, 0.165, 0.175));
+    for (const arm of [leftArm, rightArm]) {
+      const slv = this._addSkinMesh(arm, sleeveGeo, haoriFlameMat);
+      slv.position.y = -0.14;
+      const wrap = this._addSkinMesh(arm, forearmBandGeo, bandageMat);
+      wrap.position.y = -0.41;
+      const fist = this._addSkinMesh(arm, fistSkinGeo, skinMat);
+      fist.position.y = -0.57;
+    }
+
+    // 5. Quần hakama đen xếp ly rộng + bốt tối màu chắc chắn
+    const hakamaGeo = this._trackSkinGeo(new THREE.CylinderGeometry(0.165, 0.23, 0.56, 8));
+    const bootGeo = this._trackSkinGeo(new THREE.BoxGeometry(0.22, 0.22, 0.34));
+    const bootTrimGeo = this._trackSkinGeo(new THREE.BoxGeometry(0.235, 0.04, 0.24));
+    for (const leg of [leftLeg, rightLeg]) {
+      const hk = this._addSkinMesh(leg, hakamaGeo, blackClothMat);
+      hk.position.y = -0.32;
+      const boot = this._addSkinMesh(leg, bootGeo, darkBorderMat);
+      boot.position.set(0, -0.71, 0.05);
+      const bTrim = this._addSkinMesh(leg, bootTrimGeo, crimsonMat, false);
+      bTrim.position.set(0, -0.6, 0.02);
+    }
+
+    // 6. Khí chất: sương ánh trăng bạc mảnh + cánh hoa/tàn lửa đỏ (giảm nửa ở mức Thấp)
+    const mistGeo = this._trackSkinGeo(new THREE.TorusGeometry(0.55, 0.022, 5, 16, Math.PI * 0.9));
+    const mistMat = new THREE.MeshBasicMaterial({
+      color: 0xdbeafe,
+      transparent: true,
+      opacity: 0.36,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const petalGeo = this._trackSkinGeo(new THREE.OctahedronGeometry(0.055, 0));
+    const petalMat = new THREE.MeshBasicMaterial({ color: 0xff3b54, transparent: true, opacity: 0.88 });
+    this.skinMats.push(mistMat, petalMat);
+
+    for (let i = 0; i < 6; i++) {
+      const isMist = i < 2;
+      const m = new THREE.Mesh(isMist ? mistGeo : petalGeo, isMist ? mistMat : petalMat);
+      m.position.set(0, 1.1 + (i % 3) * 0.38, 0);
+      m.rotation.set(isMist ? Math.PI * 0.42 : 0.4, i * 1.1, 0.2);
+      m.userData.phase = i * 1.1;
+      m.userData.baseY = isMist ? 0.95 + i * 0.55 : 0.7 + (i % 3) * 0.55;
+      m.userData.radius = isMist ? 0 : 0.65 + (i % 2) * 0.22;
+      m.userData.speed = isMist ? 0.9 + i * 0.25 : 1.65 + (i % 2) * 0.4;
+      m.userData.isPetal = !isMist;
+      this.skinAuraGroup.add(m);
+      this.skinAuraPool.push(m);
+    }
+  }
+
+  _syncSkinAuraQuality() {
+    const isHigh = this.useStandard;
+    for (let i = 0; i < this.skinAuraPool.length; i++) {
+      this.skinAuraPool[i].visible = isHigh || i % 2 === 0;
+    }
+  }
+
+  setEquippedSkin(skinId) {
+    const nextId = skinId && SKIN_BY_ID[skinId] ? skinId : 'knight';
+    if (this.equippedSkinId === nextId && (nextId === 'knight' || this.skinMeshes.length > 0)) {
+      this._syncWeaponHandsVisual();
+      return;
+    }
+    this._disposeSkin();
+    this.equippedSkinId = nextId;
+    this.skinSpec = SKIN_BY_ID[nextId] || SKIN_BY_ID.knight;
+    const isKnight = nextId === 'knight';
+    for (let i = 0; i < this.knightMeshes.length; i++) {
+      this.knightMeshes[i].visible = isKnight;
+    }
+    if (nextId === 'luffy') {
+      this._buildLuffySkin();
+    } else if (nextId === 'moon_master') {
+      this._buildMoonMasterSkin();
+    }
+    this._syncSkinAuraQuality();
+    this._syncWeaponHandsVisual();
+  }
+
   _syncWeaponHandsVisual() {
     const weapon = this._activeWeaponKind();
     const isBrawler = weapon === 'brawler';
     const isDemon = isBrawler && this.hasDemonMoonStyle;
     if (this.parts.sword) this.parts.sword.visible = !isBrawler;
     if (this.bladeAuraGroup) this.bladeAuraGroup.visible = !isBrawler;
-    if (this.parts.scabbard) this.parts.scabbard.visible = !isBrawler;
+    if (this.parts.scabbard) {
+      this.parts.scabbard.visible = !isBrawler && this.equippedSkinId !== 'moon_master';
+    }
     for (const g of this.brawlerGlows) {
       g.visible = isBrawler && !isDemon;
     }
@@ -1162,11 +2061,22 @@ export class Player {
   }
 
   setEquippedSlot(slotId) {
-    const next = slotId === 'brawler' ? 'brawler' : slotId === 'fruit' ? 'fruit' : 'sword';
+    const next =
+      slotId === 'brawler'
+        ? 'brawler'
+        : slotId === 'fruit'
+          ? 'fruit'
+          : slotId === 'dev_sword' && this.devMode
+            ? 'dev_sword'
+            : 'sword';
     this.equippedSlot = next;
-    if (next === 'brawler' || next === 'sword') {
+    if (next === 'brawler' || next === 'sword' || next === 'dev_sword') {
       this.lastWeaponSlot = next;
     }
+    if (next === 'brawler' || next === 'sword') {
+      this.lastRealWeaponSlot = next;
+    }
+    this._applySwordVisuals(this._activeWeaponKind() === 'dev_sword' ? DEV_SWORD : this._getRealSwordSpec());
     this._syncWeaponHandsVisual();
     this.attackIndex = 0;
     this.comboResetTimer = 0;
@@ -1190,11 +2100,34 @@ export class Player {
     }
     this.contactShadowMat.opacity = preset.contactShadowOpacity;
     this.group.traverse((obj) => {
-      if (obj.isMesh && obj.userData.matEntry) {
+      if (obj.isMesh && obj.userData.faceMatArr) {
+        const fm = obj.userData.faceMatArr;
+        if (fm.chestTexMat) {
+          obj.material = [
+            this.useStandard ? fm.redMat.std : fm.redMat.low,
+            this.useStandard ? fm.redMat.std : fm.redMat.low,
+            this.useStandard ? fm.skinMat.std : fm.skinMat.low,
+            this.useStandard ? fm.skinMat.std : fm.skinMat.low,
+            this.useStandard ? fm.chestTexMat.std : fm.chestTexMat.low,
+            this.useStandard ? fm.redMat.std : fm.redMat.low,
+          ];
+        } else {
+          obj.material = [
+            this.useStandard ? fm.skinMat.std : fm.skinMat.low,
+            this.useStandard ? fm.skinMat.std : fm.skinMat.low,
+            this.useStandard ? fm.skinMat.std : fm.skinMat.low,
+            this.useStandard ? fm.skinMat.std : fm.skinMat.low,
+            this.useStandard ? fm.faceMat.std : fm.faceMat.low,
+            this.useStandard ? fm.hairMat.std : fm.hairMat.low,
+          ];
+        }
+        obj.castShadow = preset.shadowsEnabled;
+      } else if (obj.isMesh && obj.userData.matEntry) {
         obj.material = this.useStandard ? obj.userData.matEntry.std : obj.userData.matEntry.low;
         obj.castShadow = preset.shadowsEnabled && obj.userData.matEntry !== this.visorMat;
       }
     });
+    this._syncSkinAuraQuality();
   }
 
   setStageContext(stageId = 1, activeBlessing = null, healDelta = false) {
@@ -1214,7 +2147,9 @@ export class Player {
     this.brawlerDamage = s.brawlerDamage;
     this.skillDamage = s.skillDamage;
     this.parryDamage = s.parryDamage;
-    if (healDelta) {
+    if (this.devMode) {
+      this.hp = this.maxHp;
+    } else if (healDelta) {
       const dHp = Math.max(0, this.maxHp - prevMaxHp);
       const dSt = Math.max(0, this.maxStamina - prevMaxSt);
       this.hp = Math.min(this.maxHp, this.hp + dHp);
@@ -1406,6 +2341,10 @@ export class Player {
 
   takeDamage(amount, hitDirX, hitDirZ) {
     if (this.state === 'dead') return false;
+    if (this.devMode) {
+      this.hp = this.maxHp;
+      return false;
+    }
     this.hp = Math.max(0, this.hp - amount);
     this.triggerFlash(0.11);
 
@@ -1759,7 +2698,8 @@ export class Player {
 
     const aim = this._resolveAimDir(moveInput, bossPos, lockOn);
     this.yaw = Math.atan2(aim.x, aim.z);
-    const dmg = Math.round(computeFruitSkillDamage(fruit.id, key, this.stageId) * (this.blessingEffects?.dmgMul ?? 1.0));
+    const skinFruitMul = fruit.id === 'rubber' ? (this.skinSpec?.rubberDmgMul ?? 1.0) : 1.0;
+    const dmg = Math.round(computeFruitSkillDamage(fruit.id, key, this.stageId) * (this.blessingEffects?.dmgMul ?? 1.0) * skinFruitMul);
     sound?.playFruitSkill?.(fruit.id, key);
     this.onBloomPulse?.(key === 'x' ? 0.33 : 0.3, key === 'x' ? 0.14 : 0.11);
 
@@ -2077,7 +3017,8 @@ export class Player {
     const target = this._resolveTarget(bossPos);
     const aim = this._resolveAimDir(moveInput, target, lockOn);
     this.yaw = Math.atan2(aim.x, aim.z);
-    const dmg = Math.round(computeDemonMoonSkillDamage(key, this.stageId) * (this.blessingEffects?.dmgMul ?? 1.0));
+    const skinDemonMul = this.skinSpec?.demonMoonDmgMul ?? 1.0;
+    const dmg = Math.round(computeDemonMoonSkillDamage(key, this.stageId) * (this.blessingEffects?.dmgMul ?? 1.0) * skinDemonMul);
 
     if (key === 'z') {
       // Nguyệt Húc: Lao tốc độ cao có luồng khí xoắn đen-đỏ-bạc -> khựng nhẹ sát địch -> kích nổ đẩy lùi
@@ -2161,7 +3102,7 @@ export class Player {
             dirAngle: this.yaw,
             range: step.range,
             arcDeg: step.arcDeg,
-            damage: Math.round(computeDemonMoonComboDamage(idx, this.stageId) * dmgMul),
+            damage: Math.round(computeDemonMoonComboDamage(idx, this.stageId) * dmgMul * (this.skinSpec?.demonMoonDmgMul ?? 1.0)),
             hitstop: step.hitstop,
             shake: step.shake,
           };
@@ -2206,7 +3147,7 @@ export class Player {
             dirAngle: this.yaw,
             range: step.range * sword.rangeMul,
             arcDeg: step.arcDeg,
-            damage: Math.round(computeSwordComboDamage(sword.id, idx, this.stageId) * dmgMul),
+            damage: sword.id === 'dev_sword' ? DEV_SWORD.damage : Math.round(computeSwordComboDamage(sword.id, idx, this.stageId) * dmgMul),
             critChance: sword.critChance || 0,
             critMultiplier: sword.critMultiplier || 1.0,
             hitstop: step.hitstop,
@@ -2322,7 +3263,7 @@ export class Player {
       if (!tryConsumeBuffer()) {
         if (inputDir) {
           this.state = 'run';
-          const moveMul = this.blessingEffects?.moveSpeedMul ?? 1.0;
+          const moveMul = (this.blessingEffects?.moveSpeedMul ?? 1.0) * (this.skinSpec?.moveSpeedMul ?? 1.0);
           let speed = PLAYER.moveSpeed * moveMul;
           if (isSprintRequested && (PLAYER.sprintStaminaCost <= 0 || this.stamina > 1.5)) {
             this.isSprinting = true;
@@ -2810,120 +3751,176 @@ export class Player {
     this.bodyGroup.rotation.x = 0;
     this.bodyGroup.position.y = 0;
 
-    if (this.state === 'run') {
-      this.walkPhase += speed * simDt * 1.45;
-      const swing = Math.sin(this.walkPhase) * 0.62;
-      leftLeg.rotation.x = swing;
-      rightLeg.rotation.x = -swing;
-      leftArm.rotation.x = -swing * 0.45;
-      rightArm.rotation.x = -0.22 + swing * 0.22;
-      rightArm.rotation.z = -0.18;
-      torso.rotation.set(0.18, Math.sin(this.walkPhase) * 0.08, 0);
-      this.bodyGroup.position.y = Math.abs(Math.cos(this.walkPhase)) * 0.08;
-    } else if (this.state === 'dash') {
-      leftLeg.rotation.x = -0.5;
-      rightLeg.rotation.x = 0.55;
-      leftArm.rotation.x = 0.65;
-      rightArm.rotation.x = 0.85;
-      rightArm.rotation.z = -0.35;
-      torso.rotation.set(0.45, 0, 0);
-    } else if (this.state === 'fruit_dash' || this.state === 'demon_z') {
-      leftLeg.rotation.x = -0.65;
-      rightLeg.rotation.x = 0.7;
-      leftArm.rotation.x = 0.8;
-      rightArm.rotation.set(-1.3, 0.1, -1.2);
-      torso.rotation.set(0.55, 0.6, 0);
-    } else if (this.state === 'demon_x') {
-      leftLeg.rotation.x = 0.38;
-      rightLeg.rotation.x = -0.42;
-      torso.rotation.set(0.34, Math.sin(performance.now() * 0.035) * 0.45, 0);
-      rightArm.rotation.set(-1.65, 0.2, -0.2);
-      leftArm.rotation.set(-1.45, -0.2, 0.2);
-    } else if (this.state === 'fruit_cast') {
-      leftLeg.rotation.x = 0.25;
-      rightLeg.rotation.x = -0.25;
-      torso.rotation.set(0.24, 0, 0);
-      rightArm.rotation.set(-1.55, 0, -0.15);
-      leftArm.rotation.set(-0.95, 0, 0.18);
-    } else if (this.state.startsWith('attack')) {
-      const idx = this.state === 'attack1' ? 0 : this.state === 'attack2' ? 1 : 2;
-      const isBrawler = this._activeWeaponKind() === 'brawler';
-      const isDemon = isBrawler && this.hasDemonMoonStyle;
-      const step = isDemon ? DEMON_MOON.combo[idx] : isBrawler ? PLAYER.brawler : PLAYER.combo[idx];
-      const spdMul = isBrawler ? 1.0 : this._getSwordSpec().speedMul;
-      const windup = step.windup / spdMul;
-      const active = step.active / spdMul;
-      const recovery = step.recovery / spdMul;
-      const total = windup + active + recovery;
-      const p = Math.min(1, this.stateTimer / total);
-      const wP = Math.min(1, this.stateTimer / windup);
-      const aP = THREE.MathUtils.clamp((this.stateTimer - windup) / active, 0, 1);
+    const dtSafe = Math.max(0.001, rawDt);
+    const weaponKind = this._activeWeaponKind();
+    const holdingSword = weaponKind === 'sword' || weaponKind === 'dev_sword';
+    const swordPart = this.parts.sword;
 
-      if (isBrawler) {
-        // Hoạt ảnh đấm cận chiến nhanh dứt khoát (trái -> phải -> móc đôi)
-        const punch = this.stateTimer < windup ? -0.45 * wP : 1.0 - aP * 0.25;
-        if (idx === 0) {
-          torso.rotation.set(0.22, -0.52 * punch, 0);
-          leftArm.rotation.set(-1.58 * punch, -0.1, 0.12);
-          rightArm.rotation.set(-0.65, 0.3, -0.2);
-        } else if (idx === 1) {
-          torso.rotation.set(0.22, 0.56 * punch, 0);
-          rightArm.rotation.set(-1.62 * punch, 0.1, -0.12);
-          leftArm.rotation.set(-0.65, -0.3, 0.2);
-        } else {
-          torso.rotation.set(0.32 * punch, 0.2, 0);
-          rightArm.rotation.set(-2.1 * punch, 0.15, -0.1);
-          leftArm.rotation.set(-1.75 * punch, -0.12, 0.15);
-        }
-      } else if (idx === 0) {
-        // Nhịp 1: vung ngang phải -> trái
-        const swingYaw = this.stateTimer < windup
-          ? THREE.MathUtils.lerp(0, -1.15, wP)
-          : THREE.MathUtils.lerp(-1.15, 1.15, aP);
-        torso.rotation.set(0.16, swingYaw * 0.7, 0);
-        rightArm.rotation.set(-1.25, swingYaw * 0.5, -1.1);
-        leftArm.rotation.set(-0.6, 0.5, 0.25);
-      } else if (idx === 1) {
-        // Nhịp 2: chém ngược trái -> phải
-        const swingYaw = this.stateTimer < windup
-          ? THREE.MathUtils.lerp(0.95, 1.25, wP)
-          : THREE.MathUtils.lerp(1.25, -1.15, aP);
-        torso.rotation.set(0.18, swingYaw * 0.7, 0);
-        rightArm.rotation.set(-1.18, swingYaw * 0.45, 0.9);
-        leftArm.rotation.set(-0.5, -0.4, 0.2);
+    if (this.state === 'run' || this.state === 'idle') {
+      if (this.state === 'run') {
+        this.walkPhase += speed * simDt * 1.45;
+        const swing = Math.sin(this.walkPhase) * 0.62;
+        leftLeg.rotation.x = swing;
+        rightLeg.rotation.x = -swing;
+        this.bodyGroup.position.y = Math.abs(Math.cos(this.walkPhase)) * 0.08;
       } else {
-        // Nhịp 3: giơ cao bổ thẳng xuống mạnh
-        if (this.stateTimer < windup) {
-          torso.rotation.set(-0.28 * wP, 0, 0);
-          rightArm.rotation.set(-2.65 * wP, 0, -0.15);
-          leftArm.rotation.set(-2.15 * wP, 0, 0.28);
-        } else {
-          const smash = 1 - Math.pow(1 - aP, 3);
-          torso.rotation.set(THREE.MathUtils.lerp(-0.28, 0.48, smash), 0, 0);
-          rightArm.rotation.set(THREE.MathUtils.lerp(-2.65, -0.35, smash), 0, -0.05);
-          leftArm.rotation.set(THREE.MathUtils.lerp(-2.15, -0.25, smash), 0, 0.12);
-        }
+        leftLeg.rotation.x = 0;
+        rightLeg.rotation.x = 0;
       }
-      leftLeg.rotation.x = 0.28 * (1 - p * 0.4);
-      rightLeg.rotation.x = -0.32 * (1 - p * 0.4);
-    } else if (this.state === 'parry') {
-      leftLeg.rotation.x = 0.25;
-      rightLeg.rotation.x = -0.32;
-      torso.rotation.set(0.14, -0.32, 0);
-      rightArm.rotation.set(-1.35, 0.72, -0.58);
-      leftArm.rotation.set(-0.95, 0.48, 0.35);
-    } else if (this.state === 'hit') {
-      torso.rotation.set(-0.28, 0.2, 0.12);
-      rightArm.rotation.set(0.25, 0, -0.3);
-      leftArm.rotation.set(0.2, 0, 0.25);
-    } else {
-      // Idle thở nhẹ
+
+      // Hòa trộn mượt giữa Đứng yên (thở nhẹ) và Chạy (vung tay ngược pha chân, xoay thân trên & lắc kiếm trễ pha)
+      const targetBlend = this.state === 'run' ? Math.min(1, speed / 4.2) : 0;
+      const blendK = 1 - Math.exp(-10 * dtSafe);
+      this.locomotionBlend = THREE.MathUtils.lerp(this.locomotionBlend, targetBlend, blendK);
+      const b = this.locomotionBlend;
+
       const breath = Math.sin(performance.now() * 0.0028);
-      leftLeg.rotation.x = 0;
-      rightLeg.rotation.x = 0;
-      leftArm.rotation.x = breath * 0.05;
-      rightArm.rotation.set(-0.25 + breath * 0.05, 0, -0.22);
-      torso.rotation.set(0.04 + breath * 0.025, -0.12, 0);
+      const strideSin = Math.sin(this.walkPhase);
+      const strideBounce = Math.abs(Math.cos(this.walkPhase));
+
+      // Tay trái ngược pha chân trái; tay phải ngược pha chân phải (giảm biên độ khi cầm kiếm)
+      const idleLeftArmX = breath * 0.05;
+      const idleLeftArmZ = 0.04 + breath * 0.015;
+      const runLeftArmX = -strideSin * 0.66;
+      const runLeftArmZ = 0.1 + Math.abs(strideSin) * 0.05;
+
+      const idleRightArmX = -0.25 + breath * 0.05;
+      const idleRightArmZ = -0.22 - breath * 0.015;
+      const runRightArmX = holdingSword ? -0.18 + strideSin * 0.34 : strideSin * 0.66;
+      const runRightArmZ = holdingSword ? -0.24 - Math.abs(strideSin) * 0.04 : -0.1 - Math.abs(strideSin) * 0.05;
+
+      // Xoay thân trên nhẹ theo nhịp bước chạy
+      const idleTorsoX = 0.04 + breath * 0.025;
+      const idleTorsoY = -0.12;
+      const runTorsoX = 0.18 + strideBounce * 0.03;
+      const runTorsoY = -strideSin * (holdingSword ? 0.13 : 0.16);
+      const runTorsoZ = strideSin * 0.03;
+
+      const poseK = 1 - Math.exp(-14 * dtSafe);
+      leftArm.rotation.x = THREE.MathUtils.lerp(leftArm.rotation.x, THREE.MathUtils.lerp(idleLeftArmX, runLeftArmX, b), poseK);
+      leftArm.rotation.y = THREE.MathUtils.lerp(leftArm.rotation.y, 0, poseK);
+      leftArm.rotation.z = THREE.MathUtils.lerp(leftArm.rotation.z, THREE.MathUtils.lerp(idleLeftArmZ, runLeftArmZ, b), poseK);
+
+      rightArm.rotation.x = THREE.MathUtils.lerp(rightArm.rotation.x, THREE.MathUtils.lerp(idleRightArmX, runRightArmX, b), poseK);
+      rightArm.rotation.y = THREE.MathUtils.lerp(rightArm.rotation.y, 0, poseK);
+      rightArm.rotation.z = THREE.MathUtils.lerp(rightArm.rotation.z, THREE.MathUtils.lerp(idleRightArmZ, runRightArmZ, b), poseK);
+
+      torso.rotation.x = THREE.MathUtils.lerp(torso.rotation.x, THREE.MathUtils.lerp(idleTorsoX, runTorsoX, b), poseK);
+      torso.rotation.y = THREE.MathUtils.lerp(torso.rotation.y, THREE.MathUtils.lerp(idleTorsoY, runTorsoY, b), poseK);
+      torso.rotation.z = THREE.MathUtils.lerp(torso.rotation.z, THREE.MathUtils.lerp(0, runTorsoZ, b), poseK);
+
+      if (swordPart) {
+        // Nhịp lắc kiếm trễ pha (walkPhase - 0.5) & nghiêng nhẹ mũi kiếm về sau khi chạy
+        const swordLag = Math.sin(this.walkPhase - 0.5);
+        const swordTargetX = this.swordIdleBaseX + breath * 0.035 * (1 - b) + (0.24 + swordLag * 0.12) * b;
+        const swordTargetY = swordLag * 0.06 * b;
+        const swordTargetZ = breath * 0.02 * (1 - b) + (-0.08 + swordLag * 0.1) * b;
+        swordPart.rotation.x = THREE.MathUtils.lerp(swordPart.rotation.x, swordTargetX, poseK);
+        swordPart.rotation.y = THREE.MathUtils.lerp(swordPart.rotation.y, swordTargetY, poseK);
+        swordPart.rotation.z = THREE.MathUtils.lerp(swordPart.rotation.z, swordTargetZ, poseK);
+      }
+    } else {
+      // Ưu tiên 100% hoạt ảnh chiến đấu: ngắt ngay lắc kiếm & hòa trộn di chuyển
+      this.locomotionBlend = 0;
+      if (swordPart) swordPart.rotation.set(this.swordIdleBaseX, 0, 0);
+
+      if (this.state === 'dash') {
+        leftLeg.rotation.x = -0.5;
+        rightLeg.rotation.x = 0.55;
+        leftArm.rotation.x = 0.65;
+        rightArm.rotation.x = 0.85;
+        rightArm.rotation.z = -0.35;
+        torso.rotation.set(0.45, 0, 0);
+      } else if (this.state === 'fruit_dash' || this.state === 'demon_z') {
+        leftLeg.rotation.x = -0.65;
+        rightLeg.rotation.x = 0.7;
+        leftArm.rotation.x = 0.8;
+        rightArm.rotation.set(-1.3, 0.1, -1.2);
+        torso.rotation.set(0.55, 0.6, 0);
+      } else if (this.state === 'demon_x') {
+        leftLeg.rotation.x = 0.38;
+        rightLeg.rotation.x = -0.42;
+        torso.rotation.set(0.34, Math.sin(performance.now() * 0.035) * 0.45, 0);
+        rightArm.rotation.set(-1.65, 0.2, -0.2);
+        leftArm.rotation.set(-1.45, -0.2, 0.2);
+      } else if (this.state === 'fruit_cast') {
+        leftLeg.rotation.x = 0.25;
+        rightLeg.rotation.x = -0.25;
+        torso.rotation.set(0.24, 0, 0);
+        rightArm.rotation.set(-1.55, 0, -0.15);
+        leftArm.rotation.set(-0.95, 0, 0.18);
+      } else if (this.state.startsWith('attack')) {
+        const idx = this.state === 'attack1' ? 0 : this.state === 'attack2' ? 1 : 2;
+        const isBrawler = this._activeWeaponKind() === 'brawler';
+        const isDemon = isBrawler && this.hasDemonMoonStyle;
+        const step = isDemon ? DEMON_MOON.combo[idx] : isBrawler ? PLAYER.brawler : PLAYER.combo[idx];
+        const spdMul = isBrawler ? 1.0 : this._getSwordSpec().speedMul;
+        const windup = step.windup / spdMul;
+        const active = step.active / spdMul;
+        const recovery = step.recovery / spdMul;
+        const total = windup + active + recovery;
+        const p = Math.min(1, this.stateTimer / total);
+        const wP = Math.min(1, this.stateTimer / windup);
+        const aP = THREE.MathUtils.clamp((this.stateTimer - windup) / active, 0, 1);
+
+        if (isBrawler) {
+          // Hoạt ảnh đấm cận chiến nhanh dứt khoát (trái -> phải -> móc đôi)
+          const punch = this.stateTimer < windup ? -0.45 * wP : 1.0 - aP * 0.25;
+          if (idx === 0) {
+            torso.rotation.set(0.22, -0.52 * punch, 0);
+            leftArm.rotation.set(-1.58 * punch, -0.1, 0.12);
+            rightArm.rotation.set(-0.65, 0.3, -0.2);
+          } else if (idx === 1) {
+            torso.rotation.set(0.22, 0.56 * punch, 0);
+            rightArm.rotation.set(-1.62 * punch, 0.1, -0.12);
+            leftArm.rotation.set(-0.65, -0.3, 0.2);
+          } else {
+            torso.rotation.set(0.32 * punch, 0.2, 0);
+            rightArm.rotation.set(-2.1 * punch, 0.15, -0.1);
+            leftArm.rotation.set(-1.75 * punch, -0.12, 0.15);
+          }
+        } else if (idx === 0) {
+          // Nhịp 1: vung ngang phải -> trái
+          const swingYaw = this.stateTimer < windup
+            ? THREE.MathUtils.lerp(0, -1.15, wP)
+            : THREE.MathUtils.lerp(-1.15, 1.15, aP);
+          torso.rotation.set(0.16, swingYaw * 0.7, 0);
+          rightArm.rotation.set(-1.25, swingYaw * 0.5, -1.1);
+          leftArm.rotation.set(-0.6, 0.5, 0.25);
+        } else if (idx === 1) {
+          // Nhịp 2: chém ngược trái -> phải
+          const swingYaw = this.stateTimer < windup
+            ? THREE.MathUtils.lerp(0.95, 1.25, wP)
+            : THREE.MathUtils.lerp(1.25, -1.15, aP);
+          torso.rotation.set(0.18, swingYaw * 0.7, 0);
+          rightArm.rotation.set(-1.18, swingYaw * 0.45, 0.9);
+          leftArm.rotation.set(-0.5, -0.4, 0.2);
+        } else {
+          // Nhịp 3: giơ cao bổ thẳng xuống mạnh
+          if (this.stateTimer < windup) {
+            torso.rotation.set(-0.28 * wP, 0, 0);
+            rightArm.rotation.set(-2.65 * wP, 0, -0.15);
+            leftArm.rotation.set(-2.15 * wP, 0, 0.28);
+          } else {
+            const smash = 1 - Math.pow(1 - aP, 3);
+            torso.rotation.set(THREE.MathUtils.lerp(-0.28, 0.48, smash), 0, 0);
+            rightArm.rotation.set(THREE.MathUtils.lerp(-2.65, -0.35, smash), 0, -0.05);
+            leftArm.rotation.set(THREE.MathUtils.lerp(-2.15, -0.25, smash), 0, 0.12);
+          }
+        }
+        leftLeg.rotation.x = 0.28 * (1 - p * 0.4);
+        rightLeg.rotation.x = -0.32 * (1 - p * 0.4);
+      } else if (this.state === 'parry') {
+        leftLeg.rotation.x = 0.25;
+        rightLeg.rotation.x = -0.32;
+        torso.rotation.set(0.14, -0.32, 0);
+        rightArm.rotation.set(-1.35, 0.72, -0.58);
+        leftArm.rotation.set(-0.95, 0.48, 0.35);
+      } else if (this.state === 'hit') {
+        torso.rotation.set(-0.28, 0.2, 0.12);
+        rightArm.rotation.set(0.25, 0, -0.3);
+        leftArm.rotation.set(0.2, 0, 0.25);
+      }
     }
 
     // Áo choàng đung đưa theo vận tốc & gió nhẹ
@@ -2938,6 +3935,33 @@ export class Player {
       const k = 1 - Math.exp(-10 * Math.max(0.001, rawDt));
       this.capeAngles[i] += (target - this.capeAngles[i]) * k;
       this.capeSegments[i].rotation.x = this.capeAngles[i];
+    }
+
+    // Dải đai vàng Luffy, ruy băng đỏ & vạt áo haori Nguyệt Võ sư đung đưa mượt theo gió/chạy
+    const skinT = performance.now() * 0.0042;
+    const runAmp = Math.min(1.0, speed / 7.0);
+    for (let i = 0; i < this.skinSwayParts.length; i++) {
+      const sp = this.skinSwayParts[i];
+      sp.pivot.rotation.x = sp.baseX + runAmp * 0.42 + Math.sin(skinT + sp.phase) * (sp.amp * (0.35 + runAmp * 0.65));
+      sp.pivot.rotation.z = sp.baseZ + Math.cos(skinT * 0.85 + sp.phase) * (sp.amp * 0.28);
+    }
+
+    // Pool khí chất nhẹ (hơi nước Luffy / sương ánh trăng & tàn lửa Nguyệt Võ sư)
+    for (let i = 0; i < this.skinAuraPool.length; i++) {
+      const a = this.skinAuraPool[i];
+      if (!a.visible) continue;
+      const ph = skinT * a.userData.speed + a.userData.phase;
+      if (a.userData.isPetal) {
+        const rad = a.userData.radius;
+        a.position.x = Math.cos(ph) * rad;
+        a.position.z = Math.sin(ph) * rad;
+        a.position.y = a.userData.baseY + Math.sin(ph * 1.4) * 0.18;
+        a.rotation.x += rawDt * 2.2;
+        a.rotation.y += rawDt * 1.6;
+      } else {
+        a.rotation.y = ph * 0.7;
+        a.position.y = a.userData.baseY + Math.sin(ph * 0.9) * 0.12;
+      }
     }
   }
 

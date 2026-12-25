@@ -32,7 +32,7 @@
       href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@600;700;800&family=Cinzel+Decorative:wght@700;900&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="./style.css?v=8" />
+    <link rel="stylesheet" href="./style.css?v=11" />
     <script type="importmap">
       {
         "imports": {
@@ -178,18 +178,32 @@
         <!-- Nhãn trạng thái thoáng qua -->
         <div id="callout-banner" class="callout-banner" aria-live="polite"></div>
 
-        <!-- Nút tương tác NPC Tông Sư Quỷ Nguyệt (chỉ hiện khi đứng gần ở Màn 10) -->
+        <!-- Nút tương tác NPC Tông Sư Quỷ Nguyệt / Sứ Giả Ngai Trống -->
         <button
           id="npc-interact-btn"
           class="npc-interact-btn"
           type="button"
           tabindex="-1"
-          aria-label="Nói chuyện với Tông Sư Quỷ Nguyệt (phím E)"
+          aria-label="Nói chuyện với NPC (phím E)"
           hidden
         >
           <span class="npc-interact-key">E</span>
           <span id="npc-interact-label">Nói chuyện · Tông Sư Quỷ Nguyệt</span>
         </button>
+
+        <!-- Nút nghi thức THẦN PHỤC (ARISE) — chỉ hiện khi Igris quỳ gối (không nằm trong thanh chiêu) -->
+        <div id="arise-hud-wrap" class="arise-hud-wrap" hidden>
+          <button
+            id="arise-action-btn"
+            class="arise-action-btn"
+            type="button"
+            aria-label="Thực hiện nghi thức Thần Phục Igris"
+          >
+            <span class="arise-key">E</span>
+            <span id="arise-action-label">THẦN PHỤC (1/3)</span>
+          </button>
+          <div id="arise-feedback-text" class="arise-feedback-text" role="status" aria-live="polite" hidden></div>
+        </div>
 
         <!-- Thanh Sinh Lực & Thể Lực người chơi -->
         <div id="player-hud" class="player-hud" aria-hidden="true">
@@ -259,13 +273,15 @@
             <span class="hotbar-label" id="hotbar-fruit-label">Trái</span>
           </button>
 
-          <button type="button" class="hotbar-slot is-locked" data-slot="locked_4" tabindex="-1" aria-label="Ô trang bị sắp mở (phím 4)">
+          <button type="button" class="hotbar-slot is-locked" data-slot="locked_4" id="hotbar-slot-4" tabindex="-1" aria-label="Ô trang bị sắp mở (phím 4)">
             <span class="hotbar-key">4</span>
-            <svg class="hotbar-icon hotbar-icon--lock svg-2tone" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <rect class="svg-fill-tone" x="5" y="11" width="14" height="9" rx="2"></rect>
-              <rect x="5" y="11" width="14" height="9" rx="2"></rect>
-              <path d="M8 11V8a4 4 0 0 1 8 0v3"></path>
-            </svg>
+            <span id="hotbar-slot4-icon-wrap" class="hotbar-fruit-icon-wrap" aria-hidden="true">
+              <svg class="hotbar-icon hotbar-icon--lock svg-2tone" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <rect class="svg-fill-tone" x="5" y="11" width="14" height="9" rx="2"></rect>
+                <rect x="5" y="11" width="14" height="9" rx="2"></rect>
+                <path d="M8 11V8a4 4 0 0 1 8 0v3"></path>
+              </svg>
+            </span>
             <span class="hotbar-label">Sắp mở</span>
           </button>
 
@@ -773,6 +789,7 @@
           <div class="shop-tabs" role="tablist" aria-label="Danh mục cửa hàng Skill">
             <button id="tab-shop-fruits" class="shop-tab-btn is-active" type="button" role="tab" aria-selected="true" data-shop-tab="fruits">Trái (Ô 3)</button>
             <button id="tab-shop-swords" class="shop-tab-btn" type="button" role="tab" aria-selected="false" data-shop-tab="swords">Kiếm (Ô 2)</button>
+            <button id="tab-shop-skins" class="shop-tab-btn" type="button" role="tab" aria-selected="false" data-shop-tab="skins">Skin Nhân Vật</button>
           </div>
           <div id="skill-shop-list" class="shop-list"></div>
           <div class="modal-actions">
@@ -845,6 +862,9 @@
             <button id="btn-dev-confirm" class="secondary-cta dev-confirm-btn" type="button">XÁC NHẬN</button>
           </div>
           <div id="dev-code-feedback" class="dev-code-feedback" role="status" aria-live="polite" hidden></div>
+          <p class="audio-credit-note">
+            Nhạc: "Final Battle of the Dark Wizards" — Kevin MacLeod (incompetech.com)
+          </p>
         </div>
       </section>
 
@@ -959,8 +979,14 @@
             <button id="npc-btn-enter-dungeon" class="primary-cta primary-cta--sm npc-crimson-cta" type="button">
               Vào Hầm Ngục (3 Tầng)
             </button>
+            <button id="npc-btn-enter-igris" class="primary-cta primary-cta--sm npc-igris-cta" type="button" hidden>
+              Bước vào Đại Sảnh
+            </button>
             <button id="npc-btn-claim-unlock" class="primary-cta primary-cta--sm npc-crimson-cta" type="button" hidden>
               Nhận Quỷ Nguyệt Quyền
+            </button>
+            <button id="npc-btn-igris-return" class="primary-cta primary-cta--sm npc-igris-cta" type="button" hidden>
+              Trở về Màn 15
             </button>
           </div>
         </div>
@@ -979,9 +1005,7 @@
           <button type="button" class="modal-close-btn" data-close-modal="true" aria-label="Đóng bảng mở khóa Quỷ Nguyệt Quyền">×</button>
           <div class="end-sub">THỨC TỈNH VÕ ĐẠO MỚI</div>
           <div class="demon-unlock-hero">
-            <div class="demon-emblem-hero">
-              <img src="./assets/1000015474.png" alt="Quỷ Nguyệt Quyền" class="fruit-icon-img" decoding="async" />
-            </div>
+            <div id="demon-unlock-icon-wrap" class="demon-emblem-hero"></div>
             <div>
               <h2 id="demon-unlock-title" class="modal-title npc-dialogue-title">QUỶ NGUYỆT QUYỀN</h2>
               <p class="modal-subtitle">Đã nâng cấp vĩnh viễn vào Ô 1 · Tăng sát thương theo Cận chiến</p>
@@ -997,6 +1021,6 @@
       </section>
     </div>
 
-    <script type="module" src="./main.js?v=8"></script>
+    <script type="module" src="./main.js?v=12"></script>
   </body>
 </html>

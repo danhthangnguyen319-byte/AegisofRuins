@@ -1,4 +1,4 @@
-const CACHE_NAME = 'aor-pwa-v1';
+const CACHE_NAME = 'aor-pwa-v5';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
@@ -13,6 +13,9 @@ self.addEventListener('install', (event) => {
           './assets/icon-180.png',
           './assets/icon-192.png',
           './assets/icon-512.png',
+          './assets/demon-moon.webp',
+          './assets/skin-luffy.webp',
+          './assets/skin-moon.webp',
         ])
       )
       .catch(() => {})
@@ -39,10 +42,12 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
 
   // Network-first cho mọi HTML/CSS/JS/manifest và tài nguyên cùng origin; mất mạng mới lùi về cache
+  // Không lưu final-battle.mp3 (~8.5 MB) vào Cache Storage để nhẹ bộ nhớ di động/Zalo
+  const skipRuntimeCache = url.pathname.endsWith('/final-battle.mp3');
   event.respondWith(
     fetch(req)
       .then((res) => {
-        if (res && res.ok && res.type === 'basic') {
+        if (!skipRuntimeCache && res && res.ok && res.type === 'basic') {
           const copy = res.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => {});
         }
