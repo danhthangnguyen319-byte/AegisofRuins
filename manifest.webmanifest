@@ -1,14 +1,14 @@
 {
   "id": "./",
-  "name": "Aegis of Ruins",
+  "name": "Aegis of Ruins — Tàn Tích Hộ Thần",
   "short_name": "AegisOfRuins",
-  "description": "Game hành động đấu boss 3D góc nhìn thứ ba trên đấu trường đá cổ dưới nắng trưa rực rỡ.",
+  "description": "Game hành động đấu boss 3D góc nhìn thứ ba với Sảnh Chung nắng trong và 25 màn Tàn Tích Hộ Thần.",
   "start_url": "./",
   "scope": "./",
-  "display": "fullscreen",
+  "display": "standalone",
   "orientation": "landscape",
-  "background_color": "#240608",
-  "theme_color": "#7F1D1D",
+  "background_color": "#b81d18",
+  "theme_color": "#ff8c1a",
   "icons": [
     {
       "src": "./assets/icon-192.png",

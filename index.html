@@ -6,12 +6,12 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
-    <meta name="theme-color" content="#7F1D1D" />
+    <meta name="theme-color" content="#ff8c1a" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Aegis of Ruins" />
-    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="manifest" href="./manifest.json" />
     <link rel="icon" type="image/png" sizes="192x192" href="./assets/icon-192.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="./assets/icon-180.png" />
     <title>Tàn Tích Hộ Thần</title>
@@ -32,7 +32,7 @@
       href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@600;700;800&family=Cinzel+Decorative:wght@700;900&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="./style.css?v=11" />
+    <link rel="stylesheet" href="./style.css?v=15" />
     <script type="importmap">
       {
         "imports": {
@@ -42,7 +42,7 @@
       }
     </script>
   </head>
-  <body data-state="title">
+  <body data-state="title" data-app-mode="title">
     <div id="app-shell">
       <div id="canvas-container" data-testid="game-canvas-wrap">
         <canvas id="game-canvas" data-testid="game-canvas"></canvas>
@@ -105,9 +105,9 @@
             class="util-btn util-btn--skill"
             type="button"
             tabindex="-1"
-            aria-label="Mở cửa hàng Skill và Trái năng lực"
+            aria-label="Mở Cửa hàng"
           >
-            <span>Skill</span>
+            <span>Cửa hàng</span>
             <span id="skills-badge-dot" class="stats-badge-dot stats-badge-dot--skill" hidden aria-hidden="true"></span>
           </button>
           <button
@@ -120,39 +120,11 @@
             Màn
           </button>
           <button
-            id="btn-graphics"
-            class="util-btn"
-            type="button"
-            tabindex="-1"
-            aria-label="Chuyển đổi mức đồ họa"
-          >
-            Đồ họa: Thấp
-          </button>
-          <button
-            id="btn-audio"
-            class="util-btn util-btn--icon"
-            type="button"
-            tabindex="-1"
-            aria-label="Bật hoặc tắt âm thanh"
-            aria-pressed="false"
-          >
-            <svg id="icon-audio-on" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M11 5L6 9H2v6h4l5 4V5z"></path>
-              <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
-              <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
-            </svg>
-            <svg id="icon-audio-off" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden>
-              <path d="M11 5L6 9H2v6h4l5 4V5z"></path>
-              <line x1="23" y1="9" x2="17" y2="15"></line>
-              <line x1="17" y1="9" x2="23" y2="15"></line>
-            </svg>
-          </button>
-          <button
             id="btn-pause"
             class="util-btn util-btn--icon"
             type="button"
             tabindex="-1"
-            aria-label="Tạm dừng và cài đặt"
+            aria-label="Cài đặt"
           >
             <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <circle cx="12" cy="12" r="3"></circle>
@@ -168,15 +140,51 @@
             <span id="boss-name" class="boss-name">LÍNH CẬN CHIẾN</span>
             <span id="boss-hp-num" class="boss-hp-num tabular">81 / 81</span>
           </div>
-          <div id="boss-bar-track" class="boss-bar-track">
-            <div id="boss-hp-lag" class="boss-hp-lag"></div>
-            <div id="boss-hp-fill" class="boss-hp-fill"></div>
-            <div class="boss-phase-mark" aria-hidden="true"></div>
+          <div class="boss-bar-shell">
+            <div id="boss-bar-track" class="boss-bar-track">
+              <div id="boss-hp-lag" class="boss-hp-lag"></div>
+              <div id="boss-hp-fill" class="boss-hp-fill"></div>
+              <div id="boss-hp-flash" class="vital-hit-flash" aria-hidden="true"></div>
+              <div class="boss-phase-mark" aria-hidden="true"></div>
+            </div>
+            <div id="boss-hp-dmg-layer" class="vital-dmg-layer" aria-hidden="true"></div>
           </div>
         </div>
 
         <!-- Nhãn trạng thái thoáng qua -->
         <div id="callout-banner" class="callout-banner" aria-live="polite"></div>
+
+        <!-- HUD tối giản riêng cho Sảnh Chung (appMode = 'hub') -->
+        <div id="hub-zone-pill" class="hub-zone-pill" hidden aria-label="Khu vực hiện tại">
+          <span class="hub-zone-diamond" aria-hidden="true"></span>
+          <span>SẢNH CHUNG</span>
+        </div>
+        <button
+          id="hub-interact-btn"
+          class="npc-interact-btn hub-interact-btn"
+          type="button"
+          tabindex="-1"
+          aria-label="Tương tác tại Sảnh Chung (phím E)"
+          hidden
+        >
+          <span class="npc-interact-key">E</span>
+          <span id="hub-interact-label">Vào Tàn Tích Hộ Thần</span>
+        </button>
+        <div id="hub-skin-toast" class="hub-skin-toast" role="status" aria-live="polite" hidden></div>
+        <div id="hub-admin-title" class="hub-admin-title" hidden aria-hidden="true">[Kẻ Hạ Admin]</div>
+
+        <!-- Hộp thoại ngắn của Boss Admin Thăng (không che giữa màn hình) -->
+        <div id="admin-dialogue-box" class="admin-dialogue-box" role="status" aria-live="polite" hidden>
+          <span class="admin-dialogue-name">Admin Thăng:</span>
+          <span id="admin-dialogue-text"></span>
+        </div>
+
+        <!-- Thanh đếm ngược Máy Tính Của Admin (1 HP) -->
+        <div id="admin-pc-hud" class="admin-pc-hud" hidden aria-hidden="true">
+          <div class="admin-pc-title">ĐANG SỬA CODE: DELETE PLAYER... <span id="admin-pc-timer" class="tabular">7.0s</span></div>
+          <div class="admin-pc-track"><div id="admin-pc-fill" class="admin-pc-fill"></div></div>
+          <div class="admin-pc-hint">ĐÁNH VỠ MÁY TÍNH (1 HP) NGAY!</div>
+        </div>
 
         <!-- Nút tương tác NPC Tông Sư Quỷ Nguyệt / Sứ Giả Ngai Trống -->
         <button
@@ -205,33 +213,34 @@
           <div id="arise-feedback-text" class="arise-feedback-text" role="status" aria-live="polite" hidden></div>
         </div>
 
-        <!-- Thanh Sinh Lực & Thể Lực người chơi -->
-        <div id="player-hud" class="player-hud" aria-hidden="true">
-          <div class="player-hp-row">
-            <span class="player-kicker">SINH LỰC</span>
-            <span id="player-hp-num" class="player-hp-num tabular">100 / 100</span>
-          </div>
-          <div class="player-bar-track">
-            <div id="player-hp-lag" class="player-hp-lag"></div>
-            <div id="player-hp-fill" class="player-hp-fill"></div>
-          </div>
-          <div class="player-stamina-row">
-            <span class="player-kicker player-kicker--sub">THỂ LỰC</span>
-            <span id="player-stamina-num" class="player-stamina-num tabular">100</span>
-          </div>
-          <div class="player-stamina-track" id="player-stamina-track">
-            <div id="player-stamina-fill" class="player-stamina-fill"></div>
-          </div>
+        <!-- Cụm Thanh Máu & Thể Lực nằm ngay phía trên ô trang bị (kiểu Blox Fruits) -->
+        <div id="bottom-dock-wrap" class="bottom-dock-wrap">
           <div id="buff-indicator" class="buff-indicator" hidden>
-            <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true">
               <path d="M12 2l2.9 6.26L22 9.27l-5 4.87L18.18 22 12 18.27 5.82 22 7 14.14l-5-4.87 7.1-1.01L12 2z"></path>
             </svg>
             <span>CƯỜNG HÓA 2X</span>
           </div>
-        </div>
+          <div id="player-vitals-row" class="player-vitals-row" aria-hidden="true">
+            <div id="player-hp-bar-wrap" class="vital-shell">
+              <div id="player-hp-track" class="vital-bar vital-bar--hp">
+                <div id="player-hp-lag" class="player-hp-lag"></div>
+                <div id="player-hp-fill" class="player-hp-fill"></div>
+                <div id="player-hp-flash" class="vital-hit-flash" aria-hidden="true"></div>
+                <span id="player-hp-num" class="vital-label tabular">Máu 100/100</span>
+              </div>
+              <div id="player-hp-dmg-layer" class="vital-dmg-layer" aria-hidden="true"></div>
+            </div>
+            <div class="vital-shell">
+              <div id="player-stamina-track" class="vital-bar vital-bar--stamina">
+                <div id="player-stamina-fill" class="player-stamina-fill"></div>
+                <span id="player-stamina-num" class="vital-label tabular">Thể lực 100/100</span>
+              </div>
+            </div>
+          </div>
 
-        <!-- Hàng ô trang bị 2 tông nét dày kiểu Blox Fruits giữa cạnh dưới -->
-        <nav id="hotbar-dock" class="hotbar-dock" aria-label="Ô trang bị và Trái năng lực">
+          <!-- Hàng ô trang bị 2 tông nét dày kiểu Blox Fruits giữa cạnh dưới -->
+          <nav id="hotbar-dock" class="hotbar-dock" aria-label="Ô trang bị và Trái năng lực">
           <button type="button" class="hotbar-slot" data-slot="brawler" id="hotbar-slot-brawler" tabindex="-1" aria-label="Trang bị Quyền (phím 1)">
             <span class="hotbar-key">1</span>
             <span id="hotbar-brawler-icon-wrap" class="hotbar-fruit-icon-wrap" aria-hidden="true">
@@ -294,7 +303,8 @@
             </svg>
             <span class="hotbar-label">Sắp mở</span>
           </button>
-        </nav>
+          </nav>
+        </div>
 
         <!-- Thanh kỹ năng cho máy tính -->
         <div id="desktop-actions" class="desktop-actions" aria-hidden="true">
@@ -480,29 +490,78 @@
         </div>
       </div>
 
-      <!-- Màn hình Bắt đầu thuần 2D đục hoàn toàn -->
+      <!-- Màn hình Bắt đầu chung: AEGIS OF RUINS — Nền cam-vàng rực rỡ & Hiệp sĩ 2.5D động -->
       <section id="screen-title" class="overlay-screen overlay-screen--title" aria-label="Màn hình bắt đầu">
-        <!-- Nền họa tiết tia sáng chéo & cổ ngữ nét mảnh 2D -->
+        <!-- Lớp nền 1: Quầng nắng ấm sau lưng hiệp sĩ -->
+        <div class="title-sun-halo" aria-hidden="true"></div>
+
+        <!-- Lớp nền 2: Tia sáng nắng xéo (God Rays) quét dịu -->
+        <div class="title-god-rays" aria-hidden="true">
+          <span class="title-ray title-ray--a"></span>
+          <span class="title-ray title-ray--b"></span>
+          <span class="title-ray title-ray--c"></span>
+        </div>
+
+        <!-- Lớp nền 3: Vòng tròn ấn ký / la bàn cổ hình học vàng kim xoay chậm -->
         <svg class="title-bg-art" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-          <defs>
-            <linearGradient id="titleRayGrad" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stop-color="#ffd580" stop-opacity="0.16" />
-              <stop offset="65%" stop-color="#ff8a3d" stop-opacity="0.04" />
-              <stop offset="100%" stop-color="#ff6a1a" stop-opacity="0" />
-            </linearGradient>
-          </defs>
-          <polygon points="-120,0 420,0 980,900 440,900" fill="url(#titleRayGrad)" />
-          <polygon points="480,0 760,0 1320,900 1020,900" fill="url(#titleRayGrad)" opacity="0.65" />
-          <g fill="none" stroke="#ffd89a" stroke-opacity="0.16" stroke-width="1.3">
-            <circle cx="1140" cy="460" r="340" stroke-dasharray="14 10" />
-            <circle cx="1140" cy="460" r="275" />
-            <polygon points="1140,86 1514,460 1140,834 766,460" />
-            <line x1="90" y1="140" x2="620" y2="140" stroke-opacity="0.18" />
-            <line x1="90" y1="780" x2="540" y2="780" stroke-opacity="0.14" />
-            <polygon points="130,680 144,704 130,728 116,704" />
-            <polygon points="620,210 632,230 620,250 608,230" />
+          <g class="title-sigil-rotator" fill="none" stroke="#fff0b0">
+            <circle cx="1140" cy="450" r="356" stroke-width="2" stroke-opacity="0.22" stroke-dasharray="22 14" />
+            <circle cx="1140" cy="450" r="312" stroke-width="1.4" stroke-opacity="0.2" />
+            <circle cx="1140" cy="450" r="246" stroke-width="1.6" stroke-opacity="0.24" stroke-dasharray="6 10" />
+            <polygon points="1140,104 1486,450 1140,796 794,450" stroke-width="1.5" stroke-opacity="0.2" />
+            <polygon points="1140,104 1486,450 1140,796 794,450" transform="rotate(45 1140 450)" stroke-width="1.2" stroke-opacity="0.16" />
+            <line x1="1140" y1="74" x2="1140" y2="146" stroke-width="2.2" stroke-opacity="0.28" />
+            <line x1="1140" y1="754" x2="1140" y2="826" stroke-width="2.2" stroke-opacity="0.28" />
+            <line x1="764" y1="450" x2="836" y2="450" stroke-width="2.2" stroke-opacity="0.28" />
+            <line x1="1444" y1="450" x2="1516" y2="450" stroke-width="2.2" stroke-opacity="0.28" />
+          </g>
+          <!-- Đường nét trang trí nhẹ bên trái -->
+          <g fill="none" stroke="#fff3c4" stroke-opacity="0.2" stroke-width="1.3">
+            <line x1="86" y1="150" x2="580" y2="150" />
+            <line x1="86" y1="756" x2="520" y2="756" />
+            <polygon points="120,665 134,689 120,713 106,689" />
+            <polygon points="604,206 616,226 604,246 592,226" />
+          </g>
+          <!-- Bóng mờ kiến trúc tàn tích / cột đá cổ dọc mép dưới -->
+          <g fill="#5c130d" fill-opacity="0.28">
+            <rect x="0" y="838" width="1600" height="62" />
+            <rect x="48" y="690" width="46" height="152" />
+            <polygon points="40,690 102,690 94,672 48,672" />
+            <rect x="132" y="742" width="38" height="100" />
+            <polygon points="126,742 176,742 166,728 134,728" />
+            <rect x="298" y="782" width="44" height="60" />
+            <rect x="520" y="730" width="40" height="112" />
+            <polygon points="512,730 568,730 560,714 520,714" />
+            <rect x="650" y="790" width="52" height="52" />
+            <rect x="1420" y="716" width="50" height="128" />
+            <polygon points="1412,716 1478,716 1470,698 1420,698" />
+            <rect x="1508" y="660" width="56" height="184" />
           </g>
         </svg>
+
+        <!-- Lớp nền 4: 20 hạt bụi / tia lửa vàng bay nhẹ (GPU CSS) -->
+        <div class="title-embers" aria-hidden="true">
+          <span class="title-ember" style="--ex:7%;--es:4px;--ed:8.5s;--el:0s"></span>
+          <span class="title-ember" style="--ex:14%;--es:3px;--ed:10.2s;--el:-2.4s"></span>
+          <span class="title-ember" style="--ex:21%;--es:5px;--ed:7.8s;--el:-4.1s"></span>
+          <span class="title-ember" style="--ex:28%;--es:3px;--ed:9.4s;--el:-1.2s"></span>
+          <span class="title-ember" style="--ex:35%;--es:4px;--ed:11.0s;--el:-6.5s"></span>
+          <span class="title-ember" style="--ex:42%;--es:3px;--ed:8.8s;--el:-3.3s"></span>
+          <span class="title-ember" style="--ex:49%;--es:4px;--ed:9.9s;--el:-5.2s"></span>
+          <span class="title-ember" style="--ex:56%;--es:5px;--ed:7.6s;--el:-1.9s"></span>
+          <span class="title-ember" style="--ex:62%;--es:3px;--ed:10.8s;--el:-7.1s"></span>
+          <span class="title-ember" style="--ex:68%;--es:4px;--ed:8.3s;--el:-2.9s"></span>
+          <span class="title-ember" style="--ex:73%;--es:6px;--ed:9.1s;--el:-4.6s"></span>
+          <span class="title-ember" style="--ex:78%;--es:3px;--ed:11.4s;--el:-0.8s"></span>
+          <span class="title-ember" style="--ex:82%;--es:4px;--ed:7.9s;--el:-5.7s"></span>
+          <span class="title-ember" style="--ex:86%;--es:5px;--ed:9.6s;--el:-3.8s"></span>
+          <span class="title-ember" style="--ex:90%;--es:3px;--ed:8.7s;--el:-1.5s"></span>
+          <span class="title-ember" style="--ex:94%;--es:4px;--ed:10.1s;--el:-6.2s"></span>
+          <span class="title-ember" style="--ex:11%;--es:4px;--ed:9.3s;--el:-7.8s"></span>
+          <span class="title-ember" style="--ex:46%;--es:3px;--ed:12.0s;--el:-8.4s"></span>
+          <span class="title-ember" style="--ex:65%;--es:4px;--ed:8.0s;--el:-6.9s"></span>
+          <span class="title-ember" style="--ex:76%;--es:3px;--ed:9.8s;--el:-2.1s"></span>
+        </div>
 
         <!-- Tiện ích mở trình duyệt ngoài & cài đặt PWA (góc trên phải) -->
         <div class="title-browser-helper">
@@ -558,7 +617,7 @@
           </div>
         </div>
 
-        <!-- Khối tiêu đề & 4 nút Liquid Glass neo bên trái -->
+        <!-- Khối tiêu đề & nút chính neo bên trái (đã bỏ CHỌN MÀN & SKILL khỏi màn mở đầu) -->
         <div class="title-lockup">
           <div class="title-badge-frame">
             <span class="title-frame-diamond title-frame-diamond--left" aria-hidden="true"></span>
@@ -570,13 +629,7 @@
             <button id="btn-start" class="glass-cta glass-cta--play" type="button" data-start="true">
               CHƠI
             </button>
-            <div class="title-sub-actions">
-              <button id="btn-title-stages" class="glass-cta glass-cta--sub" type="button">
-                CHỌN MÀN
-              </button>
-              <button id="btn-title-skills" class="glass-cta glass-cta--sub" type="button">
-                SKILL
-              </button>
+            <div class="title-sub-actions title-sub-actions--single">
               <button id="btn-title-settings" class="glass-cta glass-cta--sub" type="button">
                 CÀI ĐẶT
               </button>
@@ -584,112 +637,195 @@
           </div>
         </div>
 
-        <!-- Nửa phải: Minh họa Boss Vệ Thần Tàn Tích cel-shaded 2D mảng phẳng sắc nét -->
-        <div class="title-boss-art" aria-hidden="true">
-          <svg class="boss-poster-svg" viewBox="0 0 640 720" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <defs>
-              <radialGradient id="bossGlowAura" cx="52%" cy="46%" r="48%">
-                <stop offset="0%" stop-color="#ffb84d" stop-opacity="0.45" />
-                <stop offset="55%" stop-color="#ea580c" stop-opacity="0.16" />
-                <stop offset="100%" stop-color="#7f1d1d" stop-opacity="0" />
-              </radialGradient>
-              <linearGradient id="swordBladeLight" x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0%" stop-color="#fff4d6" />
-                <stop offset="45%" stop-color="#e8c37c" />
-                <stop offset="100%" stop-color="#8b5a2b" />
-              </linearGradient>
-              <linearGradient id="coreDiamondGrad" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stop-color="#fff9c4" />
-                <stop offset="50%" stop-color="#ffaa2b" />
-                <stop offset="100%" stop-color="#ff4d1a" />
-              </linearGradient>
-            </defs>
+        <!-- Nửa phải: Nhân vật Hiệp Sĩ 2.5D phân 5 lớp chiều sâu, rực rỡ & chuyển động mượt -->
+        <div class="title-boss-art" id="title-knight-stage" aria-hidden="true">
+          <!-- Layer 1: Áo choàng dài đỏ sẫm có nếp gấp & đại kiếm vàng đồng chéo sau lưng -->
+          <div class="knight-layer knight-layer--back" data-depth="-1.0">
+            <svg class="boss-poster-svg knight-cape-svg" viewBox="0 0 640 720" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <defs>
+                <linearGradient id="capeRichGrad" x1="0" y1="0" x2="0.4" y2="1">
+                  <stop offset="0%" stop-color="#6b1116" />
+                  <stop offset="48%" stop-color="#3f080d" />
+                  <stop offset="100%" stop-color="#1f0306" />
+                </linearGradient>
+                <linearGradient id="capeFoldGrad" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stop-color="#9e1e20" />
+                  <stop offset="100%" stop-color="#42070c" />
+                </linearGradient>
+                <linearGradient id="swordBladeGold" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stop-color="#fff9db" />
+                  <stop offset="30%" stop-color="#ffd54f" />
+                  <stop offset="68%" stop-color="#d98d1a" />
+                  <stop offset="100%" stop-color="#7c3e10" />
+                </linearGradient>
+                <linearGradient id="goldBevelGrad" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stop-color="#fff2a6" />
+                  <stop offset="46%" stop-color="#ffd54f" />
+                  <stop offset="100%" stop-color="#b86d10" />
+                </linearGradient>
+              </defs>
+              <!-- Áo choàng nhiều nếp gấp -->
+              <g stroke="#1b0506" stroke-width="5" stroke-linejoin="round">
+                <path d="M180,320 Q122,495 102,704 L574,704 Q548,500 486,320 Z" fill="url(#capeRichGrad)" />
+                <path d="M196,336 L154,704 L236,704 L260,360 Z" fill="url(#capeFoldGrad)" stroke="none" opacity="0.6" />
+                <path d="M448,336 L496,704 L416,704 L390,360 Z" fill="#210306" stroke="none" opacity="0.72" />
+                <path d="M180,320 Q132,480 118,690" stroke="#ffb74d" stroke-width="3" stroke-opacity="0.45" fill="none" />
+              </g>
+              <!-- Đại kiếm vàng đồng bản rộng -->
+              <g class="knight-sword-anim" stroke="#1b0506" stroke-width="5.2" stroke-linejoin="round" stroke-linecap="round">
+                <polygon points="560,46 604,88 228,566 154,582 172,510" fill="url(#swordBladeGold)" />
+                <polygon points="604,88 228,566 190,538 580,70" fill="#7c3c0e" stroke="none" opacity="0.58" />
+                <line x1="564" y1="80" x2="210" y2="526" stroke="#fff9d6" stroke-width="3.6" />
+                <polygon points="448,226 462,240 448,254 434,240" fill="#fff2a6" stroke-width="2.2" />
+                <polygon points="356,342 370,356 356,370 342,356" fill="#ffd54f" stroke-width="2.2" />
+                <polygon points="118,488 256,598 232,626 94,516" fill="url(#goldBevelGrad)" />
+                <polygon points="114,536 164,576 110,642 60,600" fill="#591c12" />
+                <polygon points="72,606 106,634 80,668 46,640" fill="url(#goldBevelGrad)" />
+              </g>
+            </svg>
+          </div>
 
-            <!-- Vầng hào quang phẳng sau lưng Boss -->
-            <circle cx="330" cy="340" r="280" fill="url(#bossGlowAura)" />
-            <circle cx="330" cy="340" r="210" stroke="#ffd27d" stroke-opacity="0.32" stroke-width="2" stroke-dasharray="18 10" />
+          <!-- Layer 2: Giáp ngực đỏ đồng–đậm đánh bóng chuyển sắc + rãnh giáp sắc nét -->
+          <div class="knight-layer knight-layer--mid" data-depth="-0.25">
+            <svg class="boss-poster-svg knight-breathe-svg" viewBox="0 0 640 720" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <defs>
+                <linearGradient id="cuirassGrad" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stop-color="#c43a24" />
+                  <stop offset="44%" stop-color="#7c1d18" />
+                  <stop offset="100%" stop-color="#3a0a0d" />
+                </linearGradient>
+                <linearGradient id="trimGoldGrad" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stop-color="#fff2a6" />
+                  <stop offset="48%" stop-color="#ffd54f" />
+                  <stop offset="100%" stop-color="#c97d14" />
+                </linearGradient>
+              </defs>
+              <g stroke="#1b0506" stroke-width="5.2" stroke-linejoin="round">
+                <!-- Giáp bụng phân tầng -->
+                <polygon points="240,440 430,440 410,584 260,584" fill="#5a1414" />
+                <polygon points="335,440 430,440 410,584 335,584" fill="#360a0d" stroke="none" />
+                <line x1="252" y1="484" x2="418" y2="484" stroke="#ffd54f" stroke-opacity="0.35" stroke-width="2.5" />
+                <line x1="256" y1="522" x2="414" y2="522" stroke="#ffd54f" stroke-opacity="0.35" stroke-width="2.5" />
+                <polygon points="232,542 438,542 424,606 246,606" fill="url(#trimGoldGrad)" />
+                <polygon points="308,530 362,530 350,618 320,618" fill="#fff2a6" />
+                <!-- Thân giáp ngực chính -->
+                <polygon points="204,244 466,244 434,458 236,458" fill="url(#cuirassGrad)" />
+                <polygon points="335,244 466,244 434,458 335,458" fill="#2d070a" stroke="none" opacity="0.38" />
+                <!-- Rãnh giáp sắc nét & viền đồng vàng -->
+                <polygon points="218,250 280,250 296,348 238,370" fill="url(#trimGoldGrad)" />
+                <polygon points="452,250 390,250 374,348 432,370" fill="#c98422" />
+                <line x1="256" y1="398" x2="414" y2="398" stroke="#1b0506" stroke-width="3.5" />
+                <line x1="208" y1="252" x2="238" y2="448" stroke="#ffe082" stroke-width="2.6" stroke-opacity="0.65" />
+                <!-- Khung ổ tinh thể ngực -->
+                <polygon points="335,270 402,348 335,426 268,348" fill="#23070a" />
+                <polygon points="335,280 392,348 335,416 278,348" fill="none" stroke="url(#trimGoldGrad)" stroke-width="3.5" />
+              </g>
+            </svg>
+          </div>
 
-            <!-- Đại kiếm cổ đại đặt chéo phía sau -->
-            <g stroke="#170507" stroke-width="5.5" stroke-linejoin="round" stroke-linecap="round">
-              <!-- Lưỡi kiếm chéo lớn -->
-              <polygon points="555,58 594,96 226,568 158,582 174,514" fill="url(#swordBladeLight)" />
-              <!-- Mặt đổ bóng cel-shade dọc sống kiếm -->
-              <polygon points="594,96 226,568 192,542 574,78" fill="#6b3e1b" stroke="none" opacity="0.72" />
-              <!-- Sống cổ ngữ trên lưỡi kiếm -->
-              <line x1="560" y1="88" x2="215" y2="528" stroke="#fff0b8" stroke-width="3" />
-              <polygon points="445,232 458,246 445,260 432,246" fill="#ff9f2e" stroke-width="2.5" />
-              <polygon points="355,346 368,360 355,374 342,360" fill="#ff9f2e" stroke-width="2.5" />
-              <!-- Chắn kiếm & Chuôi kiếm -->
-              <polygon points="122,492 252,598 228,622 98,516" fill="#c98932" />
-              <polygon points="116,536 164,576 112,638 64,598" fill="#4f2219" />
-              <polygon points="74,606 106,632 82,664 48,638" fill="#f2b84b" />
-            </g>
+          <!-- Layer 3: Viên tinh thể kim cương ngực & khe mắt chữ T phát sáng ấm -->
+          <div class="knight-layer knight-layer--energy" data-depth="0.15">
+            <svg class="boss-poster-svg knight-energy-svg" viewBox="0 0 640 720" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <defs>
+                <linearGradient id="coreCrystalGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#ffffff" />
+                  <stop offset="32%" stop-color="#fff2a6" />
+                  <stop offset="72%" stop-color="#ff9800" />
+                  <stop offset="100%" stop-color="#ff3d00" />
+                </linearGradient>
+              </defs>
+              <g class="knight-energy-pulse">
+                <polygon points="335,292 380,348 335,404 290,348" fill="url(#coreCrystalGrad)" stroke="#fff7c2" stroke-width="3" />
+                <polygon points="335,308 360,348 335,388 310,348" fill="#ffffff" />
+                <polygon points="282,193 388,193 380,208 343,208 343,246 327,246 327,208 290,208" fill="#ffe57f" />
+                <polygon points="292,196 378,196 374,204 339,204 339,238 331,238 331,204 296,204" fill="#ffffff" />
+              </g>
+            </svg>
+          </div>
 
-            <!-- Áo choàng & Thân dưới cel-shaded -->
-            <g stroke="#170507" stroke-width="5.5" stroke-linejoin="round">
-              <polygon points="184,330 486,330 536,695 142,695" fill="#2d0f13" />
-              <polygon points="342,330 486,330 536,695 360,695" fill="#1b070a" stroke="none" />
-              <!-- Giáp bụng phân tầng -->
-              <polygon points="244,442 426,442 406,574 264,574" fill="#4d2622" />
-              <polygon points="335,442 426,442 406,574 335,574" fill="#321614" stroke="none" />
-              <polygon points="236,540 434,540 422,598 248,598" fill="#9a6427" />
-              <polygon points="312,532 358,532 346,612 324,612" fill="#e6a842" />
-            </g>
+          <!-- Layer 4: Mũ trụ gờ vát ánh kim + cặp sừng & gai vàng kim nổi khối -->
+          <div class="knight-layer knight-layer--head" data-depth="0.55">
+            <svg class="boss-poster-svg knight-breathe-svg" viewBox="0 0 640 720" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <defs>
+                <linearGradient id="helmMetalGrad" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stop-color="#c93e24" />
+                  <stop offset="45%" stop-color="#7c1d18" />
+                  <stop offset="100%" stop-color="#35080b" />
+                </linearGradient>
+                <linearGradient id="hornGoldGrad" x1="0" y1="0" x2="0.8" y2="1">
+                  <stop offset="0%" stop-color="#fff2a6" />
+                  <stop offset="48%" stop-color="#ffd54f" />
+                  <stop offset="100%" stop-color="#d98d1a" />
+                </linearGradient>
+              </defs>
+              <g stroke="#1b0506" stroke-width="5.2" stroke-linejoin="round">
+                <!-- Cặp sừng & chóp vương miện nổi khối -->
+                <polygon points="274,142 220,48 168,14 210,94 242,158" fill="url(#hornGoldGrad)" />
+                <polygon points="274,142 220,48 232,126" fill="#fff9db" stroke="none" opacity="0.55" />
+                <polygon points="396,142 450,48 502,14 460,94 428,158" fill="url(#hornGoldGrad)" />
+                <polygon points="396,142 450,48 438,126" fill="#9c5a0d" stroke="none" opacity="0.45" />
+                <polygon points="335,44 368,128 335,154 302,128" fill="url(#hornGoldGrad)" />
+                <!-- Thân mũ trụ -->
+                <polygon points="252,136 418,136 430,244 335,274 240,244" fill="url(#helmMetalGrad)" />
+                <polygon points="335,136 418,136 430,244 335,274" fill="#2b0609" stroke="none" opacity="0.34" />
+                <!-- Viền trán & gờ sáng ngược -->
+                <polygon points="246,142 424,142 412,180 335,198 258,180" fill="url(#hornGoldGrad)" />
+                <path d="M244,238 L254,140 L335,140" stroke="#ffe599" stroke-width="3" fill="none" stroke-opacity="0.72" />
+                <!-- Hốc mặt chữ T để lộ lớp năng lượng Layer 3 phía sau -->
+                <polygon points="272,188 398,188 386,214 349,214 349,254 321,254 321,214 284,214" fill="none" stroke="#1b0506" stroke-width="5" />
+              </g>
+            </svg>
+          </div>
 
-            <!-- Giáp vai phân tầng nhiều gai đồng -->
-            <g stroke="#170507" stroke-width="5.5" stroke-linejoin="round">
-              <!-- Vai trái -->
-              <polygon points="88,266 154,224 238,242 222,340 120,336" fill="#9e6628" />
-              <polygon points="154,224 238,242 222,340 165,338" fill="#6b3f16" stroke="none" />
-              <polygon points="64,296 142,272 204,316 176,386 86,368" fill="#cf923a" />
-              <polygon points="122,226 102,164 156,216" fill="#f2bf5e" />
-              <polygon points="74,264 38,224 102,248" fill="#e0a243" />
+          <!-- Layer 5: Giáp vai 3D nhiều mảng vát + găng tay trước + rim light & sheen sweep -->
+          <div class="knight-layer knight-layer--front" data-depth="0.95">
+            <svg class="boss-poster-svg knight-breathe-svg" viewBox="0 0 640 720" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <defs>
+                <linearGradient id="pauldronGoldL" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stop-color="#fff2a6" />
+                  <stop offset="44%" stop-color="#ffd54f" />
+                  <stop offset="100%" stop-color="#b56510" />
+                </linearGradient>
+                <linearGradient id="pauldronGoldR" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stop-color="#ffd54f" />
+                  <stop offset="56%" stop-color="#d98d1a" />
+                  <stop offset="100%" stop-color="#87420b" />
+                </linearGradient>
+                <clipPath id="knightSheenClip">
+                  <polygon points="60,294 150,222 238,242 222,340 180,388 84,368" />
+                  <polygon points="580,294 520,222 432,242 448,340 490,388 586,368" />
+                </clipPath>
+              </defs>
+              <g stroke="#1b0506" stroke-width="5.2" stroke-linejoin="round">
+                <!-- Vai trái nhiều mảng vát -->
+                <polygon points="84,264 154,220 238,240 222,340 118,336" fill="url(#pauldronGoldL)" />
+                <polygon points="154,220 238,240 222,340 165,338" fill="#8f4c11" stroke="none" opacity="0.5" />
+                <polygon points="60,294 142,270 204,316 176,388 84,368" fill="url(#pauldronGoldL)" />
+                <polygon points="122,224 100,158 156,214" fill="#fff2a6" />
+                <polygon points="72,262 34,218 102,246" fill="#ffd54f" />
 
-              <!-- Vai phải -->
-              <polygon points="582,266 516,224 432,242 448,340 550,336" fill="#7c4b1c" />
-              <polygon points="606,296 528,272 466,316 494,386 584,368" fill="#a86f2a" />
-              <polygon points="548,226 568,164 514,216" fill="#d99c42" />
-              <polygon points="596,264 632,224 568,248" fill="#ba7f2e" />
+                <!-- Vai phải nhiều mảng vát -->
+                <polygon points="586,264 516,220 432,240 448,340 552,336" fill="url(#pauldronGoldR)" />
+                <polygon points="610,294 528,270 466,316 494,388 586,368" fill="url(#pauldronGoldR)" />
+                <polygon points="548,224 570,158 514,214" fill="#ffd54f" />
+                <polygon points="598,262 636,218 568,246" fill="#d98d1a" />
 
-              <!-- Cánh tay bọc giáp -->
-              <polygon points="104,368 176,382 162,504 92,486" fill="#5e2a22" />
-              <polygon points="494,382 566,368 578,486 508,504" fill="#3f1a16" />
-              <polygon points="88,480 168,498 156,574 82,554" fill="#b87e30" />
-              <polygon points="502,498 582,480 588,554 514,574" fill="#8f5b20" />
-            </g>
+                <!-- Cánh tay bọc giáp & găng tay trước -->
+                <polygon points="102,368 176,382 162,504 90,486" fill="#7c2019" />
+                <polygon points="494,382 568,368 580,486 508,504" fill="#521210" />
+                <polygon points="86,480 168,498 156,576 80,554" fill="url(#pauldronGoldL)" />
+                <polygon points="502,498 584,480 590,554 514,576" fill="url(#pauldronGoldR)" />
 
-            <!-- Tấm giáp ngực & Lõi kim cương phát sáng -->
-            <g stroke="#170507" stroke-width="5.5" stroke-linejoin="round">
-              <polygon points="210,248 460,248 432,456 238,456" fill="#632d24" />
-              <polygon points="335,248 460,248 432,456 335,456" fill="#431a16" stroke="none" />
-              <!-- Viền giáp ngực đồng -->
-              <polygon points="222,254 276,254 294,348 242,368" fill="#cc8d36" />
-              <polygon points="448,254 394,254 376,348 428,368" fill="#9a6321" />
-              <!-- Khung lõi ngực -->
-              <polygon points="335,274 398,348 335,422 272,348" fill="#21090c" />
-              <!-- Lõi kim cương phát sáng -->
-              <polygon points="335,292 380,348 335,404 290,348" fill="url(#coreDiamondGrad)" stroke="#ffea99" stroke-width="3" />
-              <polygon points="335,310 362,348 335,386 308,348" fill="#fffbe0" stroke="none" />
-            </g>
-
-            <!-- Mũ giáp vương miện sừng & Khe sáng chữ T -->
-            <g stroke="#170507" stroke-width="5.5" stroke-linejoin="round">
-              <!-- Cặp sừng lớn cong sắc -->
-              <polygon points="274,142 222,52 174,18 214,96 244,158" fill="#e8b254" />
-              <polygon points="396,142 448,52 496,18 456,96 426,158" fill="#b87d2e" />
-              <!-- Chóp vương miện giữa -->
-              <polygon points="335,54 366,128 335,152 304,128" fill="#f5c668" />
-              <!-- Thân mũ giáp -->
-              <polygon points="254,138 416,138 428,242 335,272 242,242" fill="#70352a" />
-              <polygon points="335,138 416,138 428,242 335,272" fill="#491d19" stroke="none" />
-              <!-- Viền trán mũ -->
-              <polygon points="248,144 422,144 410,178 335,196 260,178" fill="#c98b34" />
-              <!-- Khe sáng mặt nạ chữ T -->
-              <polygon points="272,188 398,188 386,214 349,214 349,254 321,254 321,214 284,214" fill="#180507" stroke-width="3.5" />
-              <polygon points="282,194 388,194 380,208 343,208 343,246 327,246 327,208 290,208" fill="#ffdf7a" stroke="none" />
-              <polygon points="292,197 378,197 374,204 339,204 339,238 331,238 331,204 296,204" fill="#ffffff" stroke="none" />
-            </g>
-          </svg>
+                <!-- Rim light vàng cam ngược sáng dọc bờ vai -->
+                <path d="M84,264 L154,220 L238,240" stroke="#fff7c4" stroke-width="3.2" fill="none" stroke-opacity="0.88" />
+                <path d="M586,264 L516,220 L432,240" stroke="#ffe082" stroke-width="3" fill="none" stroke-opacity="0.72" />
+              </g>
+              <!-- Vệt ánh kim quét chéo ngang giáp vai mỗi ~4s -->
+              <g clip-path="url(#knightSheenClip)">
+                <rect class="knight-sheen-bar" x="-120" y="180" width="90" height="260" fill="#ffffff" fill-opacity="0.42" />
+              </g>
+            </svg>
+          </div>
         </div>
       </section>
 
@@ -841,6 +977,7 @@
             <button id="btn-pause-audio" class="secondary-cta pause-opt-btn" type="button">Âm thanh: Bật</button>
             <button id="btn-pause-skills" class="secondary-cta pause-opt-btn" type="button">Cửa hàng Skill</button>
             <button id="btn-pause-stages" class="secondary-cta pause-opt-btn" type="button">Chọn màn (1–25)</button>
+            <button id="btn-pause-hub" class="secondary-cta pause-opt-btn" type="button" hidden>Về Sảnh</button>
           </div>
           <div class="modal-actions">
             <button id="btn-pause-restart" class="secondary-cta" type="button">Chơi lại màn</button>
@@ -1019,8 +1156,85 @@
           </div>
         </div>
       </section>
+
+      <!-- Màn mở đầu Sharingan toàn màn hình (~2.3s) khi bước vào cổng Boss Admin -->
+      <div id="sharingan-intro" class="sharingan-intro" hidden aria-hidden="true">
+        <div class="sharingan-vignette"></div>
+        <div class="sharingan-eye-wrap">
+          <svg class="sharingan-svg" viewBox="0 0 240 240" width="260" height="260" aria-hidden="true">
+            <defs>
+              <radialGradient id="sh-iris" cx="50%" cy="50%" r="50%">
+                <stop offset="0%" stop-color="#ff2a3c" />
+                <stop offset="68%" stop-color="#d6111c" />
+                <stop offset="100%" stop-color="#6b050b" />
+              </radialGradient>
+            </defs>
+            <circle cx="120" cy="120" r="108" fill="url(#sh-iris)" stroke="#050507" stroke-width="11" />
+            <circle cx="120" cy="120" r="66" fill="none" stroke="#0b090c" stroke-width="4.5" opacity="0.92" />
+            <circle cx="120" cy="120" r="24" fill="#050507" />
+            <!-- 3 phẩy tomoe đen sắc nét quay quanh vòng -->
+            <g fill="#050507">
+              <g transform="rotate(0 120 120)">
+                <circle cx="120" cy="54" r="14" />
+                <path d="M120 40 C138 40, 146 58, 134 68 C138 56, 131 48, 120 48 Z" />
+              </g>
+              <g transform="rotate(120 120 120)">
+                <circle cx="120" cy="54" r="14" />
+                <path d="M120 40 C138 40, 146 58, 134 68 C138 56, 131 48, 120 48 Z" />
+              </g>
+              <g transform="rotate(240 120 120)">
+                <circle cx="120" cy="54" r="14" />
+                <path d="M120 40 C138 40, 146 58, 134 68 C138 56, 131 48, 120 48 Z" />
+              </g>
+            </g>
+          </svg>
+        </div>
+        <div class="sharingan-label">BOSS ADMIN</div>
+      </div>
+
+      <!-- Chớp đỏ glitch khi không kịp phá Máy Tính Của Admin -->
+      <div id="admin-error-overlay" class="admin-error-overlay" hidden aria-hidden="true">
+        <div class="admin-error-text">ERROR: PLAYER DELETED</div>
+      </div>
+
+      <!-- Bảng kết quả sau khi hoàn thành thử thách Boss Admin -->
+      <section
+        id="admin-result-modal"
+        class="overlay-screen overlay-screen--modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="admin-result-title"
+        hidden
+      >
+        <div class="modal-card admin-result-card">
+          <button type="button" class="modal-close-btn" data-close-modal="true" aria-label="Đóng bảng kết quả Boss Admin">×</button>
+          <div id="admin-result-sub" class="end-sub">THỬ THÁCH ?? · ADMIN THĂNG</div>
+          <h2 id="admin-result-title" class="modal-title admin-result-title">Hoàn thành thử thách Boss Admin</h2>
+          <div class="end-stats admin-result-stats">
+            <div class="stat-item">
+              <span class="stat-label">Thời gian</span>
+              <span id="admin-stat-time" class="stat-value tabular">00:00</span>
+            </div>
+            <div class="stat-item">
+              <span class="stat-label">Kỷ lục nhanh nhất</span>
+              <span id="admin-stat-best" class="stat-value tabular">00:00</span>
+            </div>
+            <div class="stat-item">
+              <span class="stat-label">Số lần thắng</span>
+              <span id="admin-stat-wins" class="stat-value tabular">1</span>
+            </div>
+          </div>
+          <p id="admin-result-note" class="admin-result-note">
+            Đã mở danh hiệu trang trí <strong>[Kẻ Hạ Admin]</strong> tại Sảnh Chung (chế độ thử thách không thưởng xu hay chỉ số).
+          </p>
+          <div class="modal-actions">
+            <button id="btn-admin-retry" class="secondary-cta" type="button">Thử lại</button>
+            <button id="btn-admin-hub" class="primary-cta primary-cta--sm" type="button">Về Sảnh Chung</button>
+          </div>
+        </div>
+      </section>
     </div>
 
-    <script type="module" src="./main.js?v=12"></script>
+    <script type="module" src="./main.js?v=16"></script>
   </body>
 </html>

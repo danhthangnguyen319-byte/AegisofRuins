@@ -45,6 +45,8 @@ import {
 import { Player } from './player.js';
 import { Boss, DemonMoonMasterBoss, DungeonHoundEnemy, IgrisBoss, IgrisShadowAlly, ThreeHeadedHoundBoss } from './boss.js';
 import { CombatSystem, DebrisPool, ParticlePool, SoundEngine, VfxPool, cameraPullInFraction } from './combat.js';
+import { createHubWorld, HUB_CONFIG } from './hub.js';
+import { ADMIN_BOSS_CONFIG, AdminThangBoss, buildAdminArena } from './adminBoss.js';
 
 // ===== DOM refs =====
 const canvas = document.getElementById('game-canvas');
@@ -73,7 +75,12 @@ const btnCloseBrowserTip = document.getElementById('btn-close-browser-tip');
 const btnCopyLink = document.getElementById('btn-copy-link');
 
 const screenTitle = document.getElementById('screen-title');
+const titleKnightStage = document.getElementById('title-knight-stage');
 const introOverlay = document.getElementById('intro-overlay');
+const hubZonePill = document.getElementById('hub-zone-pill');
+const hubInteractBtn = document.getElementById('hub-interact-btn');
+const hubInteractLabel = document.getElementById('hub-interact-label');
+const hubSkinToast = document.getElementById('hub-skin-toast');
 const screenEnd = document.getElementById('screen-end');
 const endCard = document.getElementById('end-card');
 const endSub = document.getElementById('end-sub');
@@ -119,6 +126,7 @@ const btnPauseGraphics = document.getElementById('btn-pause-graphics');
 const btnPauseAudio = document.getElementById('btn-pause-audio');
 const btnPauseSkills = document.getElementById('btn-pause-skills');
 const btnPauseStages = document.getElementById('btn-pause-stages');
+const btnPauseHub = document.getElementById('btn-pause-hub');
 const btnPauseRestart = document.getElementById('btn-pause-restart');
 const btnPauseResume = document.getElementById('btn-pause-resume');
 const devCodeInput = document.getElementById('dev-code-input');
@@ -167,6 +175,21 @@ const btnDemonReturnStage10 = document.getElementById('btn-demon-return-stage10'
 const btnDungeonRetryFloor = document.getElementById('btn-dungeon-retry-floor');
 const btnDungeonExit = document.getElementById('btn-dungeon-exit');
 
+const hubAdminTitleEl = document.getElementById('hub-admin-title');
+const sharinganIntroEl = document.getElementById('sharingan-intro');
+const adminDialogueBoxEl = document.getElementById('admin-dialogue-box');
+const adminDialogueTextEl = document.getElementById('admin-dialogue-text');
+const adminPcHudEl = document.getElementById('admin-pc-hud');
+const adminPcTimerEl = document.getElementById('admin-pc-timer');
+const adminPcFillEl = document.getElementById('admin-pc-fill');
+const adminErrorOverlayEl = document.getElementById('admin-error-overlay');
+const adminResultModalEl = document.getElementById('admin-result-modal');
+const adminStatTimeEl = document.getElementById('admin-stat-time');
+const adminStatBestEl = document.getElementById('admin-stat-best');
+const adminStatWinsEl = document.getElementById('admin-stat-wins');
+const btnAdminRetryEl = document.getElementById('btn-admin-retry');
+const btnAdminHubEl = document.getElementById('btn-admin-hub');
+
 const stageClearModal = document.getElementById('stage-clear-modal');
 const clearStageSub = document.getElementById('clear-stage-sub');
 const clearTitle = document.getElementById('clear-title');
@@ -182,10 +205,16 @@ const bossHpNumEl = document.getElementById('boss-hp-num');
 const bossBarTrackEl = document.getElementById('boss-bar-track');
 const bossHpFillEl = document.getElementById('boss-hp-fill');
 const bossHpLagEl = document.getElementById('boss-hp-lag');
+const bossHpFlashEl = document.getElementById('boss-hp-flash');
+const bossHpDmgLayerEl = document.getElementById('boss-hp-dmg-layer');
 
+const playerHpBarWrapEl = document.getElementById('player-hp-bar-wrap');
+const playerHpTrackEl = document.getElementById('player-hp-track');
 const playerHpNumEl = document.getElementById('player-hp-num');
 const playerHpFillEl = document.getElementById('player-hp-fill');
 const playerHpLagEl = document.getElementById('player-hp-lag');
+const playerHpFlashEl = document.getElementById('player-hp-flash');
+const playerHpDmgLayerEl = document.getElementById('player-hp-dmg-layer');
 const playerStaminaNumEl = document.getElementById('player-stamina-num');
 const playerStaminaTrackEl = document.getElementById('player-stamina-track');
 const playerStaminaFillEl = document.getElementById('player-stamina-fill');
@@ -455,11 +484,13 @@ const THEME_EXPOSURES = {
 };
 
 let composer = null;
+let composerRenderPass = null;
 let bloomPass = null;
 let bloomInitFailed = false;
 let bloomPulseExtra = 0;
 let bloomPulseTimer = 0;
 let bloomPulseDuration = 0.12;
+let contextLost = false;
 
 function triggerBloomPulse(peakStrength = 0.32, duration = 0.12) {
   if (currentQuality !== 'HIGH' || !bloomPass) return;
@@ -474,33 +505,66 @@ function triggerBloomPulse(peakStrength = 0.32, duration = 0.12) {
   }
 }
 
-function syncComposerSize() {
-  if (!composer) return;
-  const pr = renderer.getPixelRatio();
-  if (composer._pixelRatio !== pr) {
-    composer.setPixelRatio(pr);
+function disposeHighComposer() {
+  try {
+    if (composer) {
+      if (composer.renderTarget1 && typeof composer.renderTarget1.dispose === 'function') composer.renderTarget1.dispose();
+      if (composer.renderTarget2 && typeof composer.renderTarget2.dispose === 'function') composer.renderTarget2.dispose();
+      if (typeof composer.dispose === 'function') composer.dispose();
+    }
+    if (bloomPass && typeof bloomPass.dispose === 'function') {
+      bloomPass.dispose();
+    }
+  } catch {
+    // ignore disposal error
   }
-  composer.setSize(viewportW, viewportH);
-  if (bloomPass) {
-    const halfW = Math.max(1, Math.floor(viewportW / 2));
-    const halfH = Math.max(1, Math.floor(viewportH / 2));
-    bloomPass.resolution.set(halfW, halfH);
-    bloomPass.setSize(halfW, halfH);
+  composer = null;
+  composerRenderPass = null;
+  bloomPass = null;
+  try {
+    renderer.setRenderTarget(null);
+  } catch {
+    // ignore
+  }
+}
+
+function syncComposerSize() {
+  if (!composer || !viewportW || !viewportH) return;
+  try {
+    const pr = renderer.getPixelRatio();
+    composer.setPixelRatio(pr);
+    composer.setSize(viewportW, viewportH);
+    if (bloomPass && bloomPass.resolution) {
+      const halfBufW = Math.max(1, Math.floor(viewportW * pr * 0.5));
+      const halfBufH = Math.max(1, Math.floor(viewportH * pr * 0.5));
+      bloomPass.resolution.set(halfBufW, halfBufH);
+    }
+  } catch {
+    disposeHighComposer();
+    bloomInitFailed = true;
   }
 }
 
 function ensureHighComposer() {
-  if (composer || bloomInitFailed) return composer;
+  if (contextLost || bloomInitFailed) return null;
+  if (composer) {
+    if (composerRenderPass) {
+      composerRenderPass.scene = scene;
+      composerRenderPass.camera = camera;
+    }
+    return composer;
+  }
   if (isSoftwareGl && !renderer.capabilities.isWebGL2) return null;
   try {
-    const halfW = Math.max(1, Math.floor(viewportW / 2));
-    const halfH = Math.max(1, Math.floor(viewportH / 2));
+    const pr = renderer.getPixelRatio();
+    const halfBufW = Math.max(1, Math.floor(viewportW * pr * 0.5));
+    const halfBufH = Math.max(1, Math.floor(viewportH * pr * 0.5));
     const comp = new EffectComposer(renderer);
-    comp.setPixelRatio(renderer.getPixelRatio());
+    comp.setPixelRatio(pr);
     comp.setSize(viewportW, viewportH);
     const renderPass = new RenderPass(scene, camera);
     const bloom = new UnrealBloomPass(
-      new THREE.Vector2(halfW, halfH),
+      new THREE.Vector2(halfBufW, halfBufH),
       GRAPHICS.HIGH.bloomStrength ?? 0.24,
       GRAPHICS.HIGH.bloomRadius ?? 0.35,
       GRAPHICS.HIGH.bloomThreshold ?? 1.05,
@@ -510,14 +574,53 @@ function ensureHighComposer() {
     comp.addPass(bloom);
     comp.addPass(outputPass);
     composer = comp;
+    composerRenderPass = renderPass;
     bloomPass = bloom;
     syncComposerSize();
+    renderer.setRenderTarget(null);
     return composer;
   } catch {
+    disposeHighComposer();
     bloomInitFailed = true;
-    composer = null;
-    bloomPass = null;
     return null;
+  }
+}
+
+function renderCurrentFrame(rawDt, hubMode = false) {
+  if (contextLost) return;
+  const gl = renderer.getContext?.();
+  if (gl && typeof gl.isContextLost === 'function' && gl.isContextLost()) return;
+
+  if (currentQuality === 'HIGH' && !bloomInitFailed && composer && bloomPass && composerRenderPass) {
+    composerRenderPass.scene = scene;
+    composerRenderPass.camera = camera;
+    if (hubMode) {
+      bloomPass.strength = GRAPHICS.HIGH.bloomStrength ?? 0.22;
+    } else {
+      const baseStrength = GRAPHICS.HIGH.bloomStrength ?? 0.24;
+      if (bloomPulseTimer > 0) {
+        bloomPulseTimer = Math.max(0, bloomPulseTimer - rawDt);
+        const frac = bloomPulseDuration > 0 ? bloomPulseTimer / bloomPulseDuration : 0;
+        bloomPass.strength = baseStrength + bloomPulseExtra * frac;
+        if (bloomPulseTimer === 0) bloomPulseExtra = 0;
+      } else {
+        bloomPass.strength = baseStrength;
+      }
+    }
+    try {
+      composer.render(rawDt);
+      renderer.setRenderTarget(null);
+      return;
+    } catch {
+      disposeHighComposer();
+      bloomInitFailed = true;
+    }
+  }
+  try {
+    renderer.setRenderTarget(null);
+    renderer.render(scene, camera);
+  } catch {
+    // ignore transient context error
   }
 }
 
@@ -643,6 +746,10 @@ scene.add(rimLight);
 const igrisAmbientLight = new THREE.AmbientLight(0x4d73b8, 0);
 igrisAmbientLight.visible = false;
 scene.add(igrisAmbientLight);
+
+const hubAmbientLight = new THREE.AmbientLight(0xfff4df, 0);
+hubAmbientLight.visible = false;
+scene.add(hubAmbientLight);
 
 function createRadialGlowTexture(size, stops) {
   const c = document.createElement('canvas');
@@ -2705,6 +2812,10 @@ function updateFloatingNumbers(dt) {
 }
 
 function getActivePrimaryTarget() {
+  if (appMode === 'admin_boss' && adminBoss) {
+    if (adminBoss.pcActive && adminBoss.pcEntity.hp > 0) return adminBoss.pcEntity;
+    return adminBoss;
+  }
   if (inDungeon) {
     let firstAlive = null;
     let bestDist = Infinity;
@@ -2724,7 +2835,12 @@ function getActivePrimaryTarget() {
 
 function updateLockReticle() {
   const target = getActivePrimaryTarget();
-  const fighting = inDungeon ? (dungeonFloor >= 2 && target && target.state !== 'DEAD' && target.state !== 'KNEELING' && !target.dissolving) : (wavePhase === 'fighting' && target && target.state !== 'DEAD' && !target.dissolving);
+  const fighting =
+    appMode === 'admin_boss'
+      ? Boolean(adminBoss && target && adminBoss.state !== 'DEAD' && adminBoss.state !== 'ENDING')
+      : inDungeon
+        ? (dungeonFloor >= 2 && target && target.state !== 'DEAD' && target.state !== 'KNEELING' && !target.dissolving)
+        : (wavePhase === 'fighting' && target && target.state !== 'DEAD' && !target.dissolving);
   const show = gameState === 'playing' && lockOn && fighting;
   if (!show) {
     lockReticleEl.hidden = true;
@@ -2792,7 +2908,7 @@ function applyGraphicsQuality(qualityId) {
 
   const pr = preset.fixedPixelRatio !== null
     ? preset.fixedPixelRatio
-    : Math.min(window.devicePixelRatio || 1, preset.pixelRatioCap);
+    : Math.min(window.devicePixelRatio || 1, currentQuality === 'HIGH' ? 1.5 : 1.0);
   renderer.setPixelRatio(isSoftwareGl ? Math.min(pr, 1.0) : pr);
 
   renderer.shadowMap.enabled = !isSoftwareGl && preset.shadowsEnabled;
@@ -2804,6 +2920,42 @@ function applyGraphicsQuality(qualityId) {
       keyLight.shadow.map = null;
     }
   }
+  if (appMode === 'hub' && hubWorld) {
+    applyHubLighting();
+    hubWorld.setQuality(currentQuality);
+    player.setGraphicsQuality(preset);
+    if (igrisAlly) igrisAlly.setGraphicsQuality(preset);
+    particles.setGraphicsQuality(preset);
+    debris.setGraphicsQuality(preset);
+    combat.setGraphicsQuality(preset);
+
+    const hubLabel = `Đồ họa: ${preset.label}`;
+    if (btnGraphics) btnGraphics.textContent = hubLabel;
+    if (btnPauseGraphics) btnPauseGraphics.textContent = hubLabel;
+    document.body.dataset.graphics = currentQuality;
+    renderer.toneMappingExposure = 1.0;
+
+    if (preset.bloomEnabled) {
+      bloomInitFailed = false;
+      ensureHighComposer();
+      if (bloomPass) {
+        bloomPass.threshold = preset.bloomThreshold ?? 1.05;
+        bloomPass.strength = preset.bloomStrength ?? 0.22;
+        bloomPass.radius = preset.bloomRadius ?? 0.32;
+      }
+    } else {
+      bloomPulseTimer = 0;
+      bloomPulseExtra = 0;
+      try {
+        renderer.setRenderTarget(null);
+      } catch {
+        // ignore
+      }
+    }
+    updateViewportSize();
+    return;
+  }
+
   const isIgrisCastle = inDungeon && dungeonMode === 'igris';
   scene.environment = !isIgrisCastle && preset.useStandardMaterial ? getHighEnvMap() : null;
   if (isIgrisCastle) {
@@ -2811,6 +2963,8 @@ function applyGraphicsQuality(qualityId) {
   } else {
     igrisAmbientLight.visible = false;
     igrisAmbientLight.intensity = 0;
+    hubAmbientLight.visible = false;
+    hubAmbientLight.intensity = 0;
     hemiLight.intensity = preset.useStandardMaterial ? 0.62 : 1.15;
     keyLight.intensity = preset.useStandardMaterial ? 1.62 : 1.65;
     rimLight.intensity = preset.useStandardMaterial ? 0.68 : 0.6;
@@ -2883,7 +3037,7 @@ function applyGraphicsQuality(qualityId) {
   combat.setGraphicsQuality(preset);
 
   const label = `Đồ họa: ${preset.label}`;
-  btnGraphics.textContent = label;
+  if (btnGraphics) btnGraphics.textContent = label;
   if (btnPauseGraphics) btnPauseGraphics.textContent = label;
   document.body.dataset.graphics = currentQuality;
   renderer.toneMappingExposure = isIgrisCastle
@@ -2891,6 +3045,7 @@ function applyGraphicsQuality(qualityId) {
     : (inDungeon ? 1.04 : (THEME_EXPOSURES[currentArenaThemeId] ?? 0.96));
 
   if (preset.bloomEnabled) {
+    bloomInitFailed = false;
     ensureHighComposer();
     if (bloomPass) {
       bloomPass.threshold = preset.bloomThreshold ?? 1.05;
@@ -2900,6 +3055,11 @@ function applyGraphicsQuality(qualityId) {
   } else {
     bloomPulseTimer = 0;
     bloomPulseExtra = 0;
+    try {
+      renderer.setRenderTarget(null);
+    } catch {
+      // ignore
+    }
   }
 
   updateViewportSize();
@@ -2907,9 +3067,9 @@ function applyGraphicsQuality(qualityId) {
 
 function syncAudioUI() {
   const muted = sound.muted;
-  iconAudioOn.hidden = muted;
-  iconAudioOff.hidden = !muted;
-  btnAudio.setAttribute('aria-pressed', String(muted));
+  if (iconAudioOn) iconAudioOn.hidden = muted;
+  if (iconAudioOff) iconAudioOff.hidden = !muted;
+  if (btnAudio) btnAudio.setAttribute('aria-pressed', String(muted));
   if (btnPauseAudio) btnPauseAudio.textContent = muted ? 'Âm thanh: Tắt' : 'Âm thanh: Bật';
 }
 
@@ -3151,17 +3311,21 @@ btnPause.addEventListener('click', (e) => {
   else openModal('pause');
 });
 
-btnTitleStages.addEventListener('click', () => {
-  sound.unlock();
-  if (isIntroRunning) return;
-  openModal('stages');
-});
+if (btnTitleStages) {
+  btnTitleStages.addEventListener('click', () => {
+    sound.unlock();
+    if (isIntroRunning) return;
+    openModal('stages');
+  });
+}
 
-btnTitleSkills.addEventListener('click', () => {
-  sound.unlock();
-  if (isIntroRunning) return;
-  openModal('skills');
-});
+if (btnTitleSkills) {
+  btnTitleSkills.addEventListener('click', () => {
+    sound.unlock();
+    if (isIntroRunning) return;
+    openModal('skills');
+  });
+}
 
 if (btnTitleSettings) {
   btnTitleSettings.addEventListener('click', () => {
@@ -3212,11 +3376,26 @@ btnPauseStages.addEventListener('click', () => {
   openModal('stages');
 });
 
+if (btnPauseHub) {
+  btnPauseHub.addEventListener('click', () => {
+    sound.unlock();
+    returnToHubFromGame();
+  });
+}
+
 btnPauseRestart.addEventListener('click', () => {
   sound.unlock();
   activeModal = null;
   pausedFromState = null;
   pauseModal.hidden = true;
+  if (appMode === 'hub') {
+    enterHubMode(true);
+    return;
+  }
+  if (appMode === 'admin_boss') {
+    retryAdminBoss();
+    return;
+  }
   if (inDungeon) {
     if (dungeonMode === 'igris') enterIgrisCorridor();
     else enterDungeonFloor(dungeonFloor);
@@ -3224,6 +3403,45 @@ btnPauseRestart.addEventListener('click', () => {
     startStage(stageIndex, true, false);
   }
 });
+
+if (btnAdminRetryEl) {
+  btnAdminRetryEl.addEventListener('click', () => {
+    sound.unlock();
+    retryAdminBoss();
+  });
+}
+if (btnAdminHubEl) {
+  btnAdminHubEl.addEventListener('click', () => {
+    sound.unlock();
+    exitAdminBossToHub();
+  });
+}
+
+if (hubInteractBtn) {
+  hubInteractBtn.addEventListener('pointerdown', (e) => {
+    e.stopPropagation();
+    e.preventDefault();
+    sound.unlock();
+    triggerHubInteract();
+  });
+}
+
+// Parallax 2.5D nhẹ cho hiệp sĩ trên màn hình mở đầu (chỉ desktop, GPU transform)
+if (screenTitle && titleKnightStage && typeof window !== 'undefined' && !window.matchMedia('(pointer: coarse)').matches) {
+  screenTitle.addEventListener('pointermove', (e) => {
+    if (appMode !== 'title') return;
+    const w = Math.max(1, window.innerWidth);
+    const h = Math.max(1, window.innerHeight);
+    const nx = (e.clientX / w - 0.5) * 2;
+    const ny = (e.clientY / h - 0.5) * 2;
+    titleKnightStage.style.setProperty('--px', `${(nx * 6).toFixed(2)}px`);
+    titleKnightStage.style.setProperty('--py', `${(ny * 6).toFixed(2)}px`);
+  }, { passive: true });
+  screenTitle.addEventListener('pointerleave', () => {
+    titleKnightStage.style.setProperty('--px', '0px');
+    titleKnightStage.style.setProperty('--py', '0px');
+  }, { passive: true });
+}
 
 if (npcInteractBtn) {
   npcInteractBtn.addEventListener('pointerdown', (e) => {
@@ -3353,19 +3571,23 @@ btnNextStage.addEventListener('click', () => {
   startStage(stageIndex + 1, true, false);
 });
 
-btnGraphics.addEventListener('click', (e) => {
-  sound.unlock();
-  e.currentTarget.blur();
-  applyGraphicsQuality(currentQuality === 'HIGH' ? 'LOW' : 'HIGH');
-});
+if (btnGraphics) {
+  btnGraphics.addEventListener('click', (e) => {
+    sound.unlock();
+    e.currentTarget.blur();
+    applyGraphicsQuality(currentQuality === 'HIGH' ? 'LOW' : 'HIGH');
+  });
+}
 
-btnAudio.addEventListener('click', (e) => {
-  sound.unlock();
-  sound.toggleMute();
-  syncAudioUI();
-  sound.playUiClick();
-  e.currentTarget.blur();
-});
+if (btnAudio) {
+  btnAudio.addEventListener('click', (e) => {
+    sound.unlock();
+    sound.toggleMute();
+    syncAudioUI();
+    sound.playUiClick();
+    e.currentTarget.blur();
+  });
+}
 
 // Chuẩn đóng mọi pop-up: nút × góc trên phải + bấm nền mờ bên ngoài
 document.querySelectorAll('[data-close-modal="true"]').forEach((btn) => {
@@ -3376,11 +3598,15 @@ document.querySelectorAll('[data-close-modal="true"]').forEach((btn) => {
   });
 });
 
-for (const backdrop of [blessingSelectModal, blessingDetailModal, skillShopModal, stageSelectModal, pauseModal, devModal, stageClearModal, screenEnd, npcDialogueModal, demonUnlockModal]) {
+for (const backdrop of [blessingSelectModal, blessingDetailModal, skillShopModal, stageSelectModal, pauseModal, devModal, stageClearModal, screenEnd, npcDialogueModal, demonUnlockModal, adminResultModalEl]) {
   if (!backdrop) continue;
   backdrop.addEventListener('click', (e) => {
     if (e.target === backdrop) {
       sound.unlock();
+      if (backdrop === adminResultModalEl) {
+        exitAdminBossToHub();
+        return;
+      }
       closeActiveModal();
     }
   });
@@ -3465,7 +3691,9 @@ function handleDevCodeSubmit() {
   player.setEquippedFruit(progress.equippedFruit);
   player.setEquippedSword(progress.equippedSword);
   player.setDemonMoonStyle(progress.hasDemonMoonStyle);
-  player.setEquippedSkin(progress.equippedSkin);
+  if (appMode !== 'hub' || !hubPreviewSkinId) {
+    player.setEquippedSkin(progress.equippedSkin);
+  }
   playerHpLag = player.maxHp;
   syncCoinUI();
   syncBlessingHud();
@@ -3515,10 +3743,16 @@ if (btnDevJumpBoss) {
       dungeonFloor = 0;
       restoreIslandLightingAndSky();
     }
+    if (appMode === 'hub') {
+      disposeHubWorld();
+      restoreGameKeyLightFrustum();
+      restoreIslandLightingAndSky();
+      setAppMode('game');
+    }
     const fromTitle = pausedFromState === 'title' || gameState === 'title';
     devModal.hidden = true;
     activeModal = null;
-    if (fromTitle) {
+    if (fromTitle || appMode !== 'game') {
       pausedFromState = null;
       startStage(stageIndex, true, false);
     } else {
@@ -3794,7 +4028,19 @@ if (window.visualViewport) {
 }
 
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-canvas.addEventListener('webglcontextlost', (e) => e.preventDefault());
+canvas.addEventListener('webglcontextlost', (e) => {
+  e.preventDefault();
+  contextLost = true;
+  disposeHighComposer();
+});
+canvas.addEventListener('webglcontextrestored', () => {
+  contextLost = false;
+  bloomInitFailed = false;
+  if (currentQuality === 'HIGH') {
+    ensureHighComposer();
+  }
+  updateViewportSize();
+});
 
 // ===== Điều khiển thích nghi (Bàn phím / Chuột & Đa chạm PointerEvent) =====
 const keysHeld = new Set();
@@ -3964,6 +4210,7 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (!e.repeat && (e.code === 'KeyC' || e.code === 'Tab')) {
+    if (appMode !== 'game') return;
     if (progress.activeBlessing) {
       if (activeModal === 'blessing_detail') closeActiveModal();
       else openModal('blessing_detail');
@@ -3971,6 +4218,7 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (!e.repeat && e.code === 'KeyK') {
+    if (appMode !== 'game') return;
     if (activeModal === 'skills') closeActiveModal();
     else openModal('skills');
     return;
@@ -3979,7 +4227,7 @@ window.addEventListener('keydown', (e) => {
   if (gameState === 'paused' || gameState === 'intro') return;
 
   if (gameState === 'title') {
-    if (e.code === 'Enter' || e.code === 'Space') startGameWithIntro(true);
+    if (e.code === 'Enter' || e.code === 'Space') enterHubMode(true);
     return;
   }
   if (gameState === 'stage_clear') {
@@ -4004,6 +4252,12 @@ window.addEventListener('keydown', (e) => {
 
   keysHeld.add(e.code);
   if (!e.repeat) {
+    if (appMode === 'hub') {
+      if (e.code === 'KeyE') {
+        triggerHubInteract();
+      }
+      return;
+    }
     if (e.code === 'KeyE') {
       if (inDungeon && dungeonMode === 'igris' && dungeonSubState === 'igris_kneeling' && ariseAttemptsDone < 3) {
         triggerAriseAttempt();
@@ -4090,6 +4344,16 @@ function handleMouseUp(e) {
   }
   if (gameState !== 'playing') return;
   if (!wasDrag && elapsedMs < CAMERA.clickMaxMs) {
+    if (appMode === 'hub') {
+      if (btn === 0 && hubWorld) {
+        const pt = toAppCoords(e.clientX, e.clientY);
+        const ndcX = (pt.x / Math.max(1, viewportW)) * 2 - 1;
+        const ndcY = -(pt.y / Math.max(1, viewportH)) * 2 + 1;
+        const hit = hubWorld.raycastDummy(ndcX, ndcY);
+        if (hit) applyHubSkinPreview(hit.skinId, hit.skinName);
+      }
+      return;
+    }
     if (btn === 0) player.requestAction('attack');
     else if (btn === 1) toggleLockOn();
     else if (btn === 2) player.requestAction('parry');
@@ -4165,7 +4429,11 @@ function updateJoystickPointer(cx, cy) {
   joystickBase.classList.toggle('is-sprinting', joystickState.sprinting);
 }
 
-// Vuốt xoay camera nửa phải màn hình
+// Vuốt xoay camera nửa phải màn hình (và chạm nhanh vào dummy skin tại Sảnh Chung)
+let camSwipeStartX = 0;
+let camSwipeStartY = 0;
+let camSwipeDownTime = 0;
+let camSwipeDragged = false;
 cameraSwipeZone.addEventListener('pointerdown', (e) => {
   sound.unlock();
   if (gameState !== 'playing' || camSwipeState.pointerId !== null) return;
@@ -4174,6 +4442,10 @@ cameraSwipeZone.addEventListener('pointerdown', (e) => {
   camSwipeState.pointerId = e.pointerId;
   camSwipeState.lastX = pt.x;
   camSwipeState.lastY = pt.y;
+  camSwipeStartX = pt.x;
+  camSwipeStartY = pt.y;
+  camSwipeDownTime = performance.now();
+  camSwipeDragged = false;
   try {
     cameraSwipeZone.setPointerCapture(e.pointerId);
   } catch {
@@ -4185,6 +4457,9 @@ cameraSwipeZone.addEventListener('pointermove', (e) => {
   if (e.pointerId !== camSwipeState.pointerId) return;
   e.preventDefault();
   const pt = toAppCoords(e.clientX, e.clientY);
+  if (Math.hypot(pt.x - camSwipeStartX, pt.y - camSwipeStartY) >= CAMERA.dragThresholdPx) {
+    camSwipeDragged = true;
+  }
   const dx = pt.x - camSwipeState.lastX;
   const dy = pt.y - camSwipeState.lastY;
   camSwipeState.lastX = pt.x;
@@ -4194,7 +4469,17 @@ cameraSwipeZone.addEventListener('pointermove', (e) => {
 
 function releaseCamSwipe(e) {
   if (e.pointerId !== camSwipeState.pointerId) return;
+  const wasDrag = camSwipeDragged;
+  const elapsedMs = performance.now() - camSwipeDownTime;
   camSwipeState.pointerId = null;
+  camSwipeDragged = false;
+  if (appMode === 'hub' && gameState === 'playing' && !wasDrag && elapsedMs < CAMERA.clickMaxMs && hubWorld) {
+    const pt = toAppCoords(e.clientX, e.clientY);
+    const ndcX = (pt.x / Math.max(1, viewportW)) * 2 - 1;
+    const ndcY = -(pt.y / Math.max(1, viewportH)) * 2 + 1;
+    const hit = hubWorld.raycastDummy(ndcX, ndcY);
+    if (hit) applyHubSkinPreview(hit.skinId, hit.skinName);
+  }
 }
 cameraSwipeZone.addEventListener('pointerup', releaseCamSwipe);
 cameraSwipeZone.addEventListener('pointercancel', releaseCamSwipe);
@@ -4213,7 +4498,7 @@ function bindActionButton(btn, onTrigger) {
     } catch {
       // ignore
     }
-    if (gameState === 'playing') {
+    if (gameState === 'playing' && appMode === 'game') {
       onTrigger();
       triggerHaptic(12);
     }
@@ -4256,6 +4541,25 @@ btnLock.addEventListener('pointerup', clearLockBtn);
 btnLock.addEventListener('pointercancel', clearLockBtn);
 
 // ===== Trạng thái trò chơi, 25 Màn chơi, Xu, Chỉ số & Cửa hàng Skill =====
+let appMode = 'title'; // 'title' | 'hub' | 'game' | 'admin_boss'
+let hubPreviewSkinId = null;
+let hubWorld = null;
+let hubElapsed = 0;
+let hubCamYOffset = 0;
+let hubSkinToastTimer = 0;
+let hubPortalEntered = false;
+let hubTransitioning = false;
+let hubActiveInteract = null;
+
+// ===== Trạng thái riêng cho chế độ thử thách Boss Admin (Admin Thăng) =====
+let adminArena = null;
+let adminBoss = null;
+let adminElapsed = 0;
+let adminDialogueTimer = 0;
+let adminTimers = [];
+let adminIntroRunning = false;
+let adminDefeatHandled = false;
+
 let gameState = 'title'; // 'title' | 'intro' | 'playing' | 'paused' | 'stage_clear' | 'gameover'
 let pausedFromState = null;
 let activeModal = null; // 'stats' | 'skills' | 'stages' | 'pause' | null
@@ -5033,6 +5337,8 @@ function setIslandWorldVisible(visible) {
     if (boss.hazardRoot) boss.hazardRoot.visible = false;
     if (boss.portalGroup) boss.portalGroup.visible = false;
   }
+  if (sanctuaryNpc && sanctuaryNpc.group) sanctuaryNpc.group.visible = visible;
+  if (heraldNpc && heraldNpc.group) heraldNpc.group.visible = visible;
 }
 
 function restoreIslandLightingAndSky() {
@@ -7114,6 +7420,26 @@ function completeDemonMoonUnlock() {
 }
 
 function syncSoundAmbience() {
+  if (appMode === 'admin_boss') {
+    const active = gameState === 'playing' || (gameState === 'paused' && pausedFromState === 'playing');
+    sound.setAmbienceState({
+      active,
+      bossActive: Boolean(active && adminBoss && adminBoss.state !== 'DEAD' && adminBoss.state !== 'ENDING'),
+      ducked: gameState !== 'playing',
+    });
+    // Tái sử dụng final-battle.mp3 có sẵn (getBgmTrackForStage(25, true) => 'milestone')
+    sound.setBgmContext(25, true, active || adminIntroRunning);
+    return;
+  }
+  if (appMode === 'hub') {
+    sound.setAmbienceState({
+      active: false,
+      bossActive: false,
+      ducked: gameState !== 'playing',
+    });
+    sound.setBgmContext(1, false, true);
+    return;
+  }
   const inActivePlay = gameState === 'playing' || (gameState === 'paused' && pausedFromState === 'playing');
   let bossAlive = false;
   if (inActivePlay) {
@@ -7173,13 +7499,24 @@ function openModal(kind) {
   } else if (kind === 'pause') {
     syncAudioUI();
     btnPauseGraphics.textContent = `Đồ họa: ${GRAPHICS[currentQuality].label}`;
-    btnPauseRestart.hidden = pausedFromState === 'title';
+    btnPauseRestart.hidden = (appMode !== 'game' && appMode !== 'admin_boss') || pausedFromState === 'title';
+    btnPauseRestart.textContent = appMode === 'admin_boss' ? 'Thử lại' : 'Chơi lại màn';
+    if (btnPauseHub) {
+      btnPauseHub.hidden = appMode !== 'game' && appMode !== 'admin_boss';
+      btnPauseHub.textContent = appMode === 'admin_boss' ? 'Về Sảnh Chung' : 'Về Sảnh';
+    }
+    if (btnPauseSkills) btnPauseSkills.hidden = appMode !== 'game';
+    if (btnPauseStages) btnPauseStages.hidden = appMode !== 'game';
     setDevFeedback(isDevModeActive() ? 'Đã kích hoạt chế độ kiểm thử' : '', isDevModeActive() ? 'success' : '');
   }
   syncSoundAmbience();
 }
 
 function closeActiveModal() {
+  if (activeModal === 'admin_result') {
+    exitAdminBossToHub();
+    return;
+  }
   if (gameState === 'paused') {
     if (activeModal === 'demon_unlock') {
       completeDemonMoonUnlock();
@@ -7202,6 +7539,7 @@ function closeActiveModal() {
     if (devModal) devModal.hidden = true;
     if (npcDialogueModal) npcDialogueModal.hidden = true;
     if (demonUnlockModal) demonUnlockModal.hidden = true;
+    if (adminResultModalEl) adminResultModalEl.hidden = true;
     activeModal = null;
     const target = pausedFromState || 'playing';
     pausedFromState = null;
@@ -7232,6 +7570,7 @@ function closeActiveModal() {
       return;
     }
     if (lastOutcome === 'victory') {
+      setAppMode('title');
       gameState = 'title';
       document.body.dataset.state = 'title';
       screenTitle.hidden = false;
@@ -7509,7 +7848,613 @@ function showEndScreen(outcome) {
   syncSoundAmbience();
 }
 
-btnStart.addEventListener('click', () => startGameWithIntro(true));
+// ===== Điều phối 3 trạng thái độc lập: 'title' | 'hub' | 'game' =====
+function setAppMode(mode) {
+  appMode = mode;
+  document.body.dataset.appMode = mode;
+  if (hubZonePill) hubZonePill.hidden = mode !== 'hub';
+  if (mode !== 'hub') {
+    if (hubInteractBtn) hubInteractBtn.hidden = true;
+    if (hubSkinToast) hubSkinToast.hidden = true;
+    hubSkinToastTimer = 0;
+    hubActiveInteract = null;
+  }
+}
+
+function showHubSkinToast(text, duration = 3.2) {
+  if (!hubSkinToast) return;
+  hubSkinToast.textContent = text;
+  hubSkinToast.hidden = false;
+  hubSkinToastTimer = duration;
+}
+
+function disposeHubWorld() {
+  if (hubWorld) {
+    hubWorld.dispose();
+    hubWorld = null;
+  }
+  hubPortalEntered = false;
+  hubActiveInteract = null;
+  hubCamYOffset = 0;
+}
+
+function applyHubLighting() {
+  const preset = GRAPHICS[currentQuality];
+  igrisAmbientLight.visible = false;
+  igrisAmbientLight.intensity = 0;
+  hubAmbientLight.visible = true;
+  hubAmbientLight.color.setHex(0xfff5e4);
+  hubAmbientLight.intensity = preset.useStandardMaterial ? 0.34 : 0.62;
+  hemiLight.color.setHex(0xa8dbff);
+  hemiLight.groundColor.setHex(0x7c7462);
+  hemiLight.intensity = preset.useStandardMaterial ? 0.72 : 1.05;
+
+  keyLight.color.setHex(0xfff7e6);
+  keyLight.intensity = preset.useStandardMaterial ? 1.92 : 1.55;
+  keyLight.position.set(24, 48, 22);
+  keyLight.shadow.camera.left = -42;
+  keyLight.shadow.camera.right = 42;
+  keyLight.shadow.camera.top = 42;
+  keyLight.shadow.camera.bottom = -42;
+  keyLight.shadow.camera.near = 10;
+  keyLight.shadow.camera.far = 115;
+  keyLight.shadow.camera.updateProjectionMatrix();
+
+  rimLight.color.setHex(0xcbe8ff);
+  rimLight.intensity = preset.useStandardMaterial ? 0.56 : 0.45;
+  scene.background.setHex(0x88c9ff);
+  if (preset.fogEnabled) {
+    fog.color.setHex(0xcde7ff);
+    fog.density = 0.0028;
+    scene.fog = fog;
+  } else {
+    scene.fog = null;
+  }
+  scene.environment = preset.useStandardMaterial ? getHighEnvMap() : null;
+  renderer.toneMappingExposure = 1.0;
+}
+
+function restoreGameKeyLightFrustum() {
+  hubAmbientLight.visible = false;
+  hubAmbientLight.intensity = 0;
+  keyLight.position.set(16, 36, 12);
+  keyLight.shadow.camera.left = -20.5;
+  keyLight.shadow.camera.right = 20.5;
+  keyLight.shadow.camera.top = 20.5;
+  keyLight.shadow.camera.bottom = -20.5;
+  keyLight.shadow.camera.near = 12;
+  keyLight.shadow.camera.far = 68;
+  keyLight.shadow.camera.updateProjectionMatrix();
+}
+
+function applyHubSkinPreview(skinId, skinName) {
+  if (appMode !== 'hub' || !skinId) return;
+  // CHỈ dùng thử tại Sảnh — tuyệt đối KHÔNG ghi vào ownedSkins / equippedSkin / localStorage
+  hubPreviewSkinId = skinId;
+  player.setEquippedSkin(skinId);
+  if (hubWorld) hubWorld.setPreviewSkinHighlight(skinId);
+  sound.playUiClick();
+  showHubSkinToast(`Đang dùng thử: ${skinName} (chỉ áp dụng tại Sảnh — vào game sẽ về skin đã sở hữu)`, 3.4);
+}
+
+function readAdminRecord() {
+  let wins = 0;
+  let best = null;
+  try {
+    wins = Math.max(0, Math.floor(Number(window.localStorage?.getItem(ADMIN_BOSS_CONFIG.storageWinsKey)) || 0));
+    const rawBest = window.localStorage?.getItem(ADMIN_BOSS_CONFIG.storageBestTimeKey);
+    if (rawBest !== null && rawBest !== '') {
+      const n = Number(rawBest);
+      if (Number.isFinite(n) && n > 0) best = n;
+    }
+  } catch {
+    wins = 0;
+    best = null;
+  }
+  return { wins, best };
+}
+
+function saveAdminWinRecord(elapsedSec) {
+  const prev = readAdminRecord();
+  const wins = prev.wins + 1;
+  const best = prev.best === null ? elapsedSec : Math.min(prev.best, elapsedSec);
+  try {
+    window.localStorage?.setItem(ADMIN_BOSS_CONFIG.storageWinsKey, String(wins));
+    window.localStorage?.setItem(ADMIN_BOSS_CONFIG.storageBestTimeKey, best.toFixed(2));
+  } catch {
+    // ignore storage errors
+  }
+  return { wins, best };
+}
+
+function clearAdminTimers() {
+  for (let i = 0; i < adminTimers.length; i++) {
+    window.clearTimeout(adminTimers[i]);
+  }
+  adminTimers.length = 0;
+}
+
+function showAdminDialogue(text, duration = 3.2) {
+  if (!adminDialogueBoxEl || !adminDialogueTextEl) return;
+  adminDialogueTextEl.textContent = text;
+  adminDialogueBoxEl.hidden = false;
+  adminDialogueTimer = duration;
+}
+
+function hideAdminOverlays() {
+  if (sharinganIntroEl) sharinganIntroEl.hidden = true;
+  if (adminDialogueBoxEl) adminDialogueBoxEl.hidden = true;
+  if (adminPcHudEl) adminPcHudEl.hidden = true;
+  if (adminErrorOverlayEl) adminErrorOverlayEl.hidden = true;
+  if (adminResultModalEl) adminResultModalEl.hidden = true;
+  if (hubAdminTitleEl) hubAdminTitleEl.hidden = true;
+  adminDialogueTimer = 0;
+}
+
+function playSharinganIntroSfx() {
+  if (sound.muted) return;
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    if (!sound.ctx) sound.ctx = new AudioCtx();
+    const ctx = sound.ctx;
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+    const now = ctx.currentTime;
+
+    // 1. Deep ominous whoosh sweep
+    const oscLow = ctx.createOscillator();
+    const gainLow = ctx.createGain();
+    oscLow.type = 'sawtooth';
+    oscLow.frequency.setValueAtTime(160, now);
+    oscLow.frequency.exponentialRampToValueAtTime(42, now + 1.5);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(750, now);
+    lp.frequency.exponentialRampToValueAtTime(180, now + 1.5);
+    gainLow.gain.setValueAtTime(0.001, now);
+    gainLow.gain.linearRampToValueAtTime(0.24, now + 0.14);
+    gainLow.gain.exponentialRampToValueAtTime(0.001, now + 1.85);
+    oscLow.connect(lp).connect(gainLow).connect(ctx.destination);
+    oscLow.start(now);
+    oscLow.stop(now + 1.9);
+
+    // 2. Metallic spinning Sharingan ring ping
+    const oscRing = ctx.createOscillator();
+    const gainRing = ctx.createGain();
+    oscRing.type = 'triangle';
+    oscRing.frequency.setValueAtTime(880, now + 0.18);
+    oscRing.frequency.exponentialRampToValueAtTime(1320, now + 0.52);
+    oscRing.frequency.exponentialRampToValueAtTime(640, now + 1.75);
+    gainRing.gain.setValueAtTime(0.001, now + 0.18);
+    gainRing.gain.linearRampToValueAtTime(0.14, now + 0.34);
+    gainRing.gain.exponentialRampToValueAtTime(0.001, now + 1.95);
+    oscRing.connect(gainRing).connect(ctx.destination);
+    oscRing.start(now + 0.18);
+    oscRing.stop(now + 2.0);
+  } catch {
+    // ignore Web Audio failure
+  }
+}
+
+function disposeAdminBossWorld() {
+  clearAdminTimers();
+  adminIntroRunning = false;
+  if (adminBoss) {
+    adminBoss.dispose();
+    adminBoss = null;
+  }
+  if (adminArena) {
+    adminArena.dispose();
+    adminArena = null;
+  }
+  hideAdminOverlays();
+  if (camera.far !== 220) {
+    camera.far = 220;
+    camera.updateProjectionMatrix();
+  }
+}
+
+function applyAdminLighting() {
+  const preset = GRAPHICS[currentQuality];
+  igrisAmbientLight.visible = false;
+  igrisAmbientLight.intensity = 0;
+  hubAmbientLight.visible = true;
+  hubAmbientLight.color.setHex(0xd8c8ff);
+  hubAmbientLight.intensity = preset.useStandardMaterial ? 0.58 : 0.85;
+  hemiLight.color.setHex(0xd8b4fe);
+  hemiLight.groundColor.setHex(0x3a3248);
+  hemiLight.intensity = preset.useStandardMaterial ? 0.78 : 1.05;
+  keyLight.color.setHex(0xfff1f2);
+  keyLight.intensity = preset.useStandardMaterial ? 1.85 : 1.65;
+  keyLight.position.set(18, 42, 22);
+  rimLight.color.setHex(0x38bdf8);
+  rimLight.intensity = preset.useStandardMaterial ? 0.85 : 0.65;
+  if (skyMesh) skyMesh.visible = false;
+  if (mysticSkyMesh) mysticSkyMesh.visible = false;
+  scene.background.setHex(0x28144a);
+  scene.fog = null;
+  if (camera.far < 650) {
+    camera.far = 650;
+    camera.updateProjectionMatrix();
+  }
+  renderer.toneMappingExposure = 1.05;
+}
+
+function triggerHubInteract() {
+  if (appMode !== 'hub' || gameState !== 'playing' || !hubActiveInteract || hubTransitioning) return;
+  if (hubActiveInteract.kind === 'gate') {
+    enterGameFromHubGate(true);
+  } else if (hubActiveInteract.kind === 'admin_gate') {
+    startAdminBossIntro();
+  } else if (hubActiveInteract.kind === 'skin') {
+    applyHubSkinPreview(hubActiveInteract.skinId, hubActiveInteract.skinName);
+  }
+}
+
+function startAdminBossIntro() {
+  if (hubTransitioning || adminIntroRunning) return;
+  hubTransitioning = true;
+  adminIntroRunning = true;
+  clearAdminTimers();
+  clearAllInputs();
+  sound.unlock();
+  playSharinganIntroSfx();
+  if (sharinganIntroEl) {
+    sharinganIntroEl.hidden = false;
+    // Trigger fresh animation replay
+    const eyeWrap = sharinganIntroEl.querySelector('.sharingan-eye-wrap');
+    if (eyeWrap) {
+      eyeWrap.style.animation = 'none';
+      void eyeWrap.offsetWidth;
+      eyeWrap.style.animation = '';
+    }
+  }
+  adminTimers.push(
+    window.setTimeout(() => {
+      enterAdminBossMode();
+      if (sharinganIntroEl) sharinganIntroEl.hidden = true;
+      adminIntroRunning = false;
+      hubTransitioning = false;
+    }, 2350),
+  );
+}
+
+function enterAdminBossMode() {
+  hubPreviewSkinId = null;
+  disposeHubWorld();
+  disposeAdminBossWorld();
+  if (inDungeon) {
+    disposeDungeonFloor();
+    inDungeon = false;
+    dungeonMode = 'demon_moon';
+    igrisZone = 'none';
+    dungeonFloor = 0;
+    dungeonSubState = 'none';
+  }
+  disposeStageSpecialSky();
+  setIslandWorldVisible(false);
+  if (distantRuinsMesh) distantRuinsMesh.visible = false;
+  if (oceanGlintMesh) oceanGlintMesh.visible = false;
+  if (sanctuaryNpc && sanctuaryNpc.group) sanctuaryNpc.group.visible = false;
+  if (heraldNpc && heraldNpc.group) heraldNpc.group.visible = false;
+  if (boss && boss.group) boss.group.visible = false;
+  particles.reset();
+  debris.reset();
+  vfx.reset();
+  clearFloatingNumbers();
+  lockOn = false;
+  syncLockOnUI();
+
+  adminArena = buildAdminArena({ scene, renderer });
+  adminBoss = new AdminThangBoss(scene, {
+    onDialogue: (text, dur) => showAdminDialogue(text, dur),
+    onPhase2: () => {
+      showCallout('ADMIN OVERRIDE', true, 1.4);
+      bossBarTrackEl?.classList.add('is-phase2');
+      triggerBloomPulse(0.38, 0.2);
+    },
+    onPcSummon: (timerVal) => {
+      if (adminPcHudEl) adminPcHudEl.hidden = false;
+      if (adminPcTimerEl) adminPcTimerEl.textContent = `${timerVal.toFixed(1)}s`;
+      if (adminPcFillEl) adminPcFillEl.style.transform = 'scaleX(1)';
+      showCallout('PHÁ MÁY TÍNH (1 HP)!', true, 1.8);
+    },
+    onPcTimerUpdate: (cur, max) => {
+      if (adminPcTimerEl) adminPcTimerEl.textContent = `${cur.toFixed(1)}s`;
+      if (adminPcFillEl) adminPcFillEl.style.transform = `scaleX(${Math.max(0, cur / max).toFixed(3)})`;
+    },
+    onPcBroken: () => {
+      if (adminPcHudEl) adminPcHudEl.hidden = true;
+      showCallout('HỦY CODE THÀNH CÔNG!', false, 1.5);
+      combat.addShake(0.65);
+      particles.spawnSparks(adminBoss?.pcEntity.x || 3.2, 1.8, adminBoss?.pcEntity.z || -11.4, 24, 0x38ef7d);
+    },
+    onCodeDeleteDefeat: () => {
+      if (adminPcHudEl) adminPcHudEl.hidden = true;
+      if (isDevModeActive()) {
+        showCallout('DEV CHẶN XÓA PLAYER!', false, 1.5);
+        return;
+      }
+      if (adminErrorOverlayEl) adminErrorOverlayEl.hidden = false;
+      sound.playDefeat();
+      adminTimers.push(
+        window.setTimeout(() => {
+          if (adminErrorOverlayEl) adminErrorOverlayEl.hidden = true;
+          handleAdminDefeat();
+        }, 1250),
+      );
+    },
+    onEndingStart: () => {
+      if (adminPcHudEl) adminPcHudEl.hidden = true;
+      lockOn = false;
+      syncLockOnUI();
+    },
+    onEndingComplete: () => {
+      const rec = saveAdminWinRecord(adminElapsed);
+      if (adminStatTimeEl) adminStatTimeEl.textContent = formatTime(adminElapsed);
+      if (adminStatBestEl) adminStatBestEl.textContent = formatTime(rec.best);
+      if (adminStatWinsEl) adminStatWinsEl.textContent = String(rec.wins);
+      if (adminResultModalEl) adminResultModalEl.hidden = false;
+      activeModal = 'admin_result';
+      gameState = 'paused';
+      document.body.dataset.state = 'paused';
+      clearAllInputs();
+      sound.playVictory();
+      syncSoundAmbience();
+    },
+    onSound: (kind) => {
+      if (kind === 'pc_summon') sound.playPortal(false);
+      else if (kind === 'pc_break') sound.playPillarShatter();
+      else if (kind === 'portal') sound.playPortal(true);
+    },
+  });
+
+  setAppMode('admin_boss');
+  applyAdminLighting();
+  adminElapsed = 0;
+  adminDefeatHandled = false;
+
+  player.setBoundsHandlers(adminArena.clampBounds, adminArena.cameraPull);
+  player.setStageContext(Math.max(15, STAGES[stageIndex]?.id || 15), progress.activeBlessing, true);
+  player.setEquippedFruit(progress.equippedFruit);
+  player.setEquippedSword(progress.equippedSword);
+  player.setDemonMoonStyle(progress.hasDemonMoonStyle);
+  player.setEquippedSkin(progress.equippedSkin);
+  player.setEquippedSlot(progress.hasDemonMoonStyle ? 'brawler' : 'sword');
+  player.reset();
+  player.x = 0;
+  player.z = 11.5;
+  player.yaw = Math.PI;
+  player.camYaw = 0;
+  player.camTargetYaw = 0;
+  player.camPitch = 0.08;
+  player.camTargetPitch = 0.08;
+  player.group.position.set(player.x, 0, player.z);
+  player.group.rotation.y = player.yaw;
+
+  igrisAlly.setVisible(Boolean(progress.hasIgrisShadow));
+  if (progress.hasIgrisShadow) igrisAlly.spawnBehindPlayer(player);
+
+  if (bossHudEl) {
+    bossHudEl.classList.remove('is-minion', 'is-summoning', 'is-corridor', 'is-dungeon');
+  }
+  if (bossBarTrackEl) bossBarTrackEl.classList.remove('is-phase2');
+  if (stageProgressPillEl) stageProgressPillEl.textContent = 'THỬ THÁCH ?? · ĐẢO ĐÁ HUYỀN BÍ';
+  if (bossNameEl) bossNameEl.textContent = ADMIN_BOSS_CONFIG.name;
+  if (bossHpNumEl) bossHpNumEl.textContent = `${adminBoss.hp} / ${adminBoss.maxHp}`;
+
+  gameState = 'playing';
+  document.body.dataset.state = 'playing';
+  activeModal = null;
+  pausedFromState = null;
+  if (pauseModal) pauseModal.hidden = true;
+  if (adminResultModalEl) adminResultModalEl.hidden = true;
+  syncFruitAndWeaponHUD();
+  syncSoundAmbience();
+}
+
+function handleAdminDefeat() {
+  if (adminDefeatHandled || appMode !== 'admin_boss') return;
+  adminDefeatHandled = true;
+  const rec = readAdminRecord();
+  if (adminStatTimeEl) adminStatTimeEl.textContent = formatTime(adminElapsed);
+  if (adminStatBestEl) adminStatBestEl.textContent = rec.best !== null ? formatTime(rec.best) : '--:--';
+  if (adminStatWinsEl) adminStatWinsEl.textContent = String(rec.wins);
+  const titleEl = document.getElementById('admin-result-title');
+  const noteEl = document.getElementById('admin-result-note');
+  if (titleEl) titleEl.textContent = 'Thất bại trước Admin Thăng';
+  if (noteEl) noteEl.textContent = 'Hãy né các vạch đỏ và đánh vỡ Máy Tính Của Admin (1 HP) trong 7 giây!';
+  if (adminResultModalEl) adminResultModalEl.hidden = false;
+  activeModal = 'admin_result';
+  gameState = 'paused';
+  document.body.dataset.state = 'paused';
+  clearAllInputs();
+  syncSoundAmbience();
+}
+
+function retryAdminBoss() {
+  const titleEl = document.getElementById('admin-result-title');
+  const noteEl = document.getElementById('admin-result-note');
+  if (titleEl) titleEl.textContent = 'Hoàn thành thử thách Boss Admin';
+  if (noteEl) noteEl.innerHTML = 'Đã mở danh hiệu trang trí <strong>[Kẻ Hạ Admin]</strong> tại Sảnh Chung (chế độ thử thách không thưởng xu hay chỉ số).';
+  if (adminResultModalEl) adminResultModalEl.hidden = true;
+  activeModal = null;
+  pausedFromState = null;
+  startAdminBossIntro();
+}
+
+function exitAdminBossToHub() {
+  disposeAdminBossWorld();
+  enterHubMode(true);
+}
+
+function enterHubMode(fromGesture = true) {
+  if (fromGesture) sound.unlock();
+  if (hubTransitioning) return;
+  clearIntroTimers();
+  disposeAdminBossWorld();
+  isIntroRunning = false;
+  clearAllInputs();
+  clearFloatingNumbers();
+  setBrowserTipOpen(false);
+  if (document.activeElement && document.activeElement.blur) {
+    document.activeElement.blur();
+  }
+
+  // Dọn sạch cảnh game / hầm ngục trước khi dựng Sảnh Chung (chỉ 1 cảnh hoạt động)
+  if (inDungeon) {
+    disposeDungeonFloor();
+    inDungeon = false;
+    dungeonMode = 'demon_moon';
+    igrisZone = 'none';
+    dungeonFloor = 0;
+    dungeonSubState = 'none';
+  }
+  disposeStageSpecialSky();
+  setIslandWorldVisible(false);
+  if (distantRuinsMesh) distantRuinsMesh.visible = false;
+  if (oceanGlintMesh) oceanGlintMesh.visible = false;
+  if (sanctuaryNpc && sanctuaryNpc.group) sanctuaryNpc.group.visible = false;
+  if (heraldNpc && heraldNpc.group) heraldNpc.group.visible = false;
+  if (boss && boss.group) boss.group.visible = false;
+  particles.reset();
+  debris.reset();
+  vfx.reset();
+  lockOn = false;
+  syncLockOnUI();
+  if (lockReticleEl) lockReticleEl.hidden = true;
+  if (npcInteractBtn) npcInteractBtn.hidden = true;
+  if (ariseHudWrap) ariseHudWrap.hidden = true;
+
+  // Luôn reset skin dùng thử và nạp đúng skin thật từ progress
+  hubPreviewSkinId = null;
+  hubElapsed = 0;
+  hubCamYOffset = 0;
+  hubPortalEntered = false;
+  hubActiveInteract = null;
+
+  disposeHubWorld();
+  hubWorld = createHubWorld({ scene, renderer, camera, PlayerClass: Player });
+  hubWorld.build(currentQuality);
+
+  setAppMode('hub');
+  applyHubLighting();
+
+  player.setBoundsHandlers(hubWorld.clampBounds, hubWorld.cameraPull);
+  player.setStageContext(1, progress.activeBlessing, false);
+  player.setEquippedFruit(progress.equippedFruit);
+  player.setEquippedSword(progress.equippedSword);
+  player.setDemonMoonStyle(progress.hasDemonMoonStyle);
+  player.setEquippedSkin(progress.equippedSkin);
+  player.setEquippedSlot('sword');
+  player.reset();
+  player.x = HUB_CONFIG.spawnX;
+  player.z = HUB_CONFIG.spawnZ;
+  player.yaw = Math.PI;
+  player.camYaw = 0;
+  player.camTargetYaw = 0;
+  player.camPitch = 0.08;
+  player.camTargetPitch = 0.08;
+  player.group.position.set(player.x, hubWorld.getGroundHeight(player.x, player.z), player.z);
+  player.group.rotation.y = player.yaw;
+
+  if (progress.hasIgrisShadow) {
+    igrisAlly.spawnBehindPlayer(player);
+    igrisAlly.setVisible(true);
+  } else {
+    igrisAlly.setVisible(false);
+  }
+
+  gameState = 'playing';
+  document.body.dataset.state = 'playing';
+  activeModal = null;
+  pausedFromState = null;
+  pendingOutcome = null;
+  endBeatTimer = 0;
+  if (screenTitle) {
+    screenTitle.hidden = true;
+    screenTitle.classList.remove('is-fading-out');
+  }
+  if (introOverlay) {
+    introOverlay.classList.remove('is-visible');
+    introOverlay.hidden = true;
+  }
+  if (screenEnd) screenEnd.hidden = true;
+  if (stageClearModal) stageClearModal.hidden = true;
+  if (blessingSelectModal) blessingSelectModal.hidden = true;
+  if (blessingDetailModal) blessingDetailModal.hidden = true;
+  if (skillShopModal) skillShopModal.hidden = true;
+  if (stageSelectModal) stageSelectModal.hidden = true;
+  if (pauseModal) pauseModal.hidden = true;
+  if (devModal) devModal.hidden = true;
+  if (npcDialogueModal) npcDialogueModal.hidden = true;
+  if (demonUnlockModal) demonUnlockModal.hidden = true;
+
+  syncCoinUI();
+  syncDevUI();
+  syncSoundAmbience();
+  sound.playUiClick();
+  showHubSkinToast('Chào mừng đến Sảnh Chung · Bước vào cổng đá phía Bắc để chơi 25 Màn', 3.4);
+}
+
+function enterGameFromHubGate(fromGesture = true) {
+  if (fromGesture) sound.unlock();
+  if (hubTransitioning) return;
+  hubTransitioning = true;
+  clearIntroTimers();
+  clearAllInputs();
+  sound.playPortal(true);
+
+  if (introOverlay) {
+    introOverlay.hidden = false;
+    introOverlay.classList.remove('is-visible');
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        introOverlay.classList.add('is-visible');
+      });
+    });
+  }
+
+  introTimers.push(
+    window.setTimeout(() => {
+      // Hủy sạch Hub World & xóa skin dùng thử trước khi vào game
+      hubPreviewSkinId = null;
+      disposeHubWorld();
+      restoreGameKeyLightFrustum();
+      setAppMode('game');
+      restoreIslandLightingAndSky();
+      if (distantRuinsMesh) distantRuinsMesh.visible = Boolean(GRAPHICS[currentQuality].useStandardMaterial);
+      if (oceanGlintMesh) oceanGlintMesh.visible = Boolean(GRAPHICS[currentQuality].oceanSpecular);
+      startStage(0, false, true);
+      hubTransitioning = false;
+      if (introOverlay) {
+        introOverlay.hidden = false;
+        introOverlay.classList.remove('is-visible');
+        introTimers.push(
+          window.setTimeout(() => {
+            introOverlay.hidden = true;
+          }, 340),
+        );
+      }
+    }, 900),
+  );
+}
+
+function returnToHubFromGame() {
+  activeModal = null;
+  pausedFromState = null;
+  if (pauseModal) pauseModal.hidden = true;
+  if (skillShopModal) skillShopModal.hidden = true;
+  if (stageSelectModal) stageSelectModal.hidden = true;
+  if (blessingSelectModal) blessingSelectModal.hidden = true;
+  if (blessingDetailModal) blessingDetailModal.hidden = true;
+  if (devModal) devModal.hidden = true;
+  if (npcDialogueModal) npcDialogueModal.hidden = true;
+  if (demonUnlockModal) demonUnlockModal.hidden = true;
+  enterHubMode(true);
+}
+
+btnStart.addEventListener('click', () => enterHubMode(true));
 btnRetry.addEventListener('click', () => {
   const replayFromStart = lastOutcome === 'victory';
   startStage(replayFromStart ? 0 : stageIndex, true, replayFromStart);
@@ -7531,7 +8476,139 @@ function updateComboPips(pips, state, comboResetTimer, activeIdx) {
   }
 }
 
+// ===== Hiệu ứng thanh máu động: trễ trắng kem (0.25s dừng + 0.45s ease-out), chớp sáng, rung ±3px & số -X nổi =====
+const playerBarAnim = {
+  key: 'player',
+  lastHp: 100,
+  lastMaxHp: 100,
+  lagHp: 100,
+  lagStartHp: 100,
+  holdTimer: 0,
+  easeElapsed: 0,
+  easing: false,
+  initialized: false,
+};
+const bossBarAnim = {
+  key: '',
+  lastHp: 100,
+  lastMaxHp: 100,
+  lagHp: 100,
+  lagStartHp: 100,
+  holdTimer: 0,
+  easeElapsed: 0,
+  easing: false,
+  initialized: false,
+};
+
+function spawnBarDamagePopup(layerEl, pctPos, amount, isBoss) {
+  if (!layerEl || amount < 1) return;
+  // Giới hạn tối đa 5 popup đồng thời để tránh tạo quá nhiều DOM node
+  while (layerEl.childElementCount >= 5) {
+    layerEl.firstElementChild?.remove();
+  }
+  const el = document.createElement('span');
+  el.className = isBoss ? 'vital-dmg-pop is-boss' : 'vital-dmg-pop';
+  el.textContent = `-${Math.round(amount)}`;
+  el.style.left = `${Math.max(6, Math.min(94, pctPos)).toFixed(1)}%`;
+  let removed = false;
+  const cleanup = () => {
+    if (removed) return;
+    removed = true;
+    el.remove();
+  };
+  el.addEventListener('animationend', cleanup, { once: true });
+  window.setTimeout(cleanup, 760);
+  layerEl.appendChild(el);
+}
+
+function triggerBarHitFx(trackEl, flashEl) {
+  if (flashEl) {
+    flashEl.classList.remove('is-flashing');
+    void flashEl.offsetWidth;
+    flashEl.classList.add('is-flashing');
+  }
+  if (trackEl) {
+    trackEl.classList.remove('is-hit-shake');
+    void trackEl.offsetWidth;
+    trackEl.classList.add('is-hit-shake');
+  }
+}
+
+function updateAnimatedHpBar(state, rawHp, rawMaxHp, rawDt, opts) {
+  const maxHp = Math.max(1, Number(rawMaxHp) || 1);
+  const hp = Math.max(0, Math.min(maxHp, Number(rawHp) || 0));
+  const { key, trackEl, fillEl, lagEl, flashEl, dmgLayerEl, isBoss, suppressPopup } = opts;
+
+  if (!state.initialized || state.key !== key || maxHp !== state.lastMaxHp) {
+    state.initialized = true;
+    state.key = key;
+    state.lastHp = hp;
+    state.lastMaxHp = maxHp;
+    state.lagHp = hp;
+    state.lagStartHp = hp;
+    state.holdTimer = 0;
+    state.easeElapsed = 0;
+    state.easing = false;
+    if (dmgLayerEl) dmgLayerEl.textContent = '';
+  } else if (hp < state.lastHp - 0.5) {
+    const lost = state.lastHp - hp;
+    const prevRatio = state.lastHp / maxHp;
+    const curRatio = hp / maxHp;
+    if (state.lagHp < state.lastHp) {
+      state.lagHp = state.lastHp;
+    }
+    state.lagStartHp = state.lagHp;
+    state.holdTimer = 0.25;
+    state.easeElapsed = 0;
+    state.easing = false;
+    if (!suppressPopup && lost >= 1) {
+      triggerBarHitFx(trackEl, flashEl);
+      const midPct = ((prevRatio + curRatio) * 0.5) * 100;
+      spawnBarDamagePopup(dmgLayerEl, midPct, lost, isBoss);
+    }
+  } else if (hp > state.lastHp + 0.5) {
+    // Hồi máu / reset: kéo thanh trễ lên ngay cùng thanh chính
+    state.lagHp = Math.max(state.lagHp, hp);
+    state.lagStartHp = state.lagHp;
+    state.holdTimer = 0;
+    state.easing = false;
+  }
+
+  state.lastHp = hp;
+
+  if (state.lagHp > hp) {
+    if (state.holdTimer > 0) {
+      state.holdTimer = Math.max(0, state.holdTimer - rawDt);
+      if (state.holdTimer === 0) {
+        state.lagStartHp = state.lagHp;
+        state.easeElapsed = 0;
+        state.easing = true;
+      }
+    } else if (state.easing) {
+      state.easeElapsed += rawDt;
+      const t = Math.min(1, state.easeElapsed / 0.45);
+      // ease-out cubic: mượt nhẹ như Blox Fruits
+      const eased = 1 - Math.pow(1 - t, 3);
+      state.lagHp = state.lagStartHp + (hp - state.lagStartHp) * eased;
+      if (t >= 1) {
+        state.lagHp = hp;
+        state.easing = false;
+      }
+    }
+  } else {
+    state.lagHp = hp;
+    state.holdTimer = 0;
+    state.easing = false;
+  }
+
+  const ratio = Math.max(0, Math.min(1, hp / maxHp));
+  const lagRatio = Math.max(ratio, Math.min(1, state.lagHp / maxHp));
+  if (fillEl) fillEl.style.transform = `scaleX(${ratio.toFixed(4)})`;
+  if (lagEl) lagEl.style.transform = `scaleX(${lagRatio.toFixed(4)})`;
+}
+
 function updateHud(rawDt) {
+  if (appMode !== 'game') return;
   const st = STAGES[stageIndex];
   let barHp = boss.hp;
   let barMaxHp = boss.maxHp;
@@ -7644,30 +8721,45 @@ function updateHud(rawDt) {
     }
   }
 
-  const lagK = 1 - Math.exp(-3.2 * rawDt);
-  bossHpLag += (barHp - bossHpLag) * lagK;
-  playerHpLag += (player.hp - playerHpLag) * lagK;
-
-  const bossRatio = barMaxHp > 0 ? Math.max(0, Math.min(1, barHp / barMaxHp)) : 0;
-  const bossLagRatio = barMaxHp > 0 ? Math.max(bossRatio, Math.min(1, bossHpLag / barMaxHp)) : 0;
-  bossHpFillEl.style.transform = `scaleX(${bossRatio.toFixed(4)})`;
-  bossHpLagEl.style.transform = `scaleX(${bossLagRatio.toFixed(4)})`;
+  const curBossKey = inDungeon ? `d-${dungeonMode}-${dungeonFloor}-${igrisZone}-${dungeonSubState}` : `s-${stageIndex}-${waveIndex}`;
+  updateAnimatedHpBar(bossBarAnim, barHp, barMaxHp, rawDt, {
+    key: curBossKey,
+    trackEl: bossBarTrackEl,
+    fillEl: bossHpFillEl,
+    lagEl: bossHpLagEl,
+    flashEl: bossHpFlashEl,
+    dmgLayerEl: bossHpDmgLayerEl,
+    isBoss: true,
+    suppressPopup: isSummoning || !barMaxHp,
+  });
+  bossHpLag = bossBarAnim.lagHp;
   document.body.dataset.bossPhase = String(!inDungeon && isBossWave ? boss.phase : 1);
 
-  const playerRatio = Math.max(0, Math.min(1, player.hp / player.maxHp));
-  const playerLagRatio = Math.max(playerRatio, Math.min(1, playerHpLag / player.maxHp));
-  playerHpFillEl.style.transform = `scaleX(${playerRatio.toFixed(4)})`;
-  playerHpLagEl.style.transform = `scaleX(${playerLagRatio.toFixed(4)})`;
-  playerHpFillEl.classList.toggle('is-low', playerRatio <= 0.3);
-  playerHpNumEl.textContent = `${Math.ceil(player.hp)} / ${player.maxHp}`;
+  const playerRatio = player.maxHp > 0 ? Math.max(0, Math.min(1, player.hp / player.maxHp)) : 0;
+  updateAnimatedHpBar(playerBarAnim, player.hp, player.maxHp, rawDt, {
+    key: 'player',
+    trackEl: playerHpTrackEl,
+    fillEl: playerHpFillEl,
+    lagEl: playerHpLagEl,
+    flashEl: playerHpFlashEl,
+    dmgLayerEl: playerHpDmgLayerEl,
+    isBoss: false,
+    suppressPopup: isDevModeActive() || gameState !== 'playing',
+  });
+  playerHpLag = playerBarAnim.lagHp;
+  if (playerHpFillEl) playerHpFillEl.classList.toggle('is-low', playerRatio < 0.25);
+  if (playerHpTrackEl) playerHpTrackEl.classList.toggle('is-low', playerRatio < 0.25);
+  if (playerHpNumEl) playerHpNumEl.textContent = `Máu ${Math.ceil(player.hp)}/${player.maxHp}`;
 
-  const staminaRatio = Math.max(0, Math.min(1, player.stamina / player.maxStamina));
-  playerStaminaFillEl.style.transform = `scaleX(${staminaRatio.toFixed(4)})`;
-  playerStaminaNumEl.textContent = `${Math.floor(player.stamina)}`;
-  playerStaminaTrackEl.classList.toggle('is-depleted', player.staminaFlashTimer > 0);
+  const staminaRatio = player.maxStamina > 0 ? Math.max(0, Math.min(1, player.stamina / player.maxStamina)) : 0;
+  if (playerStaminaFillEl) playerStaminaFillEl.style.transform = `scaleX(${staminaRatio.toFixed(4)})`;
+  if (playerStaminaNumEl) playerStaminaNumEl.textContent = `Thể lực ${Math.floor(player.stamina)}/${player.maxStamina}`;
+  if (playerStaminaTrackEl) playerStaminaTrackEl.classList.toggle('is-depleted', player.staminaFlashTimer > 0);
 
-  lowHpVignetteEl.style.opacity = gameState === 'playing' && playerRatio <= 0.32 ? String((0.32 - playerRatio) / 0.32 * 0.9) : '0';
-  buffIndicatorEl.hidden = !player.empowered;
+  if (lowHpVignetteEl) {
+    lowHpVignetteEl.style.opacity = gameState === 'playing' && playerRatio < 0.25 ? String((0.25 - playerRatio) / 0.25 * 0.9) : '0';
+  }
+  if (buffIndicatorEl) buffIndicatorEl.hidden = !player.empowered;
 
   // Hồi chiêu Phản đòn
   const parryFrac = Math.max(0, Math.min(1, player.parryCooldown / PLAYER.parry.cooldown));
@@ -7766,6 +8858,200 @@ function afterDraw(cb) {
 function tick(now) {
   const rawDt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
   lastTime = now;
+
+  if (appMode === 'hub' && hubWorld) {
+    hubElapsed += rawDt;
+    hubWorld.update(rawDt, hubElapsed);
+
+    if (hubSkinToastTimer > 0) {
+      hubSkinToastTimer = Math.max(0, hubSkinToastTimer - rawDt);
+      if (hubSkinToastTimer === 0 && hubSkinToast) {
+        hubSkinToast.hidden = true;
+      }
+    }
+
+    if (gameState === 'playing' && !hubTransitioning) {
+      updateKeyboardMove();
+      const isSprintRequested =
+        joystickState.sprinting ||
+        keysHeld.has('ControlLeft') ||
+        keysHeld.has('ControlRight') ||
+        keysHeld.has('ShiftLeft') ||
+        keysHeld.has('ShiftRight');
+
+      player.update(rawDt, rawDt, moveInput, null, sound, null, isSprintRequested, null, false);
+      const groundY = hubWorld.getGroundHeight(player.x, player.z);
+      player.group.position.y = groundY;
+
+      if (progress.hasIgrisShadow) {
+        igrisAlly.setVisible(true);
+        igrisAlly.update(rawDt, rawDt, player, null, null, true, sound, particles, spawnDamageNumber);
+        if (igrisAlly.group) {
+          igrisAlly.group.position.y = hubWorld.getGroundHeight(igrisAlly.x ?? player.x, igrisAlly.z ?? player.z);
+        }
+      }
+
+      const interact = hubWorld.getNearestInteractable(player.x, player.z);
+      hubActiveInteract = interact;
+      if (hubInteractBtn && hubInteractLabel) {
+        if (interact) {
+          hubInteractLabel.textContent = interact.label;
+          hubInteractBtn.hidden = false;
+        } else {
+          hubInteractBtn.hidden = true;
+        }
+      }
+      if (interact && interact.autoEnter && !hubPortalEntered) {
+        hubPortalEntered = true;
+        if (interact.kind === 'admin_gate') {
+          startAdminBossIntro();
+        } else {
+          enterGameFromHubGate(false);
+        }
+      }
+
+      // Hiển thị danh hiệu trang trí [Kẻ Hạ Admin] trên đầu nhân vật tại Sảnh nếu đã thắng >= 1 lần
+      if (hubAdminTitleEl) {
+        const rec = readAdminRecord();
+        if (rec.wins >= 1) {
+          _projVec.set(player.x, groundY + 2.55, player.z).project(camera);
+          if (_projVec.z >= -1 && _projVec.z <= 1) {
+            hubAdminTitleEl.hidden = false;
+            hubAdminTitleEl.style.left = `${((_projVec.x * 0.5 + 0.5) * viewportW).toFixed(1)}px`;
+            hubAdminTitleEl.style.top = `${((-_projVec.y * 0.5 + 0.5) * viewportH).toFixed(1)}px`;
+          } else {
+            hubAdminTitleEl.hidden = true;
+          }
+        } else {
+          hubAdminTitleEl.hidden = true;
+        }
+      }
+
+      player.updateCamera(camera, rawDt, null, null, { x: 0, y: 0, z: 0 }, 0, false, false);
+      hubCamYOffset += (groundY - hubCamYOffset) * (1 - Math.exp(-10 * rawDt));
+      camera.position.y += hubCamYOffset;
+    } else if (gameState === 'paused') {
+      if (hubInteractBtn) hubInteractBtn.hidden = true;
+      if (hubAdminTitleEl) hubAdminTitleEl.hidden = true;
+    }
+
+    if (lockReticleEl) lockReticleEl.hidden = true;
+    renderCurrentFrame(rawDt, true);
+    if (isSoftwareGl) {
+      afterDraw(() => tick(performance.now()));
+    } else {
+      requestAnimationFrame(tick);
+    }
+    return;
+  }
+
+  // ===== Vòng lặp riêng cho chế độ thử thách Boss Admin (Admin Thăng) =====
+  if (appMode === 'admin_boss' && adminArena && adminBoss) {
+    if (adminDialogueTimer > 0) {
+      adminDialogueTimer = Math.max(0, adminDialogueTimer - rawDt);
+      if (adminDialogueTimer === 0 && adminDialogueBoxEl) {
+        adminDialogueBoxEl.hidden = true;
+      }
+    }
+
+    if (gameState === 'playing') {
+      adminElapsed += rawDt;
+      adminArena.update(rawDt, adminElapsed, camera.position);
+      updateKeyboardMove();
+      const isSprintRequested =
+        joystickState.sprinting ||
+        keysHeld.has('ControlLeft') ||
+        keysHeld.has('ControlRight') ||
+        keysHeld.has('ShiftLeft') ||
+        keysHeld.has('ShiftRight');
+      const simDt = combat.updateTiming(rawDt);
+      const targets = adminBoss.getActiveTargets();
+
+      if (simDt > 0) {
+        player.update(
+          simDt,
+          rawDt,
+          moveInput,
+          targets.length > 0 ? targets : adminBoss,
+          sound,
+          () => combat.tryTriggerPerfectDodge(player, adminBoss),
+          isSprintRequested,
+          null,
+          lockOn,
+        );
+        adminBoss.update(simDt, rawDt, player, sound, particles, (shake) => combat.addShake(shake));
+        if (targets.length > 0) {
+          combat.updateFruitEffects(simDt, player, targets, null);
+          combat.resolveCombat(player, targets, null);
+        }
+        if (progress.hasIgrisShadow) {
+          igrisAlly.setVisible(true);
+          const allyTarget = adminBoss.pcActive ? adminBoss.pcEntity : adminBoss;
+          igrisAlly.update(simDt, rawDt, player, allyTarget, lockOn ? allyTarget : null, adminBoss.state === 'ENDING', sound, particles, spawnDamageNumber);
+        }
+        particles.update(simDt);
+        debris.update(simDt);
+        vfx.update(simDt, camera, particles);
+
+        if (player.state === 'dead' && !adminDefeatHandled) {
+          sound.playDefeat();
+          handleAdminDefeat();
+        }
+      }
+
+      // Cập nhật thanh máu Boss Admin Thăng & thanh Máu/Thể lực người chơi
+      if (bossNameEl) bossNameEl.textContent = ADMIN_BOSS_CONFIG.name;
+      if (bossHpNumEl) bossHpNumEl.textContent = `${Math.ceil(adminBoss.hp)} / ${adminBoss.maxHp}`;
+      updateAnimatedHpBar(bossBarAnim, adminBoss.hp, adminBoss.maxHp, rawDt, {
+        key: 'admin-thang',
+        trackEl: bossBarTrackEl,
+        fillEl: bossHpFillEl,
+        lagEl: bossHpLagEl,
+        flashEl: bossHpFlashEl,
+        dmgLayerEl: bossHpDmgLayerEl,
+        isBoss: true,
+        suppressPopup: false,
+      });
+      const pRatio = player.maxHp > 0 ? Math.max(0, Math.min(1, player.hp / player.maxHp)) : 0;
+      updateAnimatedHpBar(playerBarAnim, player.hp, player.maxHp, rawDt, {
+        key: 'player',
+        trackEl: playerHpTrackEl,
+        fillEl: playerHpFillEl,
+        lagEl: playerHpLagEl,
+        flashEl: playerHpFlashEl,
+        dmgLayerEl: playerHpDmgLayerEl,
+        isBoss: false,
+        suppressPopup: isDevModeActive() || gameState !== 'playing',
+      });
+      if (playerHpFillEl) playerHpFillEl.classList.toggle('is-low', pRatio < 0.25);
+      if (playerHpTrackEl) playerHpTrackEl.classList.toggle('is-low', pRatio < 0.25);
+      if (playerHpNumEl) playerHpNumEl.textContent = `Máu ${Math.ceil(player.hp)}/${player.maxHp}`;
+      const sRatio = player.maxStamina > 0 ? Math.max(0, Math.min(1, player.stamina / player.maxStamina)) : 0;
+      if (playerStaminaFillEl) playerStaminaFillEl.style.transform = `scaleX(${sRatio.toFixed(4)})`;
+      if (playerStaminaNumEl) playerStaminaNumEl.textContent = `Thể lực ${Math.floor(player.stamina)}/${player.maxStamina}`;
+
+      if (calloutTimer > 0) {
+        calloutTimer -= rawDt;
+        if (calloutTimer <= 0) calloutBannerEl.classList.remove('is-visible');
+      }
+
+      const camTarget = adminBoss.pcActive ? adminBoss.pcEntity : adminBoss;
+      player.updateCamera(camera, rawDt, camTarget, null, combat.shakeOffset, combat.shakeRoll, false, lockOn);
+      updateLockReticle();
+      updateFloatingNumbers(rawDt);
+    } else {
+      adminArena.update(rawDt, adminElapsed, camera.position);
+      if (lockReticleEl) lockReticleEl.hidden = true;
+    }
+
+    renderCurrentFrame(rawDt, false);
+    if (isSoftwareGl) {
+      afterDraw(() => tick(performance.now()));
+    } else {
+      requestAnimationFrame(tick);
+    }
+    return;
+  }
 
   const tSec = now * 0.0005;
   if (!inDungeon) {
@@ -8061,20 +9347,7 @@ function tick(now) {
     updateFloatingNumbers(rawDt);
   }
 
-  if (currentQuality === 'HIGH' && composer && bloomPass) {
-    const baseStrength = GRAPHICS.HIGH.bloomStrength ?? 0.24;
-    if (bloomPulseTimer > 0) {
-      bloomPulseTimer = Math.max(0, bloomPulseTimer - rawDt);
-      const frac = bloomPulseDuration > 0 ? bloomPulseTimer / bloomPulseDuration : 0;
-      bloomPass.strength = baseStrength + bloomPulseExtra * frac;
-      if (bloomPulseTimer === 0) bloomPulseExtra = 0;
-    } else {
-      bloomPass.strength = baseStrength;
-    }
-    composer.render(rawDt);
-  } else {
-    renderer.render(scene, camera);
-  }
+  renderCurrentFrame(rawDt, false);
 
   if (isSoftwareGl) {
     afterDraw(() => tick(performance.now()));

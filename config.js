@@ -1024,10 +1024,10 @@ export const GRAPHICS = {
   HIGH: {
     id: 'HIGH',
     label: 'Cao',
-    pixelRatioCap: 1.75,
+    pixelRatioCap: 1.5,
     fixedPixelRatio: null,
     shadowsEnabled: true,
-    shadowMapSize: 2048,
+    shadowMapSize: 1024,
     textureSize: 1024,
     sparkPoolSize: 96,
     dustPoolSize: 64,
