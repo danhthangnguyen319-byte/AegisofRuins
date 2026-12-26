@@ -3228,15 +3228,31 @@ body.is-rotated .title-boss-art {
   }
 }
 
-/* Chế độ kiểm thử DEV (ẩn hoàn toàn khi chưa kích hoạt) */
+/* Chế độ kiểm thử DEV */
 .dev-code-row {
   display: flex;
-  align-items: center;
-  gap: 8px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
   width: 100%;
   padding-top: 10px;
   margin-top: 2px;
   border-top: 1px solid rgba(214, 158, 76, 0.22);
+}
+
+.dev-code-caption {
+  font-size: 12px;
+  font-weight: 600;
+  color: rgba(244, 236, 223, 0.82);
+  text-align: left;
+  letter-spacing: 0.01em;
+}
+
+.dev-code-inputs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
 }
 
 .dev-code-input {
@@ -4662,20 +4678,20 @@ body.is-rotated[data-app-mode="admin_boss"] .boss-hp-num {
 
 .admin-dialogue-box {
   position: fixed;
-  top: calc(96px + var(--sat));
+  top: calc(76px + var(--sat));
   left: 50%;
   transform: translateX(-50%);
   z-index: 28;
-  max-width: min(88vw, 520px);
-  padding: 7px 14px;
-  border-radius: 10px;
-  background: rgba(8, 8, 12, 0.86);
-  border: 1.5px solid rgba(255, 42, 68, 0.75);
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55);
+  max-width: min(86vw, 480px);
+  padding: 6px 13px;
+  border-radius: 6px;
+  background: #121622;
+  border: 1px solid rgba(255, 68, 92, 0.74);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.68);
   color: #f8fafc;
   font-size: 13px;
   font-weight: 700;
-  line-height: 1.35;
+  line-height: 1.38;
   text-align: center;
   pointer-events: none !important;
 }
@@ -4788,15 +4804,41 @@ body.is-rotated[data-app-mode="admin_boss"] .boss-hp-num {
   text-align: center;
 }
 
+@media (max-width: 720px) {
+  .admin-dialogue-box {
+    top: calc(136px + var(--sat));
+    max-width: min(92vw, 420px);
+    font-size: 12px;
+    padding: 5px 11px;
+  }
+
+  .admin-pc-hud {
+    top: calc(184px + var(--sat));
+  }
+}
+
+@media (max-height: 540px), (max-width: 900px) and (orientation: landscape) {
+  .admin-dialogue-box {
+    top: calc(92px + var(--sat));
+    font-size: 11.5px;
+    padding: 5px 10px;
+    max-width: min(76vw, 430px);
+  }
+
+  .admin-pc-hud {
+    top: calc(134px + var(--sat));
+  }
+}
+
 body.is-rotated .admin-dialogue-box {
-  top: calc(74px + var(--sat));
+  top: calc(92px + var(--sat));
   font-size: 11.5px;
   padding: 5px 10px;
   max-width: 72vw;
 }
 
 body.is-rotated .admin-pc-hud {
-  top: calc(114px + var(--sat));
+  top: calc(134px + var(--sat));
   width: min(68vw, 260px);
 }
 
@@ -5516,5 +5558,341 @@ body.is-rotated .admin-fb-textarea {
   font-size: 13px;
 }
 
+/* ===== Pop-up thoại NPC / Đồ vật phong cách Blox Fruits (1 dải ngang đáy màn hình) ===== */
+.overlay-screen.overlay-screen--dialogue {
+  justify-content: flex-end;
+  align-items: center;
+  background: rgba(8, 11, 18, 0.14);
+  padding: 12px calc(16px + var(--sar)) calc(18px + var(--sab)) calc(16px + var(--sal));
+}
 
+body[data-app-mode="game"] .overlay-screen.overlay-screen--dialogue,
+body[data-app-mode="admin_boss"] .overlay-screen.overlay-screen--dialogue {
+  padding-bottom: calc(114px + var(--sab));
+}
 
+.modal-card.bf-dialogue-card {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1.95fr) minmax(150px, 0.95fr);
+  align-items: stretch;
+  gap: 12px;
+  width: min(860px, 100%);
+  max-height: min(44vh, 248px);
+  padding: 12px 42px 12px 16px;
+  background: #141923;
+  border: 1.5px solid #2d374c;
+  border-radius: 8px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.72);
+  overflow: hidden;
+}
+
+.modal-card.npc-dialogue-card.bf-dialogue-card {
+  background: #141923;
+  border-color: #6b2837;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.74);
+}
+
+.modal-card.npc-dialogue-card.is-igris-theme.bf-dialogue-card {
+  background: #141923;
+  border-color: #534388;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.74);
+}
+
+.modal-card.town-dialogue-card.bf-dialogue-card {
+  background: #141923;
+  border-color: #2f3b52;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.74);
+}
+
+.bf-dialogue-close {
+  top: 6px;
+  right: 6px;
+  width: 28px;
+  height: 28px;
+  font-size: 18px;
+  border-radius: 5px;
+  background: #1c2434;
+  border: 1px solid #334155;
+  color: #e2e8f0;
+}
+
+.bf-dialogue-close:hover {
+  background: #b8421e;
+  border-color: #f8fafc;
+  color: #ffffff;
+}
+
+.bf-dialogue-left {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 4px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.bf-dialogue-kicker {
+  margin: 0;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #94a3b8;
+  text-align: left;
+}
+
+.bf-dialogue-speaker,
+.modal-card.npc-dialogue-card.bf-dialogue-card .npc-dialogue-title,
+.modal-card.npc-dialogue-card.is-igris-theme.bf-dialogue-card .npc-dialogue-title,
+.modal-card.town-dialogue-card.bf-dialogue-card .town-speaker {
+  margin: 0;
+  font-size: clamp(14px, 2vw, 17px);
+  font-weight: 800;
+  color: #ffffff;
+  text-align: left;
+  text-shadow: none;
+  line-height: 1.2;
+}
+
+.bf-dialogue-text,
+.modal-card.npc-dialogue-card.bf-dialogue-card .npc-dialogue-body,
+.modal-card.town-dialogue-card.bf-dialogue-card .town-dialogue-text {
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: 44px;
+  max-height: 22vh;
+  overflow-y: auto;
+  margin: 2px 0 0;
+  padding: 7px 10px;
+  background: #0c1018;
+  border: 1px solid #232d40;
+  border-radius: 5px;
+  font-size: clamp(12px, 1.5vw, 13.5px);
+  line-height: 1.42;
+  color: #f1f5f9;
+  text-align: left;
+  white-space: pre-line;
+  gap: 6px;
+}
+
+.bf-dialogue-text p {
+  margin: 0 0 6px;
+}
+
+.bf-dialogue-text p:last-child {
+  margin-bottom: 0;
+}
+
+.bf-dialogue-left .town-dialogue-hint {
+  margin-top: 2px;
+  padding: 5px 8px;
+  font-size: 11.5px;
+  line-height: 1.35;
+  border-radius: 5px;
+}
+
+.bf-dialogue-right {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  max-height: 100%;
+  overflow-y: auto;
+}
+
+.bf-dialogue-right .npc-dialogue-actions,
+.bf-dialogue-right .town-dialogue-choices {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  margin: 0;
+}
+
+.bf-dialogue-right .npc-dialogue-actions button,
+.bf-dialogue-right .town-choice-btn {
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  height: auto;
+  padding: 7px 10px;
+  border-radius: 6px;
+  font-family: var(--font-ui);
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.25;
+  text-align: center;
+  text-transform: none;
+  letter-spacing: 0.01em;
+  white-space: normal;
+  word-break: break-word;
+  touch-action: manipulation;
+  background: #1e2638;
+  border: 1px solid #3c4a66;
+  color: #f8fafc;
+  box-shadow: none;
+}
+
+.bf-dialogue-right .npc-dialogue-actions button:hover,
+.bf-dialogue-right .town-choice-btn:hover {
+  background: #2a354d;
+  border-color: #64748b;
+  transform: none;
+}
+
+.bf-dialogue-right .npc-dialogue-actions button:active,
+.bf-dialogue-right .town-choice-btn:active {
+  transform: scale(0.98);
+}
+
+.bf-dialogue-right .town-choice-btn.is-primary {
+  background: #2563eb;
+  border-color: #60a5fa;
+  color: #ffffff;
+}
+
+.bf-dialogue-right .town-choice-btn.is-primary:hover {
+  background: #1d4ed8;
+  border-color: #93c5fd;
+}
+
+.bf-dialogue-right .town-choice-btn.is-danger,
+.bf-dialogue-right .npc-crimson-cta {
+  background: #b91c1c;
+  border-color: #f87171;
+  color: #ffffff;
+  box-shadow: none;
+}
+
+.bf-dialogue-right .town-choice-btn.is-danger:hover,
+.bf-dialogue-right .npc-crimson-cta:hover {
+  background: #991b1b;
+  border-color: #fca5a5;
+}
+
+.bf-dialogue-right .npc-igris-cta {
+  background: #5b21b6 !important;
+  border-color: #a78bfa !important;
+  color: #ffffff !important;
+  box-shadow: none !important;
+}
+
+.bf-dialogue-right .town-seal-row {
+  gap: 5px;
+}
+
+.bf-dialogue-right .town-seal-btn {
+  min-height: 48px;
+  padding: 5px 4px;
+  font-size: 11px;
+  border-radius: 6px;
+}
+
+@media (max-width: 640px) {
+  .overlay-screen.overlay-screen--dialogue {
+    padding: 8px calc(10px + var(--sar)) calc(14px + var(--sab)) calc(10px + var(--sal));
+  }
+
+  body[data-app-mode="game"] .overlay-screen.overlay-screen--dialogue,
+  body[data-app-mode="admin_boss"] .overlay-screen.overlay-screen--dialogue {
+    padding-bottom: calc(96px + var(--sab));
+  }
+
+  .modal-card.bf-dialogue-card {
+    grid-template-columns: minmax(0, 1.6fr) minmax(116px, 1fr);
+    gap: 8px;
+    padding: 10px 36px 10px 12px;
+    max-height: min(46vh, 232px);
+  }
+
+  .bf-dialogue-right .npc-dialogue-actions button,
+  .bf-dialogue-right .town-choice-btn {
+    min-height: 34px;
+    padding: 6px 8px;
+    font-size: 11.5px;
+  }
+}
+
+@media (max-height: 540px), (max-width: 900px) and (orientation: landscape) {
+  .overlay-screen.overlay-screen--dialogue {
+    padding: 6px calc(10px + var(--sar)) calc(8px + var(--sab)) calc(10px + var(--sal));
+  }
+
+  body[data-app-mode="game"] .overlay-screen.overlay-screen--dialogue,
+  body[data-app-mode="admin_boss"] .overlay-screen.overlay-screen--dialogue {
+    padding-bottom: calc(82px + var(--sab));
+  }
+
+  .modal-card.bf-dialogue-card {
+    grid-template-columns: minmax(0, 1.85fr) minmax(134px, 0.9fr);
+    gap: 8px;
+    padding: 8px 36px 8px 12px;
+    max-height: min(50vh, 178px);
+  }
+
+  .bf-dialogue-speaker,
+  .modal-card.npc-dialogue-card.bf-dialogue-card .npc-dialogue-title,
+  .modal-card.town-dialogue-card.bf-dialogue-card .town-speaker {
+    font-size: 13.5px;
+  }
+
+  .bf-dialogue-text,
+  .modal-card.npc-dialogue-card.bf-dialogue-card .npc-dialogue-body,
+  .modal-card.town-dialogue-card.bf-dialogue-card .town-dialogue-text {
+    min-height: 36px;
+    max-height: 98px;
+    padding: 5px 8px;
+    font-size: 12px;
+    line-height: 1.35;
+  }
+
+  .bf-dialogue-right .npc-dialogue-actions button,
+  .bf-dialogue-right .town-choice-btn {
+    min-height: 32px;
+    padding: 5px 8px;
+    font-size: 11.5px;
+  }
+}
+
+body.is-rotated .overlay-screen.overlay-screen--dialogue {
+  padding: 6px calc(10px + var(--sar)) calc(8px + var(--sab)) calc(10px + var(--sal));
+}
+
+body.is-rotated[data-app-mode="game"] .overlay-screen.overlay-screen--dialogue,
+body.is-rotated[data-app-mode="admin_boss"] .overlay-screen.overlay-screen--dialogue {
+  padding-bottom: calc(82px + var(--sab));
+}
+
+body.is-rotated .modal-card.bf-dialogue-card {
+  grid-template-columns: minmax(0, 1.85fr) minmax(134px, 0.9fr);
+  gap: 8px;
+  padding: 8px 36px 8px 12px;
+  max-height: min(50vh, 178px);
+}
+
+body.is-rotated .bf-dialogue-speaker,
+body.is-rotated .modal-card.npc-dialogue-card.bf-dialogue-card .npc-dialogue-title,
+body.is-rotated .modal-card.town-dialogue-card.bf-dialogue-card .town-speaker {
+  font-size: 13.5px;
+}
+
+body.is-rotated .bf-dialogue-text,
+body.is-rotated .modal-card.npc-dialogue-card.bf-dialogue-card .npc-dialogue-body,
+body.is-rotated .modal-card.town-dialogue-card.bf-dialogue-card .town-dialogue-text {
+  min-height: 36px;
+  max-height: 98px;
+  padding: 5px 8px;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+body.is-rotated .bf-dialogue-right .npc-dialogue-actions button,
+body.is-rotated .bf-dialogue-right .town-choice-btn {
+  min-height: 32px;
+  padding: 5px 8px;
+  font-size: 11.5px;
+}

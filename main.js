@@ -3002,7 +3002,7 @@ function applyGraphicsQuality(qualityId) {
     if (btnGraphics) btnGraphics.textContent = hubLabel;
     if (btnPauseGraphics) btnPauseGraphics.textContent = hubLabel;
     document.body.dataset.graphics = currentQuality;
-    renderer.toneMappingExposure = 1.0;
+    renderer.toneMappingExposure = 1.06;
 
     if (preset.bloomEnabled) {
       bloomInitFailed = false;
@@ -3015,11 +3015,7 @@ function applyGraphicsQuality(qualityId) {
     } else {
       bloomPulseTimer = 0;
       bloomPulseExtra = 0;
-      try {
-        renderer.setRenderTarget(null);
-      } catch {
-        // ignore
-      }
+      disposeHighComposer();
     }
     updateViewportSize();
     return;
@@ -3045,11 +3041,34 @@ function applyGraphicsQuality(qualityId) {
     } else {
       bloomPulseTimer = 0;
       bloomPulseExtra = 0;
-      try {
-        renderer.setRenderTarget(null);
-      } catch {
-        // ignore
+      disposeHighComposer();
+    }
+    updateViewportSize();
+    return;
+  }
+  if (appMode === 'admin_boss' && adminArena) {
+    applyAdminLighting();
+    player.setGraphicsQuality(preset);
+    if (igrisAlly) igrisAlly.setGraphicsQuality(preset);
+    particles.setGraphicsQuality(preset);
+    debris.setGraphicsQuality(preset);
+    combat.setGraphicsQuality(preset);
+    const adminLabel = `Đồ họa: ${preset.label}`;
+    if (btnGraphics) btnGraphics.textContent = adminLabel;
+    if (btnPauseGraphics) btnPauseGraphics.textContent = adminLabel;
+    document.body.dataset.graphics = currentQuality;
+    if (preset.bloomEnabled) {
+      bloomInitFailed = false;
+      ensureHighComposer();
+      if (bloomPass) {
+        bloomPass.threshold = preset.bloomThreshold ?? 1.05;
+        bloomPass.strength = preset.bloomStrength ?? 0.24;
+        bloomPass.radius = preset.bloomRadius ?? 0.35;
       }
+    } else {
+      bloomPulseTimer = 0;
+      bloomPulseExtra = 0;
+      disposeHighComposer();
     }
     updateViewportSize();
     return;
@@ -3154,11 +3173,7 @@ function applyGraphicsQuality(qualityId) {
   } else {
     bloomPulseTimer = 0;
     bloomPulseExtra = 0;
-    try {
-      renderer.setRenderTarget(null);
-    } catch {
-      // ignore
-    }
+    disposeHighComposer();
   }
 
   updateViewportSize();
@@ -3552,6 +3567,25 @@ if (btnTownJournalCloseEl) {
     closeActiveModal();
   });
 }
+function bindDialogueActionButton(btn, handler) {
+  if (!btn || typeof handler !== 'function') return;
+  let lastPointerTs = 0;
+  btn.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    lastPointerTs = performance.now();
+    sound.unlock();
+    handler(e);
+  });
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (performance.now() - lastPointerTs < 450) return;
+    sound.unlock();
+    handler(e);
+  });
+}
+
 if (townDialogueTextEl) {
   townDialogueTextEl.addEventListener('click', () => {
     finishTownTypingNow();
@@ -3609,43 +3643,31 @@ if (npcInteractBtn) {
   });
 }
 
-if (npcBtnLater) {
-  npcBtnLater.addEventListener('click', () => {
-    sound.unlock();
-    closeActiveModal();
-  });
-}
+bindDialogueActionButton(npcBtnLater, () => {
+  closeActiveModal();
+});
 
-if (npcBtnEnterDungeon) {
-  npcBtnEnterDungeon.addEventListener('click', () => {
-    sound.unlock();
-    if (npcDialogueModal) npcDialogueModal.hidden = true;
-    activeModal = null;
-    pausedFromState = null;
-    gameState = 'playing';
-    document.body.dataset.state = 'playing';
-    enterDungeonFloor(1);
-  });
-}
+bindDialogueActionButton(npcBtnEnterDungeon, () => {
+  if (npcDialogueModal) npcDialogueModal.hidden = true;
+  activeModal = null;
+  pausedFromState = null;
+  gameState = 'playing';
+  document.body.dataset.state = 'playing';
+  enterDungeonFloor(1);
+});
 
-if (npcBtnEnterIgris) {
-  npcBtnEnterIgris.addEventListener('click', () => {
-    sound.unlock();
-    if (npcDialogueModal) npcDialogueModal.hidden = true;
-    activeModal = null;
-    pausedFromState = null;
-    gameState = 'playing';
-    document.body.dataset.state = 'playing';
-    enterIgrisCorridor();
-  });
-}
+bindDialogueActionButton(npcBtnEnterIgris, () => {
+  if (npcDialogueModal) npcDialogueModal.hidden = true;
+  activeModal = null;
+  pausedFromState = null;
+  gameState = 'playing';
+  document.body.dataset.state = 'playing';
+  enterIgrisCorridor();
+});
 
-if (npcBtnIgrisReturn) {
-  npcBtnIgrisReturn.addEventListener('click', () => {
-    sound.unlock();
-    completeIgrisShadowUnlock();
-  });
-}
+bindDialogueActionButton(npcBtnIgrisReturn, () => {
+  completeIgrisShadowUnlock();
+});
 
 if (ariseActionBtn) {
   ariseActionBtn.addEventListener('pointerdown', (e) => {
@@ -3655,12 +3677,9 @@ if (ariseActionBtn) {
   });
 }
 
-if (npcBtnClaimUnlock) {
-  npcBtnClaimUnlock.addEventListener('click', () => {
-    sound.unlock();
-    openDemonUnlockModal();
-  });
-}
+bindDialogueActionButton(npcBtnClaimUnlock, () => {
+  openDemonUnlockModal();
+});
 
 if (btnDemonReturnStage10) {
   btnDemonReturnStage10.addEventListener('click', () => {
@@ -3747,6 +3766,12 @@ if (btnAudio) {
 
 // Chuẩn đóng mọi pop-up: nút × góc trên phải + bấm nền mờ bên ngoài
 document.querySelectorAll('[data-close-modal="true"]').forEach((btn) => {
+  if (btn.classList.contains('bf-dialogue-close')) {
+    bindDialogueActionButton(btn, () => {
+      closeActiveModal();
+    });
+    return;
+  }
   btn.addEventListener('click', (e) => {
     e.stopPropagation();
     sound.unlock();
@@ -3994,14 +4019,7 @@ function playDevErrorSound() {
 const LOCK_SLOT_SVG = `<svg class="hotbar-icon hotbar-icon--lock svg-2tone" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect class="svg-fill-tone" x="5" y="11" width="14" height="9" rx="2"></rect><rect x="5" y="11" width="14" height="9" rx="2"></rect><path d="M8 11V8a4 4 0 0 1 8 0v3"></path></svg>`;
 const DEV_SWORD_SLOT_SVG = `<svg class="hotbar-icon svg-2tone" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#facc15" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 17.5L3 6V3h3l11.5 11.5" fill="rgba(220,38,38,0.48)"></path><path d="M7 15l12-12 2 2-12 12"></path><path d="M5 13l6 6"></path><path d="M4 20l3-3"></path></svg>`;
 
-let devCodeRowUnlocked = (() => {
-  try {
-    const params = new URLSearchParams(window.location.search || '');
-    return params.get('dev') === '1' || isDevModeActive();
-  } catch {
-    return isDevModeActive();
-  }
-})();
+let devCodeRowUnlocked = true;
 
 function syncDevCodeRowVisibility() {
   if (devCodeRow) {
@@ -4780,7 +4798,7 @@ function handleMouseUp(e) {
         if (hit) {
           applyHubSkinPreview(hit.skinId, hit.skinName);
         } else if (hubWorld.raycastAdminNpc?.(ndcX, ndcY)) {
-          openAdminFeedbackModal();
+          openAdminHubDialogue();
         }
       }
       return;
@@ -4919,7 +4937,7 @@ function releaseCamSwipe(e) {
     if (hit) {
       applyHubSkinPreview(hit.skinId, hit.skinName);
     } else if (hubWorld.raycastAdminNpc?.(ndcX, ndcY)) {
-      openAdminFeedbackModal();
+      openAdminHubDialogue();
     }
   }
 }
@@ -5028,6 +5046,8 @@ let townBadClockFlipped = false;
 let townWarnerWarnedOnce = false;
 let townWarnerInsideZone = false;
 let alleyWarningPassed = false;
+let tinBaoLongTalkCount = 0;
+let tinBaoLongLastRandomIdx = -1;
 const townBadCamStart = { x: 0, y: 0, z: 0 };
 const _townColorFrom = new THREE.Color();
 const _townColorTo = new THREE.Color();
@@ -6280,7 +6300,7 @@ function applyIgrisLighting(zone) {
 
 function getMaxTexAnisotropy() {
   try {
-    return Math.min(8, renderer.capabilities.getMaxAnisotropy() || 1);
+    return Math.min(4, renderer.capabilities.getMaxAnisotropy() || 1);
   } catch {
     return 1;
   }
@@ -8393,43 +8413,51 @@ function disposeHubWorld() {
 
 function applyHubLighting() {
   const preset = GRAPHICS[currentQuality];
+  if (camera.far < 650) {
+    camera.far = 650;
+    camera.updateProjectionMatrix();
+  }
   igrisAmbientLight.visible = false;
   igrisAmbientLight.intensity = 0;
   hubAmbientLight.visible = true;
-  hubAmbientLight.color.setHex(0xfff5e4);
-  hubAmbientLight.intensity = preset.useStandardMaterial ? 0.34 : 0.62;
-  hemiLight.color.setHex(0xa8dbff);
-  hemiLight.groundColor.setHex(0x7c7462);
-  hemiLight.intensity = preset.useStandardMaterial ? 0.72 : 1.05;
+  hubAmbientLight.color.setHex(0xffefd2);
+  hubAmbientLight.intensity = preset.useStandardMaterial ? 0.18 : 0.34;
+  hemiLight.color.setHex(0x9ec4ea);
+  hemiLight.groundColor.setHex(0xd4a96a);
+  hemiLight.intensity = preset.useStandardMaterial ? 0.74 : 0.92;
 
-  keyLight.color.setHex(0xfff7e6);
-  keyLight.intensity = preset.useStandardMaterial ? 1.92 : 1.55;
-  keyLight.position.set(24, 48, 22);
-  keyLight.shadow.camera.left = -42;
-  keyLight.shadow.camera.right = 42;
-  keyLight.shadow.camera.top = 42;
-  keyLight.shadow.camera.bottom = -42;
-  keyLight.shadow.camera.near = 10;
-  keyLight.shadow.camera.far = 115;
+  keyLight.color.setHex(0xffdfa0);
+  keyLight.intensity = preset.useStandardMaterial ? 2.12 : 1.95;
+  keyLight.position.set(
+    HUB_CONFIG.sunPosX * 1.38,
+    HUB_CONFIG.sunPosY * 1.38,
+    HUB_CONFIG.sunPosZ * 1.38,
+  );
+  keyLight.shadow.camera.left = -46;
+  keyLight.shadow.camera.right = 46;
+  keyLight.shadow.camera.top = 46;
+  keyLight.shadow.camera.bottom = -46;
+  keyLight.shadow.camera.near = 8;
+  keyLight.shadow.camera.far = 140;
   keyLight.shadow.camera.updateProjectionMatrix();
 
-  rimLight.color.setHex(0xcbe8ff);
-  rimLight.intensity = preset.useStandardMaterial ? 0.56 : 0.45;
-  scene.background.setHex(0x88c9ff);
-  if (preset.fogEnabled) {
-    fog.color.setHex(0xcde7ff);
-    fog.density = 0.0028;
-    scene.fog = fog;
-  } else {
-    scene.fog = null;
-  }
+  rimLight.color.setHex(0xffe7bd);
+  rimLight.intensity = preset.useStandardMaterial ? 0.42 : 0.36;
+  scene.background.setHex(0xd9cdb8);
+  fog.color.setHex(0xd9cdb8);
+  fog.density = 0.0046;
+  scene.fog = fog;
   scene.environment = preset.useStandardMaterial ? getHighEnvMap() : null;
-  renderer.toneMappingExposure = 1.0;
+  renderer.toneMappingExposure = 1.06;
 }
 
 function restoreGameKeyLightFrustum() {
   hubAmbientLight.visible = false;
   hubAmbientLight.intensity = 0;
+  if (camera.far !== 220) {
+    camera.far = 220;
+    camera.updateProjectionMatrix();
+  }
   keyLight.position.set(16, 36, 12);
   keyLight.shadow.camera.left = -20.5;
   keyLight.shadow.camera.right = 20.5;
@@ -8487,11 +8515,17 @@ function clearAdminTimers() {
   adminTimers.length = 0;
 }
 
-function showAdminDialogue(text, duration = 3.2) {
+function showAdminDialogue(text, duration = null) {
   if (!adminDialogueBoxEl || !adminDialogueTextEl) return;
-  adminDialogueTextEl.textContent = text;
+  const cleanText = String(text || '').trim();
+  if (!cleanText) return;
+  adminDialogueTextEl.textContent = cleanText;
   adminDialogueBoxEl.hidden = false;
-  adminDialogueTimer = duration;
+  const autoDuration = Math.min(5.0, Math.max(2.8, cleanText.length * 0.055));
+  const resolved = typeof duration === 'number' && Number.isFinite(duration)
+    ? Math.min(5.0, Math.max(duration, autoDuration))
+    : autoDuration;
+  adminDialogueTimer = resolved;
 }
 
 function hideAdminOverlays() {
@@ -8606,6 +8640,27 @@ function applyAdminLighting() {
   renderer.toneMappingExposure = 1.05;
 }
 
+function openAdminHubDialogue() {
+  openTownDialogue(
+    'Admin Thăng',
+    'SẢNH CHUNG · NHÀ PHÁT TRIỂN',
+    'cảm ơn bạn đã chơi game của mình',
+    () => {
+      addTownChoice(
+        'Góp ý có chú thích · Gửi đến Nhà Phát Triển',
+        () => {
+          showAdminFeedbackStep('form');
+          openModal('admin_feedback');
+        },
+        'is-primary'
+      );
+      addTownChoice('Thoát', () => closeActiveModal());
+    },
+    null
+  );
+  finishTownTypingNow();
+}
+
 function triggerHubInteract() {
   if (appMode !== 'hub' || gameState !== 'playing' || !hubActiveInteract || hubTransitioning) return;
   if (hubActiveInteract.kind === 'gate') {
@@ -8616,7 +8671,7 @@ function triggerHubInteract() {
     enterMysteryTownMode(true);
   } else if (hubActiveInteract.kind === 'admin_npc') {
     sound.playUiClick();
-    openAdminFeedbackModal();
+    openAdminHubDialogue();
   } else if (hubActiveInteract.kind === 'skin') {
     applyHubSkinPreview(hubActiveInteract.skinId, hubActiveInteract.skinName);
   }
@@ -8719,9 +8774,7 @@ function addTownChoice(label, onClick, variant = '') {
   btn.type = 'button';
   btn.className = `town-choice-btn${variant ? ` ${variant}` : ''}`;
   btn.textContent = label;
-  btn.addEventListener('click', (e) => {
-    e.stopPropagation();
-    sound.unlock();
+  bindDialogueActionButton(btn, () => {
     sound.playUiClick();
     onClick();
   });
@@ -8876,17 +8929,14 @@ function transitionTownZone(targetZone, destX, destZ, destYaw) {
 function openTownWarnerDialogue(isRepeat = false) {
   if (!townWorld || alleyWarningPassed || townWorld.isWarnerAllowed() || townBadEndingActive) return;
   const text = isRepeat
-    ? '“Ta đã nhắc rồi… con ngõ tối sau Tiệm Rèn Cũ không dành cho người muốn quay về. Ngươi chắc chắn vẫn muốn bước vào chứ?”'
-    : '“Khoan đã, người lạ! Đừng bước vào con ngõ tối phía sau Tiệm Rèn Cũ… Chiếc đèn ở đó đã tắt từ lâu lắm rồi. Có thứ gì đó vẫn ngồi im trong bóng tối, đợi người tới thế chỗ. Ngươi có chắc mình vẫn muốn vào?”';
+    ? '“Ta đã nhắc rồi… khoảng sân tối sau Tiệm Rèn Cũ không dành cho người muốn quay về. Ngươi chắc chắn vẫn muốn lại gần chứ?”'
+    : '“Khoan đã, người lạ! Đừng bước lại gần khoảng sân tối phía sau Tiệm Rèn Cũ… Chiếc đèn ở đó đã tắt từ lâu lắm rồi. Có thứ gì đó vẫn ngồi im trong bóng tối, đợi người tới thế chỗ. Ngươi có chắc mình vẫn muốn lại gần?”';
   openTownDialogue(
     'Người Dân Cảnh Báo',
-    'LỐI VÀO NGÕ TỐI',
+    'SÂN TỐI SAU TIỆM RÈN',
     text,
     () => {
       addTownChoice('Quay lại ngay', () => {
-        player.x = 10.6;
-        player.z = 12.6;
-        player.group.position.set(player.x, 0, player.z);
         townWarnerInsideZone = false;
         closeActiveModal();
       }, 'is-primary');
@@ -8977,9 +9027,7 @@ function openBlacksmithPuzzleDialogue() {
         b.className = 'town-seal-btn';
         b.dataset.sealKey = s.key;
         b.innerHTML = `<span class="town-seal-icon">${s.icon}</span><span>${s.label}</span><span class="town-seal-order" style="font-size:10px;opacity:0.8"></span>`;
-        b.addEventListener('click', (e) => {
-          e.stopPropagation();
-          sound.unlock();
+        bindDialogueActionButton(b, () => {
           playAnvilStrikeSfx(sound);
           if (townPuzzleSeq.includes(s.key)) return;
           townPuzzleSeq.push(s.key);
@@ -9083,7 +9131,49 @@ function triggerTownInteract() {
     openTownWarnerDialogue(false);
     return;
   }
+  if (id === 'tin_bao_long') {
+    const fixedLines = [
+      '“Ê ê, lữ khách! Đừng nói với ngài Admin Thăng là ta đang trốn việc nhé… Ngài ấy bắt ta kiểm kê 999 cây đèn lồng trước khi hết 00:00, mà đồng hồ có chạy đâu mà kiểm!”',
+      '“Ngươi biết Igris dưới hầm không? Oai phong vậy thôi chứ hồi trước ngài Admin Thăng dọa xóa cái ngai là đứng nghiêm như tượng liền! Còn ta? Ta là Phó Tổng Kiểm Kê Bụi Phố — chức to chưa?”',
+      '“Ngươi đi tuốt ra tới Vòng 2 này chi vậy? Nghe đồn ngoài này có kho báu à? À không, ta bịa đấy! Ta ra đây tránh mặt sếp thôi. Nếu ngươi có gặp ngài Admin Thăng ở Cổng 3, nhớ nói ta đang bận chiến đấu với sương mù nhé!”',
+    ];
+    const randomLines = [
+      '“Đừng ra sau Tiệm Rèn gặp tên lạ mặt kia nhé… hắn mượn bóng chứ không có trả đâu!”',
+      '“Nếu lỡ đập vỡ máy tính của ngài Admin Thăng, nhớ đừng làm đổ tách trà bên cạnh… ta mới là người phải lau đó!”',
+      '“Ở đây lạnh thật, nhưng ít ra không phải làm báo cáo lỗi thời gian cho sếp!”',
+    ];
+    let text = '';
+    if (tinBaoLongTalkCount < fixedLines.length) {
+      text = fixedLines[tinBaoLongTalkCount];
+    } else {
+      let rIdx = Math.floor(Math.random() * randomLines.length);
+      if (randomLines.length > 1 && rIdx === tinBaoLongLastRandomIdx) {
+        rIdx = (rIdx + 1) % randomLines.length;
+      }
+      tinBaoLongLastRandomIdx = rIdx;
+      text = randomLines[rIdx];
+    }
+    tinBaoLongTalkCount += 1;
+    openTownDialogue(
+      'Tin Bảo Long',
+      'PHÓ TỔNG KIỂM KÊ BỤI PHỐ',
+      text,
+      () => addTownChoice('Giữ bí mật giúp ngươi', () => closeActiveModal(), 'is-primary'),
+      'tin_bao_long',
+    );
+    return;
+  }
   if (id === 'alley_stranger') {
+    if (!alleyWarningPassed) {
+      openTownDialogue(
+        'Kẻ Ngồi Cuối Ngõ',
+        '???',
+        '“…Người đứng cạnh tiệm rèn kia đang muốn cản ngươi đấy. Chưa nghe lời hắn nói xong, ta chưa nói chuyện đâu.”',
+        () => addTownChoice('Rời đi', () => closeActiveModal()),
+        'stranger',
+      );
+      return;
+    }
     const count = Number(townProgress.flags?.strangerTalkCount) || 0;
     if (count === 0) {
       townProgress.flags = { ...(townProgress.flags || {}), strangerTalkCount: 1 };
@@ -9342,6 +9432,8 @@ function disposeMysteryTownWorld() {
   townBadClockFlipped = false;
   townWarnerInsideZone = false;
   alleyWarningPassed = false;
+  tinBaoLongTalkCount = 0;
+  tinBaoLongLastRandomIdx = -1;
   if (townGlitchTimer) {
     window.clearTimeout(townGlitchTimer);
     townGlitchTimer = null;
@@ -9487,6 +9579,8 @@ function enterMysteryTownMode(fromGesture = true) {
   townWarnerWarnedOnce = false;
   townWarnerInsideZone = false;
   alleyWarningPassed = false;
+  tinBaoLongTalkCount = 0;
+  tinBaoLongLastRandomIdx = -1;
   townBadEndingActive = false;
   townFading = false;
   townWorld = buildMysteryTownWorld({ scene, renderer, isHigh: currentQuality === 'HIGH' });
@@ -9845,6 +9939,11 @@ function enterHubMode(fromGesture = true) {
   if (devModal) devModal.hidden = true;
   if (npcDialogueModal) npcDialogueModal.hidden = true;
   if (demonUnlockModal) demonUnlockModal.hidden = true;
+  if (adminResultModalEl) adminResultModalEl.hidden = true;
+  if (townDialogueModalEl) townDialogueModalEl.hidden = true;
+  if (townJournalModalEl) townJournalModalEl.hidden = true;
+  if (townEndingModalEl) townEndingModalEl.hidden = true;
+  if (adminFeedbackModalEl) adminFeedbackModalEl.hidden = true;
 
   syncCoinUI();
   syncDevUI();
@@ -9907,6 +10006,11 @@ function returnToHubFromGame() {
   if (devModal) devModal.hidden = true;
   if (npcDialogueModal) npcDialogueModal.hidden = true;
   if (demonUnlockModal) demonUnlockModal.hidden = true;
+  if (adminResultModalEl) adminResultModalEl.hidden = true;
+  if (townDialogueModalEl) townDialogueModalEl.hidden = true;
+  if (townJournalModalEl) townJournalModalEl.hidden = true;
+  if (townEndingModalEl) townEndingModalEl.hidden = true;
+  if (adminFeedbackModalEl) adminFeedbackModalEl.hidden = true;
   enterHubMode(true);
 }
 

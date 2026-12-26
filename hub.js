@@ -20,9 +20,9 @@ export const HUB_CONFIG = {
   adminNpcX: 0,
   adminNpcZ: 39.2,
   adminNpcRadius: 0.95,
-  rackX: -10.8,
-  rackZ: 12.0,
-  rackRotY: 0,
+  rackX: -14.0,
+  rackZ: 10.5,
+  rackRotY: Math.PI * 0.5,
   billboardY: 24.5,
   billboardZ: -48,
   billboardW: 48,
@@ -35,6 +35,9 @@ export const HUB_CONFIG = {
   eastBoardY: 14.5,
   southBoardZ: 48,
   southBoardY: 17.5,
+  sunPosX: 28,
+  sunPosY: 34,
+  sunPosZ: 22,
 };
 
 // ===== Nội dung bảng thông tin Sảnh Chung (chỉnh chữ nhanh tại đây, không cần đụng logic 3D) =====
@@ -53,12 +56,12 @@ export const HUB_INFO_BOARD_CONFIG = {
     ],
     // Chừa sẵn khoảng trống tương đương 2–3 dòng ngay dưới mục Chế độ để thêm chế độ mới sau
     extraModeLines: [],
-    versionText: 'Phiên bản cập nhật: Update 7.1',
+    versionText: 'Phiên bản cập nhật: Update 7.6',
     developerText: 'Nhà Phát Triển: Thăng',
   },
   south: {
     title: 'THÔNG BÁO MỚI',
-    headline: 'Update 7.1 — Mở đủ 3 cổng: Thị Trấn Đêm Vĩnh Hằng, Tàn Tích Hộ Thần & Boss Admin',
+    headline: 'Update 7.6 — Mở đủ 3 cổng: Thị Trấn Đêm Vĩnh Hằng, Tàn Tích Hộ Thần & Boss Admin',
     // Chừa sẵn khoảng trống bên dưới để cập nhật thêm thông báo sau
     extraLines: [],
   },
@@ -73,7 +76,7 @@ function seededRandom(seedStart) {
 }
 
 // ===== Texture thủ tục tối ưu cho Sảnh Chung (512×512 lặp mượt) =====
-function createGrayBrickTextures(maxAnisotropy) {
+function createWarmGoldBrickTextures(maxAnisotropy) {
   const size = 512;
   const albedoCanvas = document.createElement('canvas');
   albedoCanvas.width = size;
@@ -90,12 +93,12 @@ function createGrayBrickTextures(maxAnisotropy) {
   roughCanvas.height = size;
   const rctx = roughCanvas.getContext('2d');
 
-  // Khe mạch tối sắc nét (#38404d)
-  actx.fillStyle = '#38404d';
+  // Mạch vữa nâu sẫm mảnh sắc nét (#6e522d)
+  actx.fillStyle = '#6e522d';
   actx.fillRect(0, 0, size, size);
-  bctx.fillStyle = 'rgb(28,28,28)';
+  bctx.fillStyle = 'rgb(24,24,24)';
   bctx.fillRect(0, 0, size, size);
-  rctx.fillStyle = 'rgb(238,238,238)';
+  rctx.fillStyle = 'rgb(232,232,232)';
   rctx.fillRect(0, 0, size, size);
 
   const rows = 16;
@@ -103,7 +106,8 @@ function createGrayBrickTextures(maxAnisotropy) {
   const rh = size / rows;
   const cw = size / cols;
   const gap = 3;
-  const shades = ['#8c96a6', '#7e8898', '#737d8c', '#687180', '#5e6775', '#9aa3b2', '#828c9c'];
+  // Tông gạch đá sa thạch vàng ấm tự nhiên (phối xen kẽ nhiều sắc độ)
+  const shades = ['#d4a85a', '#c49648', '#e0b86b', '#b8893f', '#cca052', '#dab062', '#bf9144'];
   const rand = seededRandom(202509);
 
   for (let r = 0; r < rows; r++) {
@@ -114,65 +118,64 @@ function createGrayBrickTextures(maxAnisotropy) {
       const w = cw - gap;
       const h = rh - gap;
 
-      // Màu đá xám tự nhiên (KHÔNG dùng vàng)
       const baseHex = shades[Math.floor(rand() * shades.length)];
       actx.fillStyle = baseHex;
       actx.fillRect(x, y, w, h);
 
-      // Chuyển sắc nhẹ tạo độ nổi từng viên gạch
+      // Chuyển sắc nhẹ tạo chiều sâu từng viên đá sa thạch
       const grad = actx.createLinearGradient(x, y, x, y + h);
-      grad.addColorStop(0, 'rgba(255,255,255,0.13)');
-      grad.addColorStop(0.5, 'rgba(255,255,255,0.0)');
-      grad.addColorStop(1, 'rgba(22,28,38,0.18)');
+      grad.addColorStop(0, 'rgba(255, 240, 198, 0.16)');
+      grad.addColorStop(0.52, 'rgba(255, 232, 180, 0.0)');
+      grad.addColorStop(1, 'rgba(92, 60, 22, 0.18)');
       actx.fillStyle = grad;
       actx.fillRect(x, y, w, h);
 
-      // Viền vát cạnh sáng (trên/trái) và bóng (dưới/phải)
-      actx.fillStyle = 'rgba(230,238,248,0.28)';
-      actx.fillRect(x, y, w, 3);
-      actx.fillRect(x, y, 3, h);
-      actx.fillStyle = 'rgba(32,38,48,0.34)';
-      actx.fillRect(x, y + h - 3, w, 3);
-      actx.fillRect(x + w - 3, y, 3, h);
+      // Viền vát cạnh bắt nắng (trên/trái sáng ấm, dưới/phải nâu đậm)
+      actx.fillStyle = 'rgba(255, 238, 194, 0.28)';
+      actx.fillRect(x, y, w, 2.5);
+      actx.fillRect(x, y, 2.5, h);
+      actx.fillStyle = 'rgba(84, 54, 20, 0.34)';
+      actx.fillRect(x, y + h - 2.5, w, 2.5);
+      actx.fillRect(x + w - 2.5, y, 2.5, h);
 
-      // Bump map: giữa cao, mép vát xuống
-      const bv = 185 + Math.floor(rand() * 45);
+      // Bump map: mặt viên gạch nổi cao, mép vát xuống rãnh vữa
+      const bv = 188 + Math.floor(rand() * 44);
       bctx.fillStyle = `rgb(${bv},${bv},${bv})`;
       bctx.fillRect(x + 2, y + 2, w - 4, h - 4);
-      bctx.strokeStyle = 'rgb(120,120,120)';
+      bctx.strokeStyle = 'rgb(112,112,112)';
       bctx.lineWidth = 3;
       bctx.strokeRect(x + 1, y + 1, w - 2, h - 2);
 
-      // Roughness map (linear): viên gạch hơi mịn hơn khe mạch để bắt nắng trưa
-      const rv = 132 + Math.floor(rand() * 48);
+      // Roughness map (linear): nằm quanh 0.72–0.82 để bắt ánh nắng vàng mịn đẹp
+      const rv = 182 + Math.floor(rand() * 28);
       rctx.fillStyle = `rgb(${rv},${rv},${rv})`;
       rctx.fillRect(x + 1, y + 1, w - 2, h - 2);
     }
   }
 
-  // Hạt vân đá tự nhiên li ti (tối ưu số hạt cho 512×512)
-  for (let i = 0; i < 2000; i++) {
+  // Hạt khoáng đá li ti & vệt mòn tự nhiên
+  for (let i = 0; i < 2400; i++) {
     const px = rand() * size;
     const py = rand() * size;
-    const sz = 1 + rand() * 1.4;
-    const isLight = rand() > 0.52;
-    actx.fillStyle = isLight ? 'rgba(235,242,250,0.09)' : 'rgba(28,34,44,0.12)';
+    const sz = 1 + rand() * 1.5;
+    const isLight = rand() > 0.5;
+    actx.fillStyle = isLight ? 'rgba(255, 240, 202, 0.12)' : 'rgba(90, 58, 24, 0.13)';
     actx.fillRect(px, py, sz, sz);
-    bctx.fillStyle = isLight ? 'rgba(255,255,255,0.12)' : 'rgba(70,70,70,0.14)';
+    bctx.fillStyle = isLight ? 'rgba(255,255,255,0.14)' : 'rgba(68,68,68,0.15)';
     bctx.fillRect(px, py, sz, sz);
   }
 
-  // Vài vết nứt mảnh rất tự nhiên trên một số ít gạch
-  actx.strokeStyle = 'rgba(40,48,60,0.34)';
-  actx.lineWidth = 1.4;
-  for (let i = 0; i < 18; i++) {
+  // Vệt rạn/mòn đá tự nhiên mảnh nhẹ
+  actx.strokeStyle = 'rgba(92, 62, 26, 0.28)';
+  actx.lineWidth = 1.2;
+  for (let i = 0; i < 20; i++) {
     let cx = rand() * size;
     let cy = rand() * size;
     actx.beginPath();
     actx.moveTo(cx, cy);
     for (let s = 0; s < 3; s++) {
-      cx += (rand() - 0.5) * 34;
-      cy += (rand() - 0.5) * 26;
+      cx += (rand() - 0.5) * 32;
+      cy += (rand() - 0.5) * 24;
       actx.lineTo(cx, cy);
     }
     actx.stroke();
@@ -183,19 +186,19 @@ function createGrayBrickTextures(maxAnisotropy) {
   map.wrapS = THREE.RepeatWrapping;
   map.wrapT = THREE.RepeatWrapping;
   map.repeat.set(5, 10);
-  map.anisotropy = maxAnisotropy;
+  map.anisotropy = Math.min(4, maxAnisotropy);
 
   const bumpMap = new THREE.CanvasTexture(bumpCanvas);
   bumpMap.wrapS = THREE.RepeatWrapping;
   bumpMap.wrapT = THREE.RepeatWrapping;
   bumpMap.repeat.set(5, 10);
-  bumpMap.anisotropy = maxAnisotropy;
+  bumpMap.anisotropy = Math.min(4, maxAnisotropy);
 
   const roughnessMap = new THREE.CanvasTexture(roughCanvas);
   roughnessMap.wrapS = THREE.RepeatWrapping;
   roughnessMap.wrapT = THREE.RepeatWrapping;
   roughnessMap.repeat.set(5, 10);
-  roughnessMap.anisotropy = maxAnisotropy;
+  roughnessMap.anisotropy = Math.min(4, maxAnisotropy);
 
   return { map, bumpMap, roughnessMap };
 }
@@ -208,17 +211,17 @@ function createGateStoneTexture(maxAnisotropy) {
   const ctx = c.getContext('2d');
   const rand = seededRandom(88421);
 
-  ctx.fillStyle = '#5a6678';
+  ctx.fillStyle = '#8b7e69';
   ctx.fillRect(0, 0, size, size);
 
   for (let i = 0; i < 1600; i++) {
     const px = rand() * size;
     const py = rand() * size;
     const sz = 1 + rand() * 3.5;
-    ctx.fillStyle = rand() > 0.5 ? 'rgba(180,196,216,0.12)' : 'rgba(26,34,46,0.18)';
+    ctx.fillStyle = rand() > 0.5 ? 'rgba(232, 214, 180, 0.14)' : 'rgba(62, 50, 34, 0.18)';
     ctx.fillRect(px, py, sz, sz);
   }
-  ctx.strokeStyle = 'rgba(28,36,48,0.28)';
+  ctx.strokeStyle = 'rgba(58, 46, 30, 0.28)';
   ctx.lineWidth = 2;
   for (let i = 0; i < 8; i++) {
     ctx.beginPath();
@@ -232,7 +235,7 @@ function createGateStoneTexture(maxAnisotropy) {
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.anisotropy = maxAnisotropy;
+  tex.anisotropy = Math.min(4, maxAnisotropy);
   return tex;
 }
 
@@ -244,13 +247,13 @@ function createSandTexture(maxAnisotropy) {
   const ctx = c.getContext('2d');
   const rand = seededRandom(55123);
 
-  ctx.fillStyle = '#e7c98d';
+  ctx.fillStyle = '#ebd098';
   ctx.fillRect(0, 0, size, size);
 
-  // Gợn sóng cát dịu tự nhiên
+  // Gợn sóng cát dịu tự nhiên đồng bộ nắng vàng
   for (let y = 0; y < size; y += 10) {
     const alpha = 0.06 + 0.04 * Math.sin(y * 0.14);
-    ctx.fillStyle = y % 20 === 0 ? `rgba(255,244,210,${alpha + 0.05})` : `rgba(184,139,72,${alpha})`;
+    ctx.fillStyle = y % 20 === 0 ? `rgba(255,244,210,${alpha + 0.05})` : `rgba(182,138,70,${alpha})`;
     ctx.beginPath();
     for (let x = 0; x <= size; x += 24) {
       const yy = y + Math.sin(x * 0.032 + y * 0.06) * 4.5;
@@ -273,53 +276,7 @@ function createSandTexture(maxAnisotropy) {
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(8, 12);
-  tex.anisotropy = maxAnisotropy;
-  return tex;
-}
-
-function createOceanWaveTexture(maxAnisotropy) {
-  const size = 512;
-  const c = document.createElement('canvas');
-  c.width = size;
-  c.height = size;
-  const ctx = c.getContext('2d');
-  const rand = seededRandom(77319);
-
-  const grad = ctx.createLinearGradient(0, 0, 0, size);
-  grad.addColorStop(0, '#1488c8');
-  grad.addColorStop(0.5, '#1ea2de');
-  grad.addColorStop(1, '#127cb8');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, size, size);
-
-  // Vệt sóng lấp lánh dưới nắng
-  for (let i = 0; i < 160; i++) {
-    const x = rand() * size;
-    const y = rand() * size;
-    const w = 26 + rand() * 54;
-    const h = 2 + rand() * 4;
-    ctx.fillStyle = rand() > 0.35 ? 'rgba(182,238,255,0.22)' : 'rgba(255,255,255,0.28)';
-    ctx.beginPath();
-    ctx.ellipse(x, y, w * 0.5, h * 0.5, 0, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  // Bóng sóng xanh đậm xen kẽ
-  for (let i = 0; i < 110; i++) {
-    const x = rand() * size;
-    const y = rand() * size;
-    const w = 34 + rand() * 64;
-    ctx.fillStyle = 'rgba(7,74,126,0.2)';
-    ctx.beginPath();
-    ctx.ellipse(x, y, w * 0.5, 4, 0, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(22, 22);
-  tex.anisotropy = maxAnisotropy;
+  tex.anisotropy = Math.min(4, maxAnisotropy);
   return tex;
 }
 
@@ -488,7 +445,7 @@ function createTownVortexTexture(isInner) {
   return tex;
 }
 
-function createGateSignTexture(text, isActive, variant = 'normal') {
+function createGateSignTexture(text, isActive, variant = 'normal', maxAnisotropy = 4) {
   const isAdmin = variant === 'admin' || variant === true;
   const isTown = variant === 'town';
   const w = 1024;
@@ -569,11 +526,11 @@ function createGateSignTexture(text, isActive, variant = 'normal') {
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = Math.max(1, Math.min(4, maxAnisotropy || 1));
   return tex;
 }
 
-function createSkinLabelTexture(skinName, badgeText, isDefault) {
+function createSkinLabelTexture(skinName, badgeText, isDefault, maxAnisotropy = 4) {
   const w = 512;
   const h = 156;
   const c = document.createElement('canvas');
@@ -610,11 +567,11 @@ function createSkinLabelTexture(skinName, badgeText, isDefault) {
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = Math.max(1, Math.min(4, maxAnisotropy || 1));
   return tex;
 }
 
-function createAdminNameplateTexture() {
+function createAdminNameplateTexture(maxAnisotropy = 4) {
   const w = 512;
   const h = 132;
   const c = document.createElement('canvas');
@@ -646,28 +603,250 @@ function createAdminNameplateTexture() {
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = Math.max(1, Math.min(4, maxAnisotropy || 1));
   return tex;
 }
 
-function createSkyDomeTexture() {
-  const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 512;
-  const ctx = c.getContext('2d');
-  const g = ctx.createLinearGradient(0, 0, 0, 512);
-  g.addColorStop(0.0, '#1e6fd6');
-  g.addColorStop(0.28, '#4ea3f5');
-  g.addColorStop(0.5, '#9ed4ff');
-  g.addColorStop(0.62, '#e2f3ff');
-  g.addColorStop(0.75, '#b8e0ff');
-  g.addColorStop(1.0, '#2c8fd1');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 512, 512);
+// ===== GLSL SkyDome chân thực + Mây fBM mỏng + Mặt trời vàng ấm =====
+function createAtmosphericSkyController(sunDirVec) {
+  const uniforms = {
+    uTime: { value: 0 },
+    uSunDir: { value: sunDirVec.clone().normalize() },
+  };
 
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
+  const material = new THREE.ShaderMaterial({
+    uniforms,
+    side: THREE.BackSide,
+    depthWrite: false,
+    fog: false,
+    toneMapped: false,
+    vertexShader: `
+      varying vec3 vLocalDir;
+      void main() {
+        vLocalDir = normalize(position);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform vec3 uSunDir;
+      varying vec3 vLocalDir;
+
+      float hash21(vec2 p) {
+        p = fract(p * vec2(123.34, 456.21));
+        p += dot(p, p + 45.32);
+        return fract(p.x * p.y);
+      }
+
+      float noise2(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        vec2 u = f * f * (3.0 - 2.0 * f);
+        float a = hash21(i);
+        float b = hash21(i + vec2(1.0, 0.0));
+        float c = hash21(i + vec2(0.0, 1.0));
+        float d = hash21(i + vec2(1.0, 1.0));
+        return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+      }
+
+      float fbm4(vec2 p) {
+        float v = 0.0;
+        float amp = 0.5;
+        mat2 rot = mat2(0.80, 0.60, -0.60, 0.80);
+        for (int i = 0; i < 4; i++) {
+          v += amp * noise2(p);
+          p = rot * p * 2.04 + vec2(11.3, 7.1);
+          amp *= 0.5;
+        }
+        return v;
+      }
+
+      void main() {
+        vec3 dir = normalize(vLocalDir);
+        float h = dir.y;
+
+        // Tông màu bầu trời khí quyển chân thực, cân bằng
+        vec3 zenithCol  = vec3(0.247, 0.451, 0.659); // #3f73a8
+        vec3 midSkyCol  = vec3(0.525, 0.706, 0.851); // #86b4d9
+        vec3 horizonCol = vec3(0.902, 0.816, 0.682); // #e6d0ae
+        vec3 hazeCol    = vec3(0.851, 0.804, 0.722); // #d9cdb8
+
+        vec3 sky = mix(horizonCol, midSkyCol, smoothstep(-0.02, 0.28, h));
+        sky = mix(sky, zenithCol, smoothstep(0.22, 0.86, h));
+        sky = mix(hazeCol, sky, smoothstep(-0.18, 0.04, h));
+
+        // Quầng tán xạ vàng ấm quanh mặt trời + đĩa mặt trời sáng dịu
+        float sunDot = max(dot(dir, uSunDir), 0.0);
+        vec3 amberGlow = vec3(1.00, 0.78, 0.43);
+        sky += amberGlow * (pow(sunDot, 4.5) * 0.22 + pow(sunDot, 22.0) * 0.34);
+
+        // Dải mây tự nhiên bằng fBM mềm nhiều lớp trôi rất chậm
+        if (h > 0.01) {
+          vec2 cloudUv = dir.xz / (h + 0.18);
+          vec2 drift = vec2(uTime * 0.0085, uTime * 0.0038);
+          float warp = fbm4(cloudUv * 0.34 + drift * 0.5);
+          float n = fbm4(cloudUv * 0.62 + vec2(warp * 0.45, -warp * 0.35) + drift);
+          float density = smoothstep(0.50, 0.79, n) * smoothstep(0.01, 0.18, h) * (1.0 - smoothstep(0.58, 0.98, h));
+
+          // Viền sáng vàng ấm ở phía gần mặt trời
+          float sunEdge = pow(sunDot, 2.4);
+          vec3 cloudShadow = mix(vec3(0.73, 0.80, 0.88), vec3(0.94, 0.88, 0.78), sunEdge * 0.65);
+          vec3 cloudLit    = mix(vec3(0.96, 0.96, 0.95), vec3(1.00, 0.86, 0.58), sunEdge * 0.72);
+          float lightMix   = smoothstep(0.42, 0.78, n + sunEdge * 0.22);
+          vec3 cloudCol    = mix(cloudShadow, cloudLit, lightMix);
+
+          sky = mix(sky, cloudCol, density * 0.68);
+        }
+
+        // Đĩa mặt trời mịn + quầng sáng dịu
+        float sunCore = smoothstep(0.9984, 0.99965, sunDot);
+        float sunHalo = pow(sunDot, 110.0) * 0.52;
+        sky += vec3(1.0, 0.91, 0.68) * sunHalo;
+        sky = mix(sky, vec3(1.04, 0.97, 0.82), sunCore * 0.95);
+
+        gl_FragColor = vec4(sky, 1.0);
+      }
+    `,
+  });
+
+  return {
+    material,
+    update(elapsed) {
+      uniforms.uTime.value = elapsed;
+    },
+  };
+}
+
+// ===== Shader biển xanh lam sâu phản sáng mặt trời & hòa sương chân trời =====
+function createSunlitOceanController(sunDirVec) {
+  const uniforms = {
+    uTime: { value: 0 },
+    uSunDir: { value: sunDirVec.clone().normalize() },
+  };
+
+  const material = new THREE.ShaderMaterial({
+    uniforms,
+    fog: false,
+    toneMapped: false,
+    vertexShader: `
+      varying vec3 vWorldPos;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldPos = wp.xyz;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform vec3 uSunDir;
+      varying vec3 vWorldPos;
+
+      float waveHeight(vec2 p, float t) {
+        float w = 0.0;
+        w += sin(p.x * 0.24 + t * 1.15 + cos(p.y * 0.16) * 0.7) * 0.45;
+        w += cos(p.y * 0.31 - t * 0.95 + sin(p.x * 0.19) * 0.6) * 0.35;
+        w += sin((p.x + p.y) * 0.42 + t * 1.45) * 0.20;
+        return w;
+      }
+
+      void main() {
+        vec2 p = vWorldPos.xz;
+        float t = uTime;
+
+        // Normal sóng nhẹ bằng sai phân hữu hạn mượt mà
+        float e = 0.35;
+        float h0 = waveHeight(p, t);
+        float hx = waveHeight(p + vec2(e, 0.0), t);
+        float hz = waveHeight(p + vec2(0.0, e), t);
+        vec3 n = normalize(vec3((h0 - hx) * 0.28, 1.0, (h0 - hz) * 0.28));
+
+        vec3 viewDir = normalize(cameraPosition - vWorldPos);
+        float fresnel = pow(1.0 - max(dot(viewDir, n), 0.0), 3.4);
+
+        // Xanh lam sâu + nông ngọc nhẹ gần mép đảo
+        float dx = max(abs(p.x) - 35.0, 0.0);
+        float dz = max(abs(p.y) - 55.0, 0.0);
+        float shoreDist = length(vec2(dx, dz));
+        float shallow = exp(-shoreDist * 0.085);
+
+        vec3 deepWater    = vec3(0.055, 0.265, 0.445);
+        vec3 shallowWater = vec3(0.145, 0.515, 0.625);
+        vec3 skyReflect   = vec3(0.62, 0.76, 0.88);
+        vec3 col = mix(deepWater, shallowWater, shallow * 0.82);
+        col = mix(col, skyReflect, fresnel * 0.42);
+
+        // Ánh nắng vàng phản chiếu lấp lánh nhẹ trên mặt sóng
+        vec3 halfVec = normalize(uSunDir + viewDir);
+        float specSharp = pow(max(dot(n, halfVec), 0.0), 110.0);
+        float specSoft  = pow(max(dot(n, halfVec), 0.0), 18.0);
+        col += vec3(1.0, 0.86, 0.56) * (specSharp * 0.85 + specSoft * 0.14);
+
+        // Viền bọt sóng ấm sát bờ đảo
+        float foamWave = sin(shoreDist * 1.8 - t * 2.2) * 0.5 + 0.5;
+        float shoreFoam = exp(-shoreDist * 0.42) * (0.45 + 0.35 * foamWave);
+        col = mix(col, vec3(0.95, 0.94, 0.88), clamp(shoreFoam * 0.55, 0.0, 0.65));
+
+        // Hòa mượt vào sương chân trời #d9cdb8
+        float camDist = length(cameraPosition - vWorldPos);
+        float fogAmt = 1.0 - exp(-pow(camDist * 0.0046, 2.0));
+        col = mix(col, vec3(0.851, 0.804, 0.722), clamp(fogAmt, 0.0, 1.0));
+
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `,
+  });
+
+  return {
+    material,
+    update(elapsed) {
+      uniforms.uTime.value = elapsed;
+    },
+  };
+}
+
+// ===== Tia nắng xiên vàng ấm rất mịn (Additive shader, cực nhẹ FPS) =====
+function createSunShaftsController() {
+  const uniforms = {
+    uTime: { value: 0 },
+  };
+
+  const material = new THREE.ShaderMaterial({
+    uniforms,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    fog: false,
+    toneMapped: false,
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      varying vec2 vUv;
+
+      void main() {
+        float across = sin(vUv.x * 3.14159265);
+        across = across * across;
+        float along = smoothstep(0.0, 0.24, vUv.y) * (1.0 - smoothstep(0.14, 1.0, vUv.y));
+        float shimmer = 0.86 + 0.14 * sin(uTime * 0.45 + vUv.x * 4.0);
+        float alpha = across * along * shimmer * 0.095;
+        vec3 warmBeam = mix(vec3(1.0, 0.88, 0.56), vec3(1.0, 0.76, 0.38), 1.0 - vUv.y);
+        gl_FragColor = vec4(warmBeam, alpha);
+      }
+    `,
+  });
+
+  return {
+    material,
+    update(elapsed) {
+      uniforms.uTime.value = elapsed;
+    },
+  };
 }
 
 // ===== Bảng LED RGB Cyberpunk "AEGIS OF RUINS" bằng GPU GLSL ShaderMaterial =====
@@ -787,9 +966,11 @@ export function createHubWorld({ scene, renderer, camera, PlayerClass }) {
   let built = false;
   let isHigh = true;
 
-  let oceanTex = null;
+  let skyDomeMesh = null;
+  let skyCtrl = null;
+  let oceanCtrl = null;
+  let sunShaftsCtrl = null;
   let oceanFoamRing = null;
-  let cloudGroup = null;
   let vortexOuter = null;
   let vortexInner = null;
   let vortexMotes = null;
@@ -874,19 +1055,27 @@ export function createHubWorld({ scene, renderer, camera, PlayerClass }) {
     const hl = HUB_CONFIG.islandL * 0.5 - 5.5;
     let cx = THREE.MathUtils.clamp(x, -hw, hw);
     let cz = THREE.MathUtils.clamp(z, HUB_CONFIG.gateZ + 0.6, hl);
-    // Không xuyên qua giá trưng bày 3 skin
+    // Không xuyên qua giá trưng bày 3 skin (tính chuẩn xoay trục Y Three.js)
     const dx = cx - HUB_CONFIG.rackX;
     const dz = cz - HUB_CONFIG.rackZ;
-    const cosR = Math.cos(-HUB_CONFIG.rackRotY);
-    const sinR = Math.sin(-HUB_CONFIG.rackRotY);
+    const cosR = Math.cos(HUB_CONFIG.rackRotY);
+    const sinR = Math.sin(HUB_CONFIG.rackRotY);
     const lx = dx * cosR - dz * sinR;
     const lz = dx * sinR + dz * cosR;
-    if (Math.abs(lx) < 4.5 && Math.abs(lz) < 1.95) {
-      const pushZ = lz >= 0 ? 1.95 : -1.95;
-      const wCos = Math.cos(HUB_CONFIG.rackRotY);
-      const wSin = Math.sin(HUB_CONFIG.rackRotY);
-      cx = HUB_CONFIG.rackX + lx * wCos - pushZ * wSin;
-      cz = HUB_CONFIG.rackZ + lx * wSin + pushZ * wCos;
+    const halfW = 4.55;
+    const halfD = 1.95;
+    if (Math.abs(lx) < halfW && Math.abs(lz) < halfD) {
+      const penX = halfW - Math.abs(lx);
+      const penZ = halfD - Math.abs(lz);
+      let nextLx = lx;
+      let nextLz = lz;
+      if (penX < penZ) {
+        nextLx = lx >= 0 ? halfW : -halfW;
+      } else {
+        nextLz = lz >= 0 ? halfD : -halfD;
+      }
+      cx = HUB_CONFIG.rackX + nextLx * cosR + nextLz * sinR;
+      cz = HUB_CONFIG.rackZ - nextLx * sinR + nextLz * cosR;
     }
     // Va chạm nhẹ quanh NPC Admin Thăng ở cuối phía Nam
     const ndx = cx - HUB_CONFIG.adminNpcX;
@@ -1134,7 +1323,7 @@ export function createHubWorld({ scene, renderer, camera, PlayerClass }) {
     }
 
     // Bảng chữ bay lơ lửng trên đỉnh cổng (CanvasTexture tiếng Việt sắc nét)
-    const signTex = trackTex(createGateSignTexture(labelText, isActive, gateVariant));
+    const signTex = trackTex(createGateSignTexture(labelText, isActive, gateVariant, getMaxAniso()));
     const signW = isTownGate ? 10.6 : isAdminGate ? 8.6 : isActive ? 10.6 : 7.8;
     const signH = isTownGate ? 1.98 : isAdminGate ? 1.68 : isActive ? 2.0 : 1.48;
     const signMesh = new THREE.Mesh(
@@ -1149,7 +1338,7 @@ export function createHubWorld({ scene, renderer, camera, PlayerClass }) {
     root.add(grp);
   }
 
-  // ===== Giá trưng bày ngang gồm 3 Dummy mặc sẵn 3 Skin thật =====
+  // ===== Giá trưng bày dọc gồm 3 Dummy mặc sẵn 3 Skin thật =====
   function buildSkinRack(trimStoneMat) {
     const C = HUB_CONFIG;
     const rackGrp = new THREE.Group();
@@ -1229,7 +1418,7 @@ export function createHubWorld({ scene, renderer, camera, PlayerClass }) {
       rackGrp.add(dummyHolder);
 
       // Nhãn tên + MẶC ĐỊNH / DÙNG THỬ trên đầu từng con dummy
-      const lblTex = trackTex(createSkinLabelTexture(skinMeta.name, spec.badge, spec.isDefault));
+      const lblTex = trackTex(createSkinLabelTexture(skinMeta.name, spec.badge, spec.isDefault, getMaxAniso()));
       const lblMesh = new THREE.Mesh(
         trackGeo(new THREE.PlaneGeometry(2.15, 0.66)),
         trackMat(new THREE.MeshBasicMaterial({ map: lblTex, transparent: true, side: THREE.DoubleSide })),
@@ -1530,28 +1719,24 @@ export function createHubWorld({ scene, renderer, camera, PlayerClass }) {
     const maxAniso = getMaxAniso();
     const frameMat = makeMat({ color: 0x0f1624, roughness: 0.34, metalness: 0.82 }, { color: 0x161f33 });
     const trimMat = trackMat(new THREE.MeshBasicMaterial({ color: 0xcbd5e1, toneMapped: false }));
-    const blankFaceMat = trackMat(new THREE.MeshBasicMaterial({ color: 0x080c14, toneMapped: false }));
 
-    const backGeo = trackGeo(new THREE.BoxGeometry(C.infoBoardW + 1.2, C.infoBoardH + 1.2, 0.9));
-    const faceGeo = trackGeo(new THREE.PlaneGeometry(C.infoBoardW, C.infoBoardH));
-    const hBarGeo = trackGeo(new THREE.BoxGeometry(C.infoBoardW + 0.9, 0.22, 0.22));
-    const vBarGeo = trackGeo(new THREE.BoxGeometry(0.22, C.infoBoardH + 0.9, 0.22));
-
-    function mountBoard(x, y, z, rotY, faceMat) {
+    function mountBoard(x, y, z, rotY, faceMat, boardW = C.infoBoardW, boardH = C.infoBoardH) {
       const grp = new THREE.Group();
       grp.position.set(x, y, z);
       grp.rotation.y = rotY;
 
-      const back = new THREE.Mesh(backGeo, frameMat);
+      const back = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(boardW + 1.2, boardH + 1.2, 0.9)), frameMat);
       back.position.set(0, 0, -0.5);
       grp.add(back);
 
-      const face = new THREE.Mesh(faceGeo, faceMat);
+      const face = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(boardW, boardH)), faceMat);
       face.position.set(0, 0, 0.02);
       grp.add(face);
 
-      const hw = C.infoBoardW * 0.5 + 0.34;
-      const hh = C.infoBoardH * 0.5 + 0.34;
+      const hw = boardW * 0.5 + 0.34;
+      const hh = boardH * 0.5 + 0.34;
+      const hBarGeo = trackGeo(new THREE.BoxGeometry(boardW + 0.9, 0.22, 0.22));
+      const vBarGeo = trackGeo(new THREE.BoxGeometry(0.22, boardH + 0.9, 0.22));
       const topBar = new THREE.Mesh(hBarGeo, trimMat);
       topBar.position.set(0, hh, 0.06);
       const botBar = new THREE.Mesh(hBarGeo, trimMat);
@@ -1575,8 +1760,38 @@ export function createHubWorld({ scene, renderer, camera, PlayerClass }) {
     const southMat = trackMat(new THREE.MeshBasicMaterial({ map: southTex, toneMapped: false }));
     mountBoard(0, C.southBoardY, C.southBoardZ, Math.PI, southMat);
 
-    // Hướng Đông: Bảng Trống (nền đen sạch để phát triển sau, quay mặt vào tâm -X)
-    mountBoard(C.eastBoardX, C.eastBoardY, 0, -Math.PI * 0.5, blankFaceMat);
+    // Hướng Đông: Ảnh bìa AEGIS OF RUINS tỉ lệ chuẩn 5:4 (quay mặt vào tâm -X, sáng rõ)
+    const eastH = C.infoBoardH;
+    const eastW = eastH * 1.25;
+    const eastMat = trackMat(new THREE.MeshBasicMaterial({ color: 0x080c14, toneMapped: false }));
+    const texLoader = new THREE.TextureLoader();
+    const eastTex = trackTex(
+      texLoader.load(
+        './assets/aegis-cover-east.png',
+        (loaded) => {
+          if (!built) return;
+          loaded.colorSpace = THREE.SRGBColorSpace;
+          loaded.generateMipmaps = true;
+          loaded.minFilter = THREE.LinearMipmapLinearFilter;
+          loaded.magFilter = THREE.LinearFilter;
+          loaded.wrapS = THREE.ClampToEdgeWrapping;
+          loaded.wrapT = THREE.ClampToEdgeWrapping;
+          loaded.anisotropy = Math.min(4, maxAniso);
+          loaded.needsUpdate = true;
+          eastMat.map = loaded;
+          eastMat.color.setHex(0xffffff);
+          eastMat.needsUpdate = true;
+        },
+        undefined,
+        () => {
+          if (!built) return;
+          eastMat.color.setHex(0x0b1220);
+          eastMat.needsUpdate = true;
+        },
+      ),
+    );
+    eastTex.colorSpace = THREE.SRGBColorSpace;
+    mountBoard(C.eastBoardX, C.eastBoardY, 0, -Math.PI * 0.5, eastMat, eastW, eastH);
   }
 
   // ===== Dựng toàn bộ thế giới Sảnh Chung =====
@@ -1586,35 +1801,19 @@ export function createHubWorld({ scene, renderer, camera, PlayerClass }) {
     const C = HUB_CONFIG;
     const maxAniso = getMaxAniso();
 
-    // 1. Sky dome xanh nắng trong + mây trắng stylized trôi chậm
-    const skyTex = trackTex(createSkyDomeTexture());
-    const skyDome = new THREE.Mesh(
-      trackGeo(new THREE.SphereGeometry(320, 24, 16)),
-      trackMat(new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, fog: false })),
+    // 1. SkyDome GLSL chân thực (mây fBM mỏng + đĩa mặt trời & quầng nắng vàng ấm)
+    const sunDirVec = new THREE.Vector3(C.sunPosX, C.sunPosY, C.sunPosZ).normalize();
+    skyCtrl = createAtmosphericSkyController(sunDirVec);
+    skyDomeMesh = new THREE.Mesh(
+      trackGeo(new THREE.SphereGeometry(240, 32, 20)),
+      trackMat(skyCtrl.material),
     );
-    root.add(skyDome);
+    skyDomeMesh.renderOrder = -10;
+    skyDomeMesh.frustumCulled = false;
+    root.add(skyDomeMesh);
 
-    cloudGroup = new THREE.Group();
-    const cloudMat = trackMat(new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.88, fog: false }));
-    const cloudGeo = trackGeo(new THREE.SphereGeometry(1, 10, 8));
-    const randCloud = seededRandom(91234);
-    for (let i = 0; i < 14; i++) {
-      const ang = (i / 14) * Math.PI * 2;
-      const dist = 125 + randCloud() * 65;
-      const puffGrp = new THREE.Group();
-      puffGrp.position.set(Math.cos(ang) * dist, 42 + randCloud() * 24, Math.sin(ang) * dist);
-      for (let p = 0; p < 3; p++) {
-        const puff = new THREE.Mesh(cloudGeo, cloudMat);
-        puff.position.set((p - 1) * 7.5, p === 1 ? 2.2 : 0, (randCloud() - 0.5) * 3);
-        puff.scale.set(9 + randCloud() * 5, 4.2 + randCloud() * 2, 6.5 + randCloud() * 3);
-        puffGrp.add(puff);
-      }
-      cloudGroup.add(puffGrp);
-    }
-    root.add(cloudGroup);
-
-    // 2. Lớp 1 — Trung tâm: Quảng trường ĐÁ XÁM vân gạch running-bond (1024×1024 + bumpMap + roughnessMap)
-    const brickSet = createGrayBrickTextures(maxAniso);
+    // 2. Lớp 1 — Trung tâm: Quảng trường ĐÁ SA THẠCH VÀNG ẤM (512×512 + bumpMap + roughnessMap)
+    const brickSet = createWarmGoldBrickTextures(maxAniso);
     trackTex(brickSet.map);
     trackTex(brickSet.bumpMap);
     trackTex(brickSet.roughnessMap);
@@ -1623,18 +1822,18 @@ export function createHubWorld({ scene, renderer, camera, PlayerClass }) {
       {
         map: brickSet.map,
         bumpMap: brickSet.bumpMap,
-        bumpScale: 0.085,
+        bumpScale: 0.095,
         roughnessMap: brickSet.roughnessMap,
         roughness: 1.0,
-        metalness: 0.08,
+        metalness: 0.04,
       },
-      { map: brickSet.map, color: 0xf4f7fa },
+      { map: brickSet.map, color: 0xffeacc },
     );
     const plaza = addMesh(root, trackGeo(new THREE.BoxGeometry(C.plazaW, 0.8, C.plazaL)), plazaMat, false, true);
     plaza.position.set(0, -0.4, 0);
 
-    // Viền bó vỉa đá xám nhạt dày dặn quanh quảng trường
-    const curbMat = makeMat({ color: 0xaab4c2, roughness: 0.72, metalness: 0.08 }, { color: 0xaab4c2 });
+    // Viền bó vỉa đá sa thạch ấm đồng bộ quanh quảng trường
+    const curbMat = makeMat({ color: 0xd4b277, roughness: 0.76, metalness: 0.04 }, { color: 0xd4b277 });
     for (const sx of [-1, 1]) {
       const sideCurb = addMesh(root, trackGeo(new THREE.BoxGeometry(1.15, 0.92, C.plazaL + 2.3)), curbMat, true, true);
       sideCurb.position.set(sx * (C.plazaW * 0.5 + 0.55), -0.34, 0);
@@ -1646,12 +1845,12 @@ export function createHubWorld({ scene, renderer, camera, PlayerClass }) {
 
     // 3. Lớp 2 — Bãi cát vàng mịn quanh 4 cạnh chữ nhật
     const sandTex = trackTex(createSandTexture(maxAniso));
-    const sandMat = makeMat({ map: sandTex, roughness: 0.95, metalness: 0.0 }, { map: sandTex });
+    const sandMat = makeMat({ map: sandTex, roughness: 0.94, metalness: 0.0 }, { map: sandTex });
     const sandBase = addMesh(root, trackGeo(new THREE.BoxGeometry(C.islandW, 1.6, C.islandL)), sandMat, false, true);
     sandBase.position.set(0, -0.96, 0);
 
-    // 4. Lớp 3 — Vành đá tảng đa diện bo cạnh quanh chu vi chữ nhật đảo
-    const rockMat = makeMat({ color: 0x6f7782, roughness: 0.88, metalness: 0.06 }, { color: 0x6f7782 });
+    // 4. Lớp 3 — Vành đá tảng đa diện ven bờ đồng bộ tông ấm
+    const rockMat = makeMat({ color: 0x8d7d67, roughness: 0.88, metalness: 0.04 }, { color: 0x8d7d67 });
     const rockGeo = trackGeo(new THREE.DodecahedronGeometry(1, 1));
     const randRock = seededRandom(4007);
     const hwRock = C.islandW * 0.5;
@@ -1675,39 +1874,57 @@ export function createHubWorld({ scene, renderer, camera, PlayerClass }) {
       }
     }
 
-    // 5. Lớp 4 — Biển nước xanh trong rộng vô tận & dải bọt sóng trắng mờ quanh đảo
-    oceanTex = trackTex(createOceanWaveTexture(maxAniso));
-    const oceanMat = trackMat(
-      new THREE.MeshStandardMaterial({
-        map: oceanTex,
-        color: 0xffffff,
-        roughness: 0.24,
-        metalness: 0.14,
-      }),
-    );
-    const ocean = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(720, 720)), oceanMat);
+    // 5. Lớp 4 — Biển nước xanh lam sâu shader phản nắng vàng & hòa sương chân trời
+    oceanCtrl = createSunlitOceanController(sunDirVec);
+    const ocean = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(760, 760)), trackMat(oceanCtrl.material));
     ocean.rotation.x = -Math.PI * 0.5;
     ocean.position.y = -1.35;
     root.add(ocean);
 
     const foamMat = trackMat(
       new THREE.MeshBasicMaterial({
-        color: 0xf0fbff,
+        color: 0xfbf2db,
         transparent: true,
-        opacity: 0.42,
+        opacity: 0.28,
         depthWrite: false,
       }),
     );
-    oceanFoamRing = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(C.islandW + 7.2, C.islandL + 7.2)), foamMat);
+    oceanFoamRing = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(C.islandW + 6.4, C.islandL + 6.4)), foamMat);
     oceanFoamRing.rotation.x = -Math.PI * 0.5;
     oceanFoamRing.position.y = -1.31;
     root.add(oceanFoamRing);
 
-    // 6. Vật liệu đá phiến cổng & dựng dãy 3 cổng ngang phía Bắc
+    // 5b. Tia nắng xiên vàng ấm rất mịn rọi từ hướng mặt trời xuống quảng trường
+    sunShaftsCtrl = createSunShaftsController();
+    const shaftMat = trackMat(sunShaftsCtrl.material);
+    const shaftUp = new THREE.Vector3(0, 1, 0);
+    const shaftQuat = new THREE.Quaternion().setFromUnitVectors(shaftUp, sunDirVec);
+    const shaftSpecs = [
+      { x: 6.5, z: -12.0, w: 12.0, h: 52.0, yaw: 0.15 },
+      { x: -7.5, z: -4.0, w: 13.5, h: 54.0, yaw: -0.25 },
+      { x: 10.0, z: 10.0, w: 11.5, h: 50.0, yaw: 0.42 },
+      { x: -2.0, z: 19.0, w: 13.0, h: 52.0, yaw: -0.18 },
+      { x: 13.5, z: -20.0, w: 10.5, h: 48.0, yaw: 0.35 },
+    ];
+    for (let i = 0; i < shaftSpecs.length; i++) {
+      const sp = shaftSpecs[i];
+      const rayMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(sp.w, sp.h)), shaftMat);
+      rayMesh.position.set(
+        sp.x + sunDirVec.x * 16.0,
+        sunDirVec.y * 16.0 + 1.5,
+        sp.z + sunDirVec.z * 16.0,
+      );
+      rayMesh.quaternion.copy(shaftQuat);
+      rayMesh.rotateY(sp.yaw);
+      rayMesh.renderOrder = 4;
+      root.add(rayMesh);
+    }
+
+    // 6. Vật liệu đá phiến cổng ấm tự nhiên & dựng dãy 3 cổng ngang phía Bắc
     const gateTex = trackTex(createGateStoneTexture(maxAniso));
     const gateStoneMat = makeMat(
-      { map: gateTex, color: 0xbac6d6, roughness: 0.78, metalness: 0.1 },
-      { map: gateTex, color: 0xc2cddb },
+      { map: gateTex, color: 0xd4c3a4, roughness: 0.78, metalness: 0.06 },
+      { map: gateTex, color: 0xdcccb0 },
     );
     buildStoneGate(-C.gateSpacing, true, 'Thị Trấn Đêm Vĩnh Hằng', gateStoneMat, curbMat, 'town');
     buildStoneGate(0, true, 'Tàn tích hộ thần 25 Màn', gateStoneMat, curbMat);
@@ -1731,7 +1948,7 @@ export function createHubWorld({ scene, renderer, camera, PlayerClass }) {
     adminNpcRig.root.rotation.y = Math.PI;
     root.add(adminNpcRig.root);
 
-    const npcLabelTex = trackTex(createAdminNameplateTexture());
+    const npcLabelTex = trackTex(createAdminNameplateTexture(maxAniso));
     adminNpcLabelMesh = new THREE.Mesh(
       trackGeo(new THREE.PlaneGeometry(2.35, 0.62)),
       trackMat(new THREE.MeshBasicMaterial({ map: npcLabelTex, transparent: true, side: THREE.DoubleSide })),
@@ -1849,17 +2066,22 @@ export function createHubWorld({ scene, renderer, camera, PlayerClass }) {
 
   function update(dt, elapsed, playerX = null, playerZ = null) {
     if (!built) return;
-    if (oceanTex) {
-      oceanTex.offset.x = (elapsed * 0.032) % 1;
-      oceanTex.offset.y = (elapsed * 0.018) % 1;
+    if (skyDomeMesh) {
+      skyDomeMesh.position.set(camera.position.x, 0, camera.position.z);
+    }
+    if (skyCtrl) {
+      skyCtrl.update(elapsed);
+    }
+    if (oceanCtrl) {
+      oceanCtrl.update(elapsed);
+    }
+    if (sunShaftsCtrl) {
+      sunShaftsCtrl.update(elapsed);
     }
     if (oceanFoamRing) {
-      const sc = 1 + Math.sin(elapsed * 1.4) * 0.018;
+      const sc = 1 + Math.sin(elapsed * 1.4) * 0.015;
       oceanFoamRing.scale.set(sc, sc, 1);
-      oceanFoamRing.material.opacity = 0.34 + 0.1 * Math.sin(elapsed * 1.4 + 0.7);
-    }
-    if (cloudGroup) {
-      cloudGroup.rotation.y += dt * 0.008;
+      oceanFoamRing.material.opacity = 0.24 + 0.08 * Math.sin(elapsed * 1.4 + 0.7);
     }
     if (vortexOuter) vortexOuter.rotation.z -= dt * 0.65;
     if (vortexInner) vortexInner.rotation.z += dt * 1.15;
@@ -1959,9 +2181,11 @@ export function createHubWorld({ scene, renderer, camera, PlayerClass }) {
     disposables.geos.length = 0;
     disposables.mats.length = 0;
     disposables.texs.length = 0;
-    oceanTex = null;
+    skyDomeMesh = null;
+    skyCtrl = null;
+    oceanCtrl = null;
+    sunShaftsCtrl = null;
     oceanFoamRing = null;
-    cloudGroup = null;
     vortexOuter = null;
     vortexInner = null;
     vortexMotes = null;

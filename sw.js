@@ -1,4 +1,4 @@
-const CACHE_NAME = 'aor-pwa-v15';
+const CACHE_NAME = 'aor-pwa-v20';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();

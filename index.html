@@ -1023,20 +1023,23 @@
             <button id="btn-pause-restart" class="secondary-cta" type="button">Chơi lại màn</button>
             <button id="btn-pause-resume" class="primary-cta primary-cta--sm" type="button">Tiếp tục</button>
           </div>
-          <div class="dev-code-row" id="dev-code-row" hidden>
-            <input
-              id="dev-code-input"
-              class="dev-code-input"
-              type="text"
-              inputmode="text"
-              autocomplete="off"
-              autocapitalize="off"
-              spellcheck="false"
-              maxlength="32"
-              placeholder="Mã kiểm thử..."
-              aria-label="Nhập mã kiểm thử"
-            />
-            <button id="btn-dev-confirm" class="secondary-cta dev-confirm-btn" type="button">XÁC NHẬN</button>
+          <div class="dev-code-row" id="dev-code-row">
+            <div class="dev-code-caption">Chức năng dành cho nhà phát triển</div>
+            <div class="dev-code-inputs">
+              <input
+                id="dev-code-input"
+                class="dev-code-input"
+                type="text"
+                inputmode="text"
+                autocomplete="off"
+                autocapitalize="off"
+                spellcheck="false"
+                maxlength="32"
+                placeholder="Nhập mã..."
+                aria-label="Chức năng dành cho nhà phát triển"
+              />
+              <button id="btn-dev-confirm" class="secondary-cta dev-confirm-btn" type="button">XÁC NHẬN</button>
+            </div>
           </div>
           <div id="dev-code-feedback" class="dev-code-feedback" role="status" aria-live="polite" hidden></div>
           <p class="audio-credit-note">
@@ -1137,34 +1140,38 @@
         </div>
       </section>
 
-      <!-- Hộp thoại Tông Sư Quỷ Nguyệt (Màn 10 & Sau khi thắng Tầng 3) -->
+      <!-- Hộp thoại Tông Sư Quỷ Nguyệt / Sứ Giả Ngai Trống (phong cách Blox Fruits) -->
       <section
         id="npc-dialogue-modal"
-        class="overlay-screen overlay-screen--modal"
+        class="overlay-screen overlay-screen--modal overlay-screen--dialogue"
         role="dialog"
         aria-modal="true"
         aria-labelledby="npc-dialogue-title"
         hidden
       >
-        <div class="modal-card npc-dialogue-card">
-          <button type="button" class="modal-close-btn" data-close-modal="true" aria-label="Đóng hội thoại">×</button>
-          <div id="npc-dialogue-kicker" class="end-sub">BÍ CẢNH MÀN 10 · CẦU ĐÁ PHƯƠNG ĐÔNG</div>
-          <h2 id="npc-dialogue-title" class="modal-title npc-dialogue-title">TÔNG SƯ QUỶ NGUYỆT</h2>
-          <div id="npc-dialogue-text" class="npc-dialogue-body"></div>
-          <div class="modal-actions npc-dialogue-actions">
-            <button id="npc-btn-later" class="secondary-cta" type="button">Để sau</button>
-            <button id="npc-btn-enter-dungeon" class="primary-cta primary-cta--sm npc-crimson-cta" type="button">
-              Vào Hầm Ngục (3 Tầng)
-            </button>
-            <button id="npc-btn-enter-igris" class="primary-cta primary-cta--sm npc-igris-cta" type="button" hidden>
-              Bước vào Đại Sảnh
-            </button>
-            <button id="npc-btn-claim-unlock" class="primary-cta primary-cta--sm npc-crimson-cta" type="button" hidden>
-              Nhận Quỷ Nguyệt Quyền
-            </button>
-            <button id="npc-btn-igris-return" class="primary-cta primary-cta--sm npc-igris-cta" type="button" hidden>
-              Trở về Màn 15
-            </button>
+        <div class="modal-card npc-dialogue-card bf-dialogue-card">
+          <button type="button" class="modal-close-btn bf-dialogue-close" data-close-modal="true" aria-label="Đóng hội thoại">×</button>
+          <div class="bf-dialogue-left">
+            <div id="npc-dialogue-kicker" class="end-sub bf-dialogue-kicker">BÍ CẢNH MÀN 10 · CẦU ĐÁ PHƯƠNG ĐÔNG</div>
+            <h2 id="npc-dialogue-title" class="modal-title npc-dialogue-title bf-dialogue-speaker">TÔNG SƯ QUỶ NGUYỆT</h2>
+            <div id="npc-dialogue-text" class="npc-dialogue-body bf-dialogue-text"></div>
+          </div>
+          <div class="bf-dialogue-right">
+            <div class="modal-actions npc-dialogue-actions">
+              <button id="npc-btn-enter-dungeon" class="primary-cta primary-cta--sm npc-crimson-cta" type="button">
+                Vào Hầm Ngục (3 Tầng)
+              </button>
+              <button id="npc-btn-enter-igris" class="primary-cta primary-cta--sm npc-igris-cta" type="button" hidden>
+                Bước vào Đại Sảnh
+              </button>
+              <button id="npc-btn-claim-unlock" class="primary-cta primary-cta--sm npc-crimson-cta" type="button" hidden>
+                Nhận Quỷ Nguyệt Quyền
+              </button>
+              <button id="npc-btn-igris-return" class="primary-cta primary-cta--sm npc-igris-cta" type="button" hidden>
+                Trở về Màn 15
+              </button>
+              <button id="npc-btn-later" class="secondary-cta" type="button">Để sau</button>
+            </div>
           </div>
         </div>
       </section>
@@ -1286,22 +1293,26 @@
         <p id="town-bad-whisper-text" class="town-bad-whisper-text"></p>
       </div>
 
-      <!-- Hộp thoại cốt truyện Thị Trấn Đêm Vĩnh Hằng (chữ chạy mượt + câu hỏi + giải đố) -->
+      <!-- Hộp thoại NPC / Đồ vật (phong cách Blox Fruits: Thị Trấn Đêm Vĩnh Hằng & NPC Sảnh) -->
       <section
         id="town-dialogue-modal"
-        class="overlay-screen overlay-screen--modal"
+        class="overlay-screen overlay-screen--modal overlay-screen--dialogue"
         role="dialog"
         aria-modal="true"
         aria-labelledby="town-dialogue-speaker"
         hidden
       >
-        <div class="modal-card town-dialogue-card">
-          <button type="button" class="modal-close-btn" data-close-modal="true" aria-label="Đóng hội thoại">×</button>
-          <div id="town-dialogue-kicker" class="end-sub town-kicker">THỊ TRẤN ĐÊM VĨNH HẰNG</div>
-          <h2 id="town-dialogue-speaker" class="modal-title town-speaker">Lão Chủ Quán</h2>
-          <div id="town-dialogue-text" class="town-dialogue-text" aria-live="polite"></div>
-          <div id="town-dialogue-hint" class="town-dialogue-hint" role="status" hidden></div>
-          <div id="town-dialogue-choices" class="town-dialogue-choices"></div>
+        <div class="modal-card town-dialogue-card bf-dialogue-card">
+          <button type="button" class="modal-close-btn bf-dialogue-close" data-close-modal="true" aria-label="Đóng hội thoại">×</button>
+          <div class="bf-dialogue-left">
+            <div id="town-dialogue-kicker" class="end-sub town-kicker bf-dialogue-kicker">THỊ TRẤN ĐÊM VĨNH HẰNG</div>
+            <h2 id="town-dialogue-speaker" class="modal-title town-speaker bf-dialogue-speaker">Lão Chủ Quán</h2>
+            <div id="town-dialogue-text" class="town-dialogue-text bf-dialogue-text" aria-live="polite"></div>
+            <div id="town-dialogue-hint" class="town-dialogue-hint" role="status" hidden></div>
+          </div>
+          <div class="bf-dialogue-right">
+            <div id="town-dialogue-choices" class="town-dialogue-choices"></div>
+          </div>
         </div>
       </section>
 
@@ -1421,6 +1432,6 @@
       </section>
     </div>
 
-    <script type="module" src="./main.js?v=21"></script>
+    <script type="module" src="./main.js?v=22"></script>
   </body>
 </html>

@@ -2681,85 +2681,90 @@ export class SoundEngine {
 
   unlock() {
     if (typeof window === 'undefined') return;
-    if (!this.ctx) {
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      if (!AudioCtx) return;
-      this.ctx = new AudioCtx();
+    try {
+      if (!this.ctx) {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (AudioCtx) {
+          this.ctx = new AudioCtx();
 
-      this.master = this.ctx.createGain();
-      this.master.gain.value = this.muted ? 0 : 0.5;
+          this.master = this.ctx.createGain();
+          this.master.gain.value = this.muted ? 0 : 0.5;
 
-      // Bộ giới hạn âm lượng đầu ra tránh rè / vỡ tiếng trên loa điện thoại
-      this.compressor = this.ctx.createDynamicsCompressor();
-      this.compressor.threshold.setValueAtTime(-14, this.ctx.currentTime);
-      this.compressor.knee.setValueAtTime(12, this.ctx.currentTime);
-      this.compressor.ratio.setValueAtTime(6, this.ctx.currentTime);
-      this.compressor.attack.setValueAtTime(0.003, this.ctx.currentTime);
-      this.compressor.release.setValueAtTime(0.14, this.ctx.currentTime);
+          // Bộ giới hạn âm lượng đầu ra tránh rè / vỡ tiếng trên loa điện thoại
+          this.compressor = this.ctx.createDynamicsCompressor();
+          this.compressor.threshold.setValueAtTime(-14, this.ctx.currentTime);
+          this.compressor.knee.setValueAtTime(12, this.ctx.currentTime);
+          this.compressor.ratio.setValueAtTime(6, this.ctx.currentTime);
+          this.compressor.attack.setValueAtTime(0.003, this.ctx.currentTime);
+          this.compressor.release.setValueAtTime(0.14, this.ctx.currentTime);
 
-      this.master.connect(this.compressor);
-      this.compressor.connect(this.ctx.destination);
+          this.master.connect(this.compressor);
+          this.compressor.connect(this.ctx.destination);
 
-      const sampleRate = this.ctx.sampleRate;
+          const sampleRate = this.ctx.sampleRate;
 
-      // Buffer nhiễu trắng dùng lại cho tiếng chém / va đập / nổ
-      const noiseLen = Math.floor(sampleRate * 1.4);
-      this.noiseBuffer = this.ctx.createBuffer(1, noiseLen, sampleRate);
-      const nData = this.noiseBuffer.getChannelData(0);
-      for (let i = 0; i < noiseLen; i++) {
-        nData[i] = Math.random() * 2 - 1;
-      }
+          // Buffer nhiễu trắng dùng lại cho tiếng chém / va đập / nổ
+          const noiseLen = Math.floor(sampleRate * 1.4);
+          this.noiseBuffer = this.ctx.createBuffer(1, noiseLen, sampleRate);
+          const nData = this.noiseBuffer.getChannelData(0);
+          for (let i = 0; i < noiseLen; i++) {
+            nData[i] = Math.random() * 2 - 1;
+          }
 
-      // Buffer nhiễu hồng (pink noise) mượt, không khựng vòng lặp cho gió cao nguyên
-      const pinkLen = Math.floor(sampleRate * 3.0);
-      this.pinkNoiseBuffer = this.ctx.createBuffer(1, pinkLen, sampleRate);
-      const pData = this.pinkNoiseBuffer.getChannelData(0);
-      let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
-      for (let i = 0; i < pinkLen; i++) {
-        const white = Math.random() * 2 - 1;
-        b0 = 0.99886 * b0 + white * 0.0555179;
-        b1 = 0.99332 * b1 + white * 0.0750759;
-        b2 = 0.96900 * b2 + white * 0.1538520;
-        b3 = 0.86650 * b3 + white * 0.3104856;
-        b4 = 0.55000 * b4 + white * 0.5329522;
-        b5 = -0.7616 * b5 - white * 0.0168980;
-        pData[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.11;
-        b6 = white * 0.115926;
-      }
-      // Crossfade mượt 60ms ở 2 đầu vòng lặp pink noise
-      const fadeSamples = Math.min(Math.floor(sampleRate * 0.06), Math.floor(pinkLen * 0.1));
-      for (let i = 0; i < fadeSamples; i++) {
-        const t = i / fadeSamples;
-        const tailIdx = pinkLen - fadeSamples + i;
-        pData[i] = pData[i] * t + pData[tailIdx] * (1 - t);
-      }
+          // Buffer nhiễu hồng (pink noise) mượt, không khựng vòng lặp cho gió cao nguyên
+          const pinkLen = Math.floor(sampleRate * 3.0);
+          this.pinkNoiseBuffer = this.ctx.createBuffer(1, pinkLen, sampleRate);
+          const pData = this.pinkNoiseBuffer.getChannelData(0);
+          let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+          for (let i = 0; i < pinkLen; i++) {
+            const white = Math.random() * 2 - 1;
+            b0 = 0.99886 * b0 + white * 0.0555179;
+            b1 = 0.99332 * b1 + white * 0.0750759;
+            b2 = 0.96900 * b2 + white * 0.1538520;
+            b3 = 0.86650 * b3 + white * 0.3104856;
+            b4 = 0.55000 * b4 + white * 0.5329522;
+            b5 = -0.7616 * b5 - white * 0.0168980;
+            pData[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.11;
+            b6 = white * 0.115926;
+          }
+          // Crossfade mượt 60ms ở 2 đầu vòng lặp pink noise
+          const fadeSamples = Math.min(Math.floor(sampleRate * 0.06), Math.floor(pinkLen * 0.1));
+          for (let i = 0; i < fadeSamples; i++) {
+            const t = i / fadeSamples;
+            const tailIdx = pinkLen - fadeSamples + i;
+            pData[i] = pData[i] * t + pData[tailIdx] * (1 - t);
+          }
 
-      // Tạo ConvolverNode 1 lần duy nhất từ impulse response procedural 0.6s (wet 38%)
-      const irDuration = 0.6;
-      const irLen = Math.floor(sampleRate * irDuration);
-      const irBuf = this.ctx.createBuffer(2, irLen, sampleRate);
-      for (let ch = 0; ch < 2; ch++) {
-        const chData = irBuf.getChannelData(ch);
-        let lp = 0;
-        for (let i = 0; i < irLen; i++) {
-          const t = i / irLen;
-          const decay = Math.pow(1 - t, 2.55);
-          const white = Math.random() * 2 - 1;
-          lp = lp * 0.44 + white * 0.56;
-          chData[i] = lp * decay * (i < sampleRate * 0.015 ? (i / (sampleRate * 0.015)) : 1);
+          // Tạo ConvolverNode 1 lần duy nhất từ impulse response procedural 0.6s (wet 38%)
+          const irDuration = 0.6;
+          const irLen = Math.floor(sampleRate * irDuration);
+          const irBuf = this.ctx.createBuffer(2, irLen, sampleRate);
+          for (let ch = 0; ch < 2; ch++) {
+            const chData = irBuf.getChannelData(ch);
+            let lp = 0;
+            for (let i = 0; i < irLen; i++) {
+              const t = i / irLen;
+              const decay = Math.pow(1 - t, 2.55);
+              const white = Math.random() * 2 - 1;
+              lp = lp * 0.44 + white * 0.56;
+              chData[i] = lp * decay * (i < sampleRate * 0.015 ? (i / (sampleRate * 0.015)) : 1);
+            }
+          }
+          this.reverbNode = this.ctx.createConvolver();
+          this.reverbNode.buffer = irBuf;
+          this.reverbWet = this.ctx.createGain();
+          this.reverbWet.gain.value = 0.38;
+          this.reverbNode.connect(this.reverbWet);
+          this.reverbWet.connect(this.master);
+
+          this._initAmbience();
         }
       }
-      this.reverbNode = this.ctx.createConvolver();
-      this.reverbNode.buffer = irBuf;
-      this.reverbWet = this.ctx.createGain();
-      this.reverbWet.gain.value = 0.38;
-      this.reverbNode.connect(this.reverbWet);
-      this.reverbWet.connect(this.master);
-
-      this._initAmbience();
-    }
-    if (this.ctx.state === 'suspended') {
-      this.ctx.resume().catch(() => {});
+      if (this.ctx && this.ctx.state === 'suspended') {
+        this.ctx.resume().catch(() => {});
+      }
+    } catch {
+      this.ctx = null;
     }
     this.unlocked = true;
     this._preloadSfxBuffers();
@@ -2945,17 +2950,21 @@ export class SoundEngine {
 
   _syncAmbience() {
     if (!this.ctx || !this.ambienceMaster || !this.bossDroneGain) return;
-    const now = this.ctx.currentTime;
-    const { active, bossActive, ducked } = this.ambienceState;
-    let targetMaster = 0.0001;
-    if (!this.muted && active) {
-      targetMaster = ducked ? 0.016 : 0.062;
-    } else if (!this.muted && !active) {
-      targetMaster = 0.012;
+    try {
+      const now = this.ctx.currentTime;
+      const { active, bossActive, ducked } = this.ambienceState;
+      let targetMaster = 0.0001;
+      if (!this.muted && active) {
+        targetMaster = ducked ? 0.016 : 0.062;
+      } else if (!this.muted && !active) {
+        targetMaster = 0.012;
+      }
+      const targetDrone = !this.muted && active && bossActive ? (ducked ? 0.14 : 0.38) : 0.0001;
+      this.ambienceMaster.gain.setTargetAtTime(targetMaster, now, 0.24);
+      this.bossDroneGain.gain.setTargetAtTime(targetDrone, now, 0.28);
+    } catch {
+      // ignore Web Audio parameter error
     }
-    const targetDrone = !this.muted && active && bossActive ? (ducked ? 0.14 : 0.38) : 0.0001;
-    this.ambienceMaster.gain.setTargetAtTime(targetMaster, now, 0.24);
-    this.bossDroneGain.gain.setTargetAtTime(targetDrone, now, 0.28);
   }
 
   // ===== Quản lý 2 nhạc nền (BGM) cân bằng âm lượng, chuyển mượt, tự hạ khi nổ =====
@@ -3262,7 +3271,11 @@ export class SoundEngine {
       // ignore storage errors
     }
     if (this.master && this.ctx) {
-      this.master.gain.setValueAtTime(this.muted ? 0 : 0.5, this.ctx.currentTime);
+      try {
+        this.master.gain.setValueAtTime(this.muted ? 0 : 0.5, this.ctx.currentTime);
+      } catch {
+        // ignore Web Audio gain error
+      }
     }
     if (this.muted) {
       this._pauseAllBgm();

@@ -1788,7 +1788,7 @@ export const DEV_CONFIG = {
   activeKey: 'aegis_dev_active',
   progressKey: 'aegis_dev_progress',
   backupKey: 'aegis_dev_real_backup',
-  codeDigest: '561e3a7020c7b5aa',
+  codeDigest: '5a0f18dc68c53f1f',
   startingCoins: 999,
 };
 
@@ -1805,7 +1805,7 @@ function hashAccessCode(str) {
 }
 
 export function verifyDevAccessCode(rawInput) {
-  const normalized = String(rawInput ?? '').trim();
+  const normalized = String(rawInput ?? '').trim().toUpperCase();
   if (!normalized) return false;
   return hashAccessCode(normalized) === DEV_CONFIG.codeDigest;
 }
@@ -2127,7 +2127,7 @@ export function formatRuntimeMetaLabel(unlockedStage = 1) {
   const env = detectRuntimeEnvironment();
   const stageNum = Math.max(1, Math.min(STAGES.length, Math.floor(Number(unlockedStage) || 1)));
   const deviceTag = env.isMobile ? 'Mobile' : 'PC';
-  return `Update 7.1 | Màn mở cao nhất: ${stageNum}/${STAGES.length} | ${deviceTag} · ${env.browserLabel} | ${env.contextLabel}`;
+  return `Update 7.6 | Màn mở cao nhất: ${stageNum}/${STAGES.length} | ${deviceTag} · ${env.browserLabel} | ${env.contextLabel}`;
 }
 
 
